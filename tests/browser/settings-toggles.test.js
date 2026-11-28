@@ -39,7 +39,7 @@ const SECTIONS = {
   },
   audio: {
     category: 'audioSettings', view: 'AudioSettings',
-    rows: [['audioSyncBtn', 'audioSync', 'audioSync'], ['playHostAudioBtn', 'playHostAudio', 'playHostAudio'], ['audioQosBtn', 'audioQos', 'audioQos']],
+    rows: [['audioSyncBtn', 'audioSync', 'audioSync'], ['playHostAudioBtn', 'playHostAudio', 'playHostAudio'], ['audioQosBtn', 'audioQos', 'audioQos'], ['videoQosBtn', 'videoQos', 'videoQos']],
   },
   webAudio: { category: 'audioSettings', view: 'AudioSettings', rows: [['audioClockSyncBtn', 'audioClockSync', 'audioClockSync']] },
   video: {

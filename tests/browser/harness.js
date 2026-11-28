@@ -343,6 +343,7 @@ function readOtherSettings(page) {
       audioClockSync: switchState('audioClockSyncSwitch'),
       playHostAudio: switchState('playHostAudioSwitch'),
       audioQos: switchState('audioQosSwitch'),
+      videoQos: switchState('videoQosSwitch'),
       decryptHostAudio: switchState('decryptHostAudioSwitch'),
       refFrameInvalidation: switchState('refFrameInvalidationSwitch'),
       hdrMetadata: switchState('hdrMetadataSwitch'),

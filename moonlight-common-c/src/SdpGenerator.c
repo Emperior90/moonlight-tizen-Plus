@@ -397,9 +397,9 @@ static PSDP_OPTION getAttributesList(char*urlSafeAddr) {
     // if our address is a NAT64 synthesized IPv6 address or true end-to-end IPv6. If it's the
     // former, it may have the same problem as other IPv4 traffic.
     if (StreamConfig.streamingRemotely == STREAM_CFG_LOCAL) {
-        err |= addAttributeString(&optionHead, "x-nv-vqos[0].qosTrafficType", "5");
-        // Moonlight Plus: the app can ask for the audio without QoS while video keeps it (disableAudioQos of
-        // STREAM_CONFIGURATION in Limelight.h)
+        // Moonlight Plus: the app can ask for the video or the audio without QoS while the other keeps it
+        // (disableVideoQos and disableAudioQos of STREAM_CONFIGURATION in Limelight.h)
+        err |= addAttributeString(&optionHead, "x-nv-vqos[0].qosTrafficType", StreamConfig.disableVideoQos ? "0" : "5");
         err |= addAttributeString(&optionHead, "x-nv-aqos.qosTrafficType", StreamConfig.disableAudioQos ? "0" : "4");
     }
     else {

@@ -259,6 +259,7 @@ function attachListeners() {
   $('#jitterSlider').on('input', saveAudioJitter);
   $('#playHostAudioSwitch').on('click', savePlayHostAudio);
   $('#audioQosSwitch').on('click', saveAudioQos);
+  $('#videoQosSwitch').on('click', saveVideoQos);
   $('#decryptHostAudioSwitch').on('click', saveDecryptHostAudio);
   $('.videoCodecMenu li').on('click', saveVideoCodec);
   $('#hdrModeSwitch').on('click', saveHdrMode);
@@ -4848,6 +4849,18 @@ function endStreamStartWithInvalidAnswer(host, isResume, title, problem) {
     host.hostname, title);
 }
 
+// Hands the setting that the start request has no room for to the module right before it: the 34 arguments of
+// startStream() are fixed (tests/unit/embind-arity.test.js). The module takes it for that start only and starts
+// without it as before, with the picture prioritized (setNextStreamOptions() in wasm/main.cpp), so a failed call is
+// logged and the start goes on.
+function sendNextStreamOptions(videoQos) {
+  try {
+    Module.setNextStreamOptions(videoQos);
+  } catch (error) {
+    console.error('%c[index.js, sendNextStreamOptions]', 'color: green;', 'Error: the module did not take the options of the next stream: ' + error);
+  }
+}
+
 // Start the given appID. If another app is running, offer to quit it. Otherwise, if the given app is already running, just resume it.
 // restartKind marks the start of the same app once more, which the launch screen of the stream before it still shows
 // for: STREAM_RESTART_NO_VIDEO after no video arrived and STREAM_RESTART_HELD_START after the host still held an earlier
@@ -5179,6 +5192,9 @@ function startGame(host, appID, restartKind, restartChange) {
       // 'Prioritize sound on Wi-Fi': off asks the host to send the audio without QoS (DSCP) on the local network, while
       // the video keeps its QoS (disableAudioQos in moonlight-common-c/src/Limelight.h)
       const audioQos = $('#audioQosSwitch').parent().hasClass('is-checked') ? 1 : 0;
+      // 'Prioritize picture on Wi-Fi': off asks the host to send the video without QoS (DSCP) on the local network, while
+      // the audio keeps its QoS unless the switch above is off (disableVideoQos in moonlight-common-c/src/Limelight.h)
+      const videoQos = $('#videoQosSwitch').parent().hasClass('is-checked') ? 1 : 0;
       var videoCodec = $('#selectCodec').data('value').toString();
       const hdrMode = $('#hdrModeSwitch').parent().hasClass('is-checked') ? 1 : 0;
       const fullRange = $('#fullRangeSwitch').parent().hasClass('is-checked') ? 1 : 0;
@@ -5212,6 +5228,7 @@ function startGame(host, appID, restartKind, restartChange) {
       '\n Continuous audio from the host: ' + continuousAudio +
       '\n Decrypt host audio: ' + decryptHostAudio + 
       '\n Prioritize sound on Wi-Fi (audio QoS on the local network): ' + audioQos +
+      '\n Prioritize picture on Wi-Fi (video QoS on the local network): ' + videoQos +
       '\n Video codec: ' + videoCodec + 
       '\n Video HDR mode: ' + hdrMode + 
       '\n Full color range: ' + fullRange + 
@@ -5309,6 +5326,8 @@ function startGame(host, appID, restartKind, restartChange) {
               }
               wasmSessionStarted = true;
               rememberStartedApp();
+              // The setting that the start request has no room for, for this start (sendNextStreamOptions())
+              sendNextStreamOptions(videoQos);
               // A video format that the TV rejected, the codec that the host provided instead of the selected one and
               // the ports named for the termination of an earlier stream don't belong to this one (messages.js)
               streamCodecFallback = '';
@@ -5404,6 +5423,8 @@ function startGame(host, appID, restartKind, restartChange) {
             }
             wasmSessionStarted = true;
             rememberStartedApp();
+            // The setting that the start request has no room for, for this start (sendNextStreamOptions())
+            sendNextStreamOptions(videoQos);
             // A video format that the TV rejected, the codec that the host provided instead of the selected one and
             // the ports named for the termination of an earlier stream don't belong to this one (messages.js)
             streamCodecFallback = '';
@@ -6764,6 +6785,14 @@ function savePlayHostAudio() {
   }, 100);
 }
 
+function saveVideoQos() {
+  setTimeout(() => {
+    const chosenVideoQos = $('#videoQosSwitch').parent().hasClass('is-checked');
+    console.log('%c[index.js, saveVideoQos]', 'color: green;', 'Saving prioritize picture on Wi-Fi state: ' + chosenVideoQos);
+    storeData('videoQos', chosenVideoQos, null);
+  }, 100);
+}
+
 function saveAudioQos() {
   setTimeout(() => {
     const chosenAudioQos = $('#audioQosSwitch').parent().hasClass('is-checked');
@@ -7473,6 +7502,10 @@ function restoreDefaultsSettingsValues() {
   const defaultAudioQos = true;
   document.querySelector('#audioQosBtn').MaterialSwitch.on();
   storeData('audioQos', defaultAudioQos, null);
+
+  const defaultVideoQos = true;
+  document.querySelector('#videoQosBtn').MaterialSwitch.on();
+  storeData('videoQos', defaultVideoQos, null);
 
   const defaultDecryptHostAudio = false;
   document.querySelector('#decryptHostAudioBtn').MaterialSwitch.off();
@@ -8202,6 +8235,19 @@ function loadStoredSettings() {
       document.querySelector('#audioQosBtn').MaterialSwitch.off();
     } else {
       document.querySelector('#audioQosBtn').MaterialSwitch.on();
+    }
+  });
+
+  console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored videoQos preferences.');
+  getData('videoQos', function(previousValue) {
+    if (previousValue.videoQos == null) {
+      // On by default (an install of an earlier version stored none): the picture keeps the priority that every version
+      // asked for on the local network
+      document.querySelector('#videoQosBtn').MaterialSwitch.on();
+    } else if (previousValue.videoQos == false) {
+      document.querySelector('#videoQosBtn').MaterialSwitch.off();
+    } else {
+      document.querySelector('#videoQosBtn').MaterialSwitch.on();
     }
   });
 

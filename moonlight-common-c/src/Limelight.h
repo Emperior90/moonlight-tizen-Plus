@@ -106,6 +106,13 @@ typedef struct _STREAM_CONFIGURATION {
     // video keeps its QoS. Some Wi-Fi access points handle audio in their voice queue badly. A remote stream asks
     // for no QoS either way. False, the value of LiInitializeStreamConfiguration(), keeps the QoS of upstream.
     bool disableAudioQos;
+
+    // Moonlight Plus: if true, a stream on the local network asks the host to send its video without QoS
+    // (x-nv-vqos[0].qosTrafficType 0 in the SDP, which turns off the DSCP tag of the video socket of the host), so that
+    // a Wi-Fi access point queues it as best effort instead of video, while the audio keeps its QoS unless
+    // disableAudioQos is set. A remote stream asks for no QoS either way. False, the value of
+    // LiInitializeStreamConfiguration(), keeps the QoS of upstream.
+    bool disableVideoQos;
 } STREAM_CONFIGURATION, *PSTREAM_CONFIGURATION;
 
 // Use this function to zero the stream configuration when allocated on the stack or heap

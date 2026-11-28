@@ -80,11 +80,11 @@ test('disableAudioQos is a local patch of STREAM_CONFIGURATION that SdpGenerator
   const limelight = read('moonlight-common-c/src/Limelight.h');
   const config = limelight.slice(limelight.indexOf('typedef struct _STREAM_CONFIGURATION {'),
     limelight.indexOf('} STREAM_CONFIGURATION, *PSTREAM_CONFIGURATION;'));
-  assert.match(config, /\/\/ Moonlight Plus: if true, a stream on the local network asks the host to send its audio without QoS[\s\S]*?\n {4}bool disableAudioQos;\n$/);
+  assert.match(config, /\/\/ Moonlight Plus: if true, a stream on the local network asks the host to send its audio without QoS[\s\S]*?\n {4}bool disableAudioQos;\n/);
 
   const sdp = read('moonlight-common-c/src/SdpGenerator.c');
   const qos = sdp.slice(sdp.indexOf('if (StreamConfig.streamingRemotely == STREAM_CFG_LOCAL) {'));
-  assert.match(qos, /^if \(StreamConfig\.streamingRemotely == STREAM_CFG_LOCAL\) \{\s+err \|= addAttributeString\(&optionHead, "x-nv-vqos\[0\]\.qosTrafficType", "5"\);\s+(\/\/[^\n]*\n\s+)+err \|= addAttributeString\(&optionHead, "x-nv-aqos\.qosTrafficType", StreamConfig\.disableAudioQos \? "0" : "4"\);\s+\}\s+else \{\s+err \|= addAttributeString\(&optionHead, "x-nv-vqos\[0\]\.qosTrafficType", "0"\);\s+err \|= addAttributeString\(&optionHead, "x-nv-aqos\.qosTrafficType", "0"\);\s+\}/);
+  assert.match(qos, /^if \(StreamConfig\.streamingRemotely == STREAM_CFG_LOCAL\) \{\s+(\/\/[^\n]*\n\s+)+err \|= addAttributeString\(&optionHead, "x-nv-vqos\[0\]\.qosTrafficType", StreamConfig\.disableVideoQos \? "0" : "5"\);\s+err \|= addAttributeString\(&optionHead, "x-nv-aqos\.qosTrafficType", StreamConfig\.disableAudioQos \? "0" : "4"\);\s+\}\s+else \{\s+err \|= addAttributeString\(&optionHead, "x-nv-vqos\[0\]\.qosTrafficType", "0"\);\s+err \|= addAttributeString\(&optionHead, "x-nv-aqos\.qosTrafficType", "0"\);\s+\}/);
   // Nothing else in the library reads it, and the SDP has no other QoS attribute
   const library = fs.readdirSync(path.join(REPO_ROOT, 'moonlight-common-c/src'))
     .filter((name) => /\.[ch]$/.test(name) && !['Limelight.h', 'SdpGenerator.c'].includes(name));

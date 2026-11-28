@@ -46,13 +46,15 @@ gcc -std=gnu99 -g -O1 -fsanitize=thread -Itests/native/stubs_c -Imoonlight-commo
   -o /tmp/depacketizer_tsan tests/native/video_depacketizer_test.c -lpthread && /tmp/depacketizer_tsan
 ```
 
-Run times, measured for 2.3.5 on a machine with 4 CPUs, with the test counts of 2.3.7: the tools about 2 seconds, the unit tests about 10 seconds (1012 tests), the native tests about 4 minutes (59 test programs with 459 tests, one of them once more with the thread sanitizer, mostly compiling; measured without the headers of curl, so without `http_request_test`, which adds one program with 8 tests) and the browser tests about 15 minutes (681 tests, two files at a time), so `npm test` takes about 19 to 20 minutes. In CI the run of 2.3.4 took 15 to 18 minutes in one job, 12 to 14 of them the browser tests; since 2.3.5 two jobs run half of the browser test files each next to the other suites, which should take a run to about 8 to 9 minutes (the first CI run of 2.3.5 gives the numbers). A single test file is the faster way while you work on one part.
+Run times, measured for 2.3.5 on a machine with 4 CPUs, with the test counts of 2.3.7: the tools about 2 seconds, the unit tests about 10 seconds (1016 tests), the native tests about 4 minutes (59 test programs with 460 tests, one of them once more with the thread sanitizer, mostly compiling; measured without the headers of curl, so without `http_request_test`, which adds one program with 8 tests) and the browser tests about 15 minutes (684 tests, two files at a time), so `npm test` takes about 19 to 20 minutes. In CI the run of 2.3.4 took 15 to 18 minutes in one job, 12 to 14 of them the browser tests; since 2.3.5 two jobs run half of the browser test files each next to the other suites, which should take a run to about 8 to 9 minutes (the first CI run of 2.3.5 gives the numbers). A single test file is the faster way while you work on one part.
 
 ## Test files added in 2.3.7
 
 | File | What it checks |
 |---|---|
 | `native/fec_host_packet_size_test.c` | Frames repaired by FEC when the host sends smaller packets than the app asked for (Sunshine's Packet Size Limit): real Reed-Solomon parity through the real queue and depacketizer for 1392/1024, 1456/1392, 1456/1000 and 1392/1392, with lost data and parity packets in the first and the last block |
+| `unit/video-qos.test.js` | *Prioritize picture on Wi-Fi* from the switch through `setNextStreamOptions()` of the module, which both start requests call right before them, to the SDP of moonlight-common-c |
+| `browser/video-qos.test.js` | The switch *Prioritize picture on Wi-Fi*: its default, stored, after a restart, *Restore Defaults*, the optimal settings button and both start paths |
 
 ## Test files added in 2.3.6
 
@@ -124,7 +126,7 @@ Run times, measured for 2.3.5 on a machine with 4 CPUs, with the test counts of 
 | `native/connection_termination_test.c` | The real start and stop of a connection against a PC on the loopback interface: the reason of the PC reported before the disconnect, a stream that drops or a start that fails, and threads that fail at the same moment. Built with `-fno-sanitize=shift`, since the vendored ENet shifts by 32 or more after many retries, which WebAssembly masks |
 | `native/platform_test.c` | The events of `Platform.c` (the clear under its mutex, the timed wait) and which IPv4 and IPv6 addresses count as local |
 | `native/stun_test.c` | The request for the external IPv4 address against a STUN server on the loopback interface that sends padded, truncated, forged, wrong and late answers |
-| `native/sdp_audio_qos_test.c` | The SDP of a local and a remote stream with *Prioritize sound on Wi-Fi* on and off |
+| `native/sdp_audio_qos_test.c` | The SDP of a local and a remote stream with *Prioritize sound on Wi-Fi* and *Prioritize picture on Wi-Fi* on and off |
 | `native/decode_buffer_cap_test.cpp` | The upper limit of the decode buffer of `wasm/wasmplayer.cpp`, its allocated capacity included when it grows in steps |
 | `native/audio_lead_test.cpp` | The measurement of how far the sound runs ahead of the clock of the TV, with simulated streams from a PC whose clock is the same, faster or slower, with jitter, pauses, short sessions and 5 hours; since 2.3.5 with the catch-up after a stall of auddec.cpp, which ends a stall of 300 ms at a lead of about 100 ms, and stalls that come again, whose raised target leaves at most 4 gaps in half an hour of stalls of 150 ms every 30 s or 200 ms every minute (60 and 30 with a fixed 100 ms) and stops at 300 ms |
 | `unit/library-log-lines.test.js` | The stage messages of moonlight-common-c that the listener knows, and the one place of `LC_LOG` |

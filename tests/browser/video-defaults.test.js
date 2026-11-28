@@ -147,6 +147,7 @@ const CUSTOMIZED_SETTINGS = {
   audioClockSync: true,
   playHostAudio: true,
   audioQos: false,
+  videoQos: false,
   decryptHostAudio: true,
   refFrameInvalidation: true,
   hdrMetadata: true,
@@ -177,6 +178,8 @@ const DEFAULT_OTHER_SETTINGS = {
   playHostAudio: false,
   // On: the audio keeps the QoS that every earlier version asked for on the local network
   audioQos: true,
+  // On: the picture keeps the QoS that every earlier version asked for on the local network
+  videoQos: true,
   decryptHostAudio: false,
   refFrameInvalidation: false,
   hdrMetadata: false,

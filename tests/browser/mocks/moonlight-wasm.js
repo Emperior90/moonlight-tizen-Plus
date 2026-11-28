@@ -11,6 +11,7 @@
   };
   window.__wasmCalls = [];
   window.__startStreamArgs = null;
+  window.__nextStreamOptions = null;
   // The level of the performance statistics: startStream() takes it (its 29th argument), and toggleStats() steps it Off,
   // Compact, Full, Off and reports the new level at once, like TogglePerformanceStats() of the module
   // (wasm/compact_stats.hpp). The figures that the module sends for a level are up to the tests.
@@ -34,6 +35,12 @@
     statsLevel = [0, 1, 2].indexOf(arguments[28]) >= 0 ? arguments[28] : 0;
     audioChannels = arguments[17] === 'Disabled' ? 0 : ({ '51Surround': 6, '71Surround': 8 })[arguments[18]] || 2;
     return ok();
+  };
+  // The setting of the next start that its 34 arguments leave out (setNextStreamOptions() of wasm/main.cpp):
+  // 'Prioritize picture on Wi-Fi', which startGame() sends right before each start request
+  Module.setNextStreamOptions = function() {
+    record('setNextStreamOptions', arguments);
+    window.__nextStreamOptions = Array.prototype.slice.call(arguments);
   };
   // A query like the overlay reads it, so it isn't recorded with the calls
   Module.getAudioChannelCount = function() {

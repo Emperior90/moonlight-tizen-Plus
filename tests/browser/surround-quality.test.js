@@ -71,20 +71,20 @@ test('the row shows only with 5.1 and 7.1 and the media player of the TV, right 
   try {
     await openSettings(app.page);
     // Stereo, the default
-    assert.deepEqual(await audioSettings(app.page), { row: false, items: ['selectAudioBackend', 'selectAudio', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn'],
+    assert.deepEqual(await audioSettings(app.page), { row: false, items: ['selectAudioBackend', 'selectAudio', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn'],
       value: 'Efficient', label: 'Efficient' });
     for (const config of ['51Surround', '71Surround']) {
       await choose(app.page, 'audioConfigMenu', config);
       assert.deepEqual(await audioSettings(app.page), { row: true,
-        items: ['selectAudioBackend', 'selectAudio', 'selectSurroundQuality', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn'],
+        items: ['selectAudioBackend', 'selectAudio', 'selectSurroundQuality', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn'],
         value: 'Efficient', label: 'Efficient' }, config);
     }
     // The Web Audio backend plays stereo, so it hides the row with the audio configuration, and so does no audio output
     await choose(app.page, 'audioBackendMenu', 'WebAudio');
     assert.deepEqual(await audioSettings(app.page), { row: false,
-      items: ['selectAudioBackend', 'selectAudioJitter', 'audioClockSyncBtn', 'playHostAudioBtn', 'audioQosBtn'], value: 'Efficient', label: 'Efficient' });
+      items: ['selectAudioBackend', 'selectAudioJitter', 'audioClockSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn'], value: 'Efficient', label: 'Efficient' });
     await choose(app.page, 'audioBackendMenu', 'Disabled');
-    assert.deepEqual(await audioSettings(app.page), { row: false, items: ['selectAudioBackend', 'playHostAudioBtn', 'audioQosBtn'],
+    assert.deepEqual(await audioSettings(app.page), { row: false, items: ['selectAudioBackend', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn'],
       value: 'Efficient', label: 'Efficient' });
     await choose(app.page, 'audioBackendMenu', 'EMSS');
     assert.equal((await audioSettings(app.page)).row, true);
@@ -125,7 +125,7 @@ test('a chosen quality is stored, loads after a restart, follows the language an
     await app.page.waitForFunction(() => document.documentElement.getAttribute('lang') === 'de-DE');
     await openSettings(app.page);
     assert.deepEqual(await audioSettings(app.page), { row: true,
-      items: ['selectAudioBackend', 'selectAudio', 'selectSurroundQuality', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn'], value: 'High', label: 'Hoch' });
+      items: ['selectAudioBackend', 'selectAudio', 'selectSurroundQuality', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn'], value: 'High', label: 'Hoch' });
     assert.equal((await startRequest(app.page))[32], 'High');
     // Efficient from the menu is stored like High, not left to the default
     await choose(app.page, 'surroundQualityMenu', 'Efficient');
@@ -135,7 +135,7 @@ test('a chosen quality is stored, loads after a restart, follows the language an
     await app.page.waitForFunction(() => document.documentElement.getAttribute('lang') === 'de-DE');
     await openSettings(app.page);
     assert.deepEqual(await audioSettings(app.page), { row: true,
-      items: ['selectAudioBackend', 'selectAudio', 'selectSurroundQuality', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn'], value: 'Efficient', label: 'Sparsam' });
+      items: ['selectAudioBackend', 'selectAudio', 'selectSurroundQuality', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn'], value: 'Efficient', label: 'Sparsam' });
     assert.equal((await startRequest(app.page))[32], 'Efficient');
     // Stereo keeps the setting for later and sends it as it is: the module never applies it to stereo
     await choose(app.page, 'audioConfigMenu', 'Stereo');
@@ -152,7 +152,7 @@ test('a stored value the settings don\'t know counts as Efficient, the default',
   try {
     await openSettings(app.page);
     assert.deepEqual(await audioSettings(app.page), { row: true,
-      items: ['selectAudioBackend', 'selectAudio', 'selectSurroundQuality', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn'], value: 'Efficient', label: 'Efficient' });
+      items: ['selectAudioBackend', 'selectAudio', 'selectSurroundQuality', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn'], value: 'Efficient', label: 'Efficient' });
     assert.equal((await startRequest(app.page))[32], 'Efficient');
     assert.deepEqual(app.errors, []);
   } finally {

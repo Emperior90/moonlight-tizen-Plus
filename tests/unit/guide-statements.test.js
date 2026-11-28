@@ -42,7 +42,7 @@
 //   once more and the message after a start that the PC dropped, and the log line of a restart of the encoder of the PC,
 //   whose keyframe the statistics leave out
 // - the fork package of 2.3.1: a stored PC that is unknown until its first poll answers, the device name of a pairing,
-//   Prioritize sound on Wi-Fi, continuous audio without a switch, the drift of the sound with its hint, the limit of the
+//   Prioritize sound on Wi-Fi (since 2.3.7 with Prioritize picture on Wi-Fi), continuous audio without a switch, the drift of the sound with its hint, the limit of the
 //   requests for a keyframe, the 7.1 correction that leaves a fixed host alone, the Sunshine versions that accept FEC 0,
 //   HDR10+ that never reaches the TV in HEVC, and the new name of the Sunshine repository
 // - the statistics and the log of 2.3.2: the times of a frame from the microsecond clock with their steps of about
@@ -876,6 +876,18 @@ test('the guide describes the changes of the fork package of 2.3.1 as the code m
   assert.match(audio, /the PC then sends the sound without priority, and the picture keeps it/);
   assert.ok(index.indexOf("'\\n Prioritize sound on Wi-Fi (audio QoS on the local network): ' + audioQos") > 0);
   assert.ok(audio.indexOf('*Prioritize sound on Wi-Fi (audio QoS on the local network): 0*') > 0);
+  // Prioritize picture on Wi-Fi (2.3.7): right below it, on by default and after Restore Defaults, only the video of a
+  // local stream loses its QoS, and the start logs it
+  const html = read('wasm/index.html');
+  assert.match(html, /<label data-i18n="Prioritize picture on Wi-Fi">Prioritize picture on Wi-Fi<\/label>/);
+  assert.ok(html.indexOf('id="audioQosOption"') < html.indexOf('id="videoQosOption"'));
+  assert.match(index, /const defaultVideoQos = true;/);
+  assert.match(index, /if \(previousValue\.videoQos == null\) \{[^}]{0,400}?#videoQosBtn.\)\.MaterialSwitch\.on\(\);/);
+  assert.match(read('moonlight-common-c/src/SdpGenerator.c'), /"x-nv-vqos\[0\]\.qosTrafficType", StreamConfig\.disableVideoQos \? "0" : "5"\);/);
+  assert.match(audio, /\*\*Prioritize picture on Wi-Fi\*\* \(Settings → Audio Settings, right below \*Prioritize sound on Wi-Fi\*, on by default, since 2\.3\.7\)/);
+  assert.match(audio, /Turned off, the PC sends the picture without priority, like any other data, and the sound keeps its own switch\./);
+  assert.ok(index.indexOf("'\\n Prioritize picture on Wi-Fi (video QoS on the local network): ' + videoQos") > 0);
+  assert.ok(audio.indexOf('*Prioritize picture on Wi-Fi (video QoS on the local network): 0*') > 0);
   // The app always asks for continuous audio, without a switch
   assert.match(index, /const continuousAudio = 1;/);
   assert.doesNotMatch(read('wasm/index.html'), /continuousAudio/i);
@@ -1031,7 +1043,7 @@ test('the guide describes the frame times, the arrival rate and the log lines of
   assert.ok(log.indexOf('e.g. *' + framesText + '*') > 0, framesText);
   ['*no counters*', '*getVideoPlaybackQuality()*', 'nothing in the app depends on it'].forEach((text) => assert.ok(log.indexOf(text) > 0, text));
   // The QoS lines tell nothing about the marking of what the PC sends
-  assert.ok(log.indexOf('The marking of what the PC sends, the picture and the sound, is set by the PC and doesn\'t show in these lines (*Prioritize sound on Wi-Fi* changes that marking, not these lines)') > 0);
+  assert.ok(log.indexOf('The marking of what the PC sends, the picture and the sound, is set by the PC and doesn\'t show in these lines (*Prioritize sound on Wi-Fi* and *Prioritize picture on Wi-Fi* change that marking, not these lines)') > 0);
 });
 
 test('the guide describes the keys of a stream as the code handles them', () => {

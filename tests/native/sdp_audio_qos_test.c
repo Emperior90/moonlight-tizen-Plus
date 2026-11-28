@@ -7,9 +7,12 @@
 //  - The setting 'Prioritize sound on Wi-Fi' off (disableAudioQos of STREAM_CONFIGURATION, a local patch of Moonlight
 //    Plus, set from the start request in StartStream() of wasm/main.cpp) asks for audio QoS 0 on the local network,
 //    while the video keeps its QoS 5.
-//  - A remote stream asks for no QoS at all, with the setting on or off, as before.
-//  - LiInitializeStreamConfiguration() leaves the flag false, so a stream configuration of the library without it keeps
-//    the QoS of upstream.
+//  - The setting 'Prioritize picture on Wi-Fi' off (disableVideoQos of STREAM_CONFIGURATION, a local patch of Moonlight
+//    Plus since 2.3.7, set from setNextStreamOptions() in StartStream() of wasm/main.cpp) asks for video QoS 0 on the
+//    local network, while the audio keeps its QoS 4, and with both off neither gets one.
+//  - A remote stream asks for no QoS at all, with the settings on or off, as before.
+//  - LiInitializeStreamConfiguration() leaves both flags false, so a stream configuration of the library without them
+//    keeps the QoS of upstream.
 // The host is a Sunshine host (a negative fourth version number).
 
 #include "test_support_c.h"
@@ -103,9 +106,9 @@ static int attribute(const char* payload, const char* name, char* value, size_t 
   return count;
 }
 
-// The QoS types that the SDP asks for, for a stream on the local network or a remote one, with the flag of the setting
-// (or a configuration as LiInitializeStreamConfiguration() leaves it when setFlag is false)
-static QOS_TYPES qos(int streamingRemotely, bool setFlag, bool disableAudioQos) {
+// The QoS types that the SDP asks for, for a stream on the local network or a remote one, with the flags of the settings
+// (or a configuration as LiInitializeStreamConfiguration() leaves it when setFlags is false)
+static QOS_TYPES qos(int streamingRemotely, bool setFlags, bool disableAudioQos, bool disableVideoQos) {
   QOS_TYPES types;
   memset(&types, 0, sizeof(types));
   LiInitializeStreamConfiguration(&StreamConfig);
@@ -116,8 +119,9 @@ static QOS_TYPES qos(int streamingRemotely, bool setFlag, bool disableAudioQos) 
   StreamConfig.packetSize = 1392;
   StreamConfig.streamingRemotely = streamingRemotely;
   StreamConfig.audioConfiguration = AUDIO_CONFIGURATION_STEREO;
-  if (setFlag) {
+  if (setFlags) {
     StreamConfig.disableAudioQos = disableAudioQos;
+    StreamConfig.disableVideoQos = disableVideoQos;
   }
   memset(&AudioCallbacks, 0, sizeof(AudioCallbacks));
   memset(&VideoCallbacks, 0, sizeof(VideoCallbacks));
@@ -153,21 +157,31 @@ static void expect(QOS_TYPES types, const char* video, const char* audio) {
 }
 
 static void test_a_local_stream_asks_for_the_qos_of_video_and_audio_by_default(void) {
-  // As LiInitializeStreamConfiguration() leaves it, and with the setting on (the default)
-  expect(qos(STREAM_CFG_LOCAL, false, false), "5", "4");
-  expect(qos(STREAM_CFG_LOCAL, true, false), "5", "4");
+  // As LiInitializeStreamConfiguration() leaves it, and with both settings on (the default)
+  expect(qos(STREAM_CFG_LOCAL, false, false, false), "5", "4");
+  expect(qos(STREAM_CFG_LOCAL, true, false, false), "5", "4");
 }
 
 static void test_the_setting_off_sends_the_audio_without_qos_and_keeps_the_video_qos(void) {
-  expect(qos(STREAM_CFG_LOCAL, true, true), "5", "0");
+  expect(qos(STREAM_CFG_LOCAL, true, true, false), "5", "0");
   // The next stream with the setting on again asks for the audio QoS again
-  expect(qos(STREAM_CFG_LOCAL, true, false), "5", "4");
+  expect(qos(STREAM_CFG_LOCAL, true, false, false), "5", "4");
+}
+
+static void test_the_picture_setting_off_sends_the_video_without_qos_and_keeps_the_audio_qos(void) {
+  expect(qos(STREAM_CFG_LOCAL, true, false, true), "0", "4");
+  // Both off: neither gets a QoS, as on a remote stream
+  expect(qos(STREAM_CFG_LOCAL, true, true, true), "0", "0");
+  // The next stream with the setting on again asks for the video QoS again
+  expect(qos(STREAM_CFG_LOCAL, true, false, false), "5", "4");
 }
 
 static void test_a_remote_stream_asks_for_no_qos_either_way(void) {
-  expect(qos(STREAM_CFG_REMOTE, false, false), "0", "0");
-  expect(qos(STREAM_CFG_REMOTE, true, false), "0", "0");
-  expect(qos(STREAM_CFG_REMOTE, true, true), "0", "0");
+  expect(qos(STREAM_CFG_REMOTE, false, false, false), "0", "0");
+  expect(qos(STREAM_CFG_REMOTE, true, false, false), "0", "0");
+  expect(qos(STREAM_CFG_REMOTE, true, true, false), "0", "0");
+  expect(qos(STREAM_CFG_REMOTE, true, false, true), "0", "0");
+  expect(qos(STREAM_CFG_REMOTE, true, true, true), "0", "0");
 }
 
 int main(void) {
@@ -175,6 +189,8 @@ int main(void) {
            test_a_local_stream_asks_for_the_qos_of_video_and_audio_by_default);
   RUN_TEST("the setting off sends the audio without QoS (0) and keeps the video QoS (5)",
            test_the_setting_off_sends_the_audio_without_qos_and_keeps_the_video_qos);
-  RUN_TEST("a remote stream asks for no QoS, with the setting on or off", test_a_remote_stream_asks_for_no_qos_either_way);
+  RUN_TEST("the picture setting off sends the video without QoS (0) and keeps the audio QoS (4)",
+           test_the_picture_setting_off_sends_the_video_without_qos_and_keeps_the_audio_qos);
+  RUN_TEST("a remote stream asks for no QoS, with the settings on or off", test_a_remote_stream_asks_for_no_qos_either_way);
   return test_summary();
 }

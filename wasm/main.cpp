@@ -376,7 +376,12 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   std::string audioBackend, std::string audioConfig, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, int performanceStats,
   bool refFrameInvalidation, bool hdrMetadata, std::string controllerType, std::string surroundQuality, bool audioQos) {
-  
+  // The setting that the 34 arguments of the start request leave out, which setNextStreamOptions() gave the module
+  // right before it (startGame() in index.js), for this start only: the next start without that call gets the default
+  // again, the picture with QoS
+  const bool videoQos = m_NextVideoQos;
+  m_NextVideoQos = true;
+
   // Wait for the teardown of the stream before (its stop thread), and join the connection thread of a start that
   // failed on its own, which no stop thread joined: until then it keeps its stack and its worker (stream_threads.hpp).
   // That thread posted its termination without waiting for the front end and returned, so this only waits for a
@@ -422,6 +427,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   PostToJs("Setting the Play host audio to: " + std::to_string(playHostAudio));
   PostToJs("Setting the Decrypt host audio to: " + std::to_string(decryptHostAudio));
   PostToJs("Setting the Prioritize sound on Wi-Fi to: " + std::to_string(audioQos));
+  PostToJs("Setting the Prioritize picture on Wi-Fi to: " + std::to_string(videoQos));
   PostToJs("Setting the Video codec to: " + videoCodec);
   PostToJs("Setting the Video HDR mode to: " + std::to_string(hdrMode));
   PostToJs("Setting the Full color range to: " + std::to_string(fullRange));
@@ -442,6 +448,9 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   // 'Prioritize sound on Wi-Fi' off asks the host to send the audio without QoS, on the local network where the
   // library would ask for it; video keeps its QoS (disableAudioQos in moonlight-common-c/src/Limelight.h)
   m_StreamConfig.disableAudioQos = !audioQos;
+  // 'Prioritize picture on Wi-Fi' off asks the host to send the video without QoS on the local network, the same way;
+  // the audio keeps its QoS unless the switch above is off (disableVideoQos in moonlight-common-c/src/Limelight.h)
+  m_StreamConfig.disableVideoQos = !videoQos;
 
   // Initialize the audio backend with default value
   m_AudioBackend = AudioBackend::Emss;
@@ -817,6 +826,14 @@ MessageResult startStream(std::string host, int httpPort, std::string width, std
   refFrameInvalidation, hdrMetadata, controllerType, surroundQuality, audioQos);
 }
 
+void setNextStreamOptions(bool videoQos) {
+  g_Instance->SetNextStreamOptions(videoQos);
+}
+
+void MoonlightInstance::SetNextStreamOptions(bool videoQos) {
+  m_NextVideoQos = videoQos;
+}
+
 MessageResult stopStream() {
   PostToJs("Stopping the streaming session...");
   return g_Instance->StopStream();
@@ -925,6 +942,7 @@ void PostPromiseMessage(int callbackId, const std::string& type, const std::vect
 EMSCRIPTEN_BINDINGS(handle_message) {
   emscripten::value_object<MessageResult>("MessageResult").field("type", &MessageResult::type).field("ret", &MessageResult::ret);
   emscripten::function("startStream", &startStream);
+  emscripten::function("setNextStreamOptions", &setNextStreamOptions);
   emscripten::function("stopStream", &stopStream);
   emscripten::function("cancelRequest", &cancelRequest);
   emscripten::function("toggleStats", &toggleStats);
