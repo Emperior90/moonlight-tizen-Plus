@@ -82,6 +82,9 @@ This repository includes several third-party dependencies required for applicati
   - `moonlight-common-c/src/Platform.h`
   - `moonlight-common-c/src/PlatformSockets.c`
 
+  Moonlight Plus also carries local patches in moonlight-common-c, each listed with its test in the note of its entry in `.github/dependency-baselines.json`, which a port of an upstream change has to keep. Since 2.3.7 they include:
+  - `moonlight-common-c/src/RtpVideoQueue.c` (FEC repair over the longest packet of a block)
+
 - `enet` (submodule of `moonlight-common-c`) — updates should generally come from the official [upstream repository](https://github.com/cgutman/enet). The same update policy and Tizen-specific exceptions described for `moonlight-common-c` also apply here.
 
   The following file currently requires manual updates to preserve Tizen-specific functionality:

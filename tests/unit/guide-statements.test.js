@@ -68,6 +68,7 @@
 //   soundbar (since 2.3.6 it says that 5.1 plays on the S90C) and, like the guide, names the separate fork for Tizen 5.0
 // - the host settings of 2.3.6: no refresh rate of the app for Sunshine, the encryption that the app asks for and the
 //   line that a host that requires it causes, the packet size of the FEC note and the labels of the frame delivery
+// - the Packet Size Limit of Sunshine (2.3.7): the packet size of the app and the FEC repair with smaller packets
 // The release notes of a release (docs/RELEASE_NOTES.md) only give the essentials, so the statements that they
 // carried until 1.19.100 are checked in the guide and the patch notes (docs/PATCH_NOTES.md), where they are now.
 
@@ -1466,4 +1467,19 @@ test('the host settings of the guide say what the app sends to Sunshine and what
   assert.match(read('wasm/platform/diagnostics.js'), /t\('Host frame rate \(lowest 30 s\): %1\$s FPS, below %2\$s FPS in %3\$s of %4\$s half minutes'/);
   assert.match(read('wasm/platform/messages.js'), /'Host': t\('Host frame intervals:'\)/);
   assert.ok(host.indexOf('*Host frame rate (lowest 30 s)* in *Last session* should stay at about 59 FPS or more') > 0);
+});
+
+test('the Packet Size Limit of the host settings: the packet size of the app and the FEC repair with smaller packets (2.3.7)', () => {
+  const host = guideSection('## Host settings (Sunshine)');
+  // The packet size that the app asks for, and the repair over the longest packet of the block since 2.3.7, which
+  // tests/native/fec_host_packet_size_test.c checks with Sunshine's packets of 1024 and 1000 bytes
+  assert.match(read('wasm/main.cpp'), /m_StreamConfig\.packetSize = 1392;/);
+  const queue = read('moonlight-common-c/src/RtpVideoQueue.c');
+  assert.match(queue, /int blockReceiveSize = 0;/);
+  assert.ok(queue.indexOf('ret = reed_solomon_reconstruct(rs, packets, marks, totalPackets, blockReceiveSize);') > 0);
+  assert.ok(fs.existsSync(path.join(REPO_ROOT, 'tests/native/fec_host_packet_size_test.c')));
+  assert.ok(host.indexOf('- `packetsize` (*Packet Size Limit*, default 0): leave it at 0. The app asks for video packets of 1392 bytes;') > 0);
+  assert.ok(host.indexOf('Up to 2.3.6, a frame that error correction repaired came out corrupt while the limit was below 1392; since 2.3.7 the app repairs it with the size of the packets that the host sent.') > 0);
+  // Right after the bullet of the encryption, in the list of all encoders
+  assert.ok(host.indexOf('- `lan_encryption_mode`') < host.indexOf('- `packetsize`') && host.indexOf('- `packetsize`') < host.indexOf('- `hevc_mode`'));
 });

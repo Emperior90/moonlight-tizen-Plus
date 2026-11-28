@@ -188,6 +188,17 @@ test('the review of November 2026 moved each project to the upstream state it re
   });
   assert.match(fs.readFileSync(path.join(REPO_ROOT, 'moonlight-common-c/src/RtpVideoQueue.c'), 'utf8'), /static void addFecBlockArrival\(/);
   assert.match(fs.readFileSync(path.join(REPO_ROOT, 'moonlight-common-c/src/ControlStream.c'), 'utf8'), /logSocketQos\(client->socket/);
+  // The local patch of 2.3.7, not an upstream commit (upstream b4ee1ce still repairs over the packet size of the app):
+  // the FEC repair over the longest packet of a block, with its test, which a port of an upstream change of
+  // RtpVideoQueue.c must keep
+  assert.match(note, /since 2\.3\.7 also the FEC repair over the longest packet of a block, blockReceiveSize in reconstructFrame\(\) of RtpVideoQueue\.c/);
+  assert.ok(note.indexOf('tests/native/fec_host_packet_size_test.c') > 0);
+  assert.ok(fs.existsSync(path.join(REPO_ROOT, 'tests/native/fec_host_packet_size_test.c')));
+  const rtpVideoQueue = fs.readFileSync(path.join(REPO_ROOT, 'moonlight-common-c/src/RtpVideoQueue.c'), 'utf8');
+  assert.ok(rtpVideoQueue.indexOf('ret = reed_solomon_reconstruct(rs, packets, marks, totalPackets, blockReceiveSize);') > 0);
+  assert.ok(rtpVideoQueue.indexOf('queuePacket(queue, queueEntry, rtpPacket, blockReceiveSize - MAX_RTP_HEADER_SIZE + dataOffset, false, true);') > 0);
+  assert.ok(rtpVideoQueue.indexOf('reed_solomon_reconstruct(rs, packets, marks, totalPackets, receiveSize)') < 0);
+  assert.match(fs.readFileSync(path.join(REPO_ROOT, '.github/CONTRIBUTING.md'), 'utf8'), /- `moonlight-common-c\/src\/RtpVideoQueue\.c` \(FEC repair over the longest packet of a block\)/);
   byId['moonlight-common-c'].decisions.forEach((decision) => assert.doesNotMatch(decision.why, /not reviewed yet/));
   // The termination change of the Nightjar client is listed with the local patches
   assert.match(byId['moonlight-common-c'].note, /from host-termination\.patch of the Nightjar client \(GPL-3\.0\), tests\/native\/connection_termination_test\.c/);

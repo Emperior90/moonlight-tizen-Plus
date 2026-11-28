@@ -296,6 +296,22 @@ static int reconstructFrame(PRTP_VIDEO_QUEUE queue) {
     int receiveSize = StreamConfig.packetSize + MAX_RTP_HEADER_SIZE;
     int packetBufferSize = receiveSize + sizeof(RTPV_QUEUE_ENTRY);
 
+    // Moonlight Plus: the host can send smaller packets than we asked for (Sunshine's packetsize limit). It sends every
+    // shard of a block at its own size (the last data shard zero-padded, the parity shards as long), so recover over the
+    // longest packet of the block, not over our packet size, or each recovered packet gets our size and the zeros
+    // behind it land in the middle of the frame
+    int blockReceiveSize = 0;
+    PRTPV_QUEUE_ENTRY entry = queue->pendingFecBlockList.head;
+    while (entry != NULL) {
+        if (entry->length > blockReceiveSize) {
+            blockReceiveSize = entry->length;
+        }
+        entry = entry->next;
+    }
+    if (blockReceiveSize > receiveSize) {
+        blockReceiveSize = receiveSize;
+    }
+
 #ifdef FEC_VALIDATION_MODE
     // Choose a packet to drop
     unsigned int dropIndex = rand() % queue->bufferDataPackets;
@@ -303,7 +319,7 @@ static int reconstructFrame(PRTP_VIDEO_QUEUE queue) {
     int droppedRtpPacketLength = 0;
 #endif
 
-    PRTPV_QUEUE_ENTRY entry = queue->pendingFecBlockList.head;
+    entry = queue->pendingFecBlockList.head;
     while (entry != NULL) {
         unsigned int index = U16(entry->packet->sequenceNumber - queue->bufferLowestSequenceNumber);
 
@@ -326,8 +342,8 @@ static int reconstructFrame(PRTP_VIDEO_QUEUE queue) {
         marks[index] = 0;
         
         //Set padding to zero
-        if (entry->length < receiveSize) {
-            memset(&packets[index][entry->length], 0, receiveSize - entry->length);
+        if (entry->length < blockReceiveSize) {
+            memset(&packets[index][entry->length], 0, blockReceiveSize - entry->length);
         }
 
         entry = entry->next;
@@ -344,7 +360,7 @@ static int reconstructFrame(PRTP_VIDEO_QUEUE queue) {
         }
     }
     
-    ret = reed_solomon_reconstruct(rs, packets, marks, totalPackets, receiveSize);
+    ret = reed_solomon_reconstruct(rs, packets, marks, totalPackets, blockReceiveSize);
     
     // We should always provide enough parity to recover the missing data successfully.
     // If this fails, something is probably wrong with our FEC state.
@@ -396,7 +412,7 @@ cleanup_packets:
                     // Check the packet contents if this was our known drop
                     PNV_VIDEO_PACKET droppedNvPacket = (PNV_VIDEO_PACKET)(((char*)droppedRtpPacket) + dataOffset);
                     int droppedDataLength = droppedRtpPacketLength - dataOffset - sizeof(*nvPacket);
-                    int recoveredDataLength = StreamConfig.packetSize - sizeof(*nvPacket);
+                    int recoveredDataLength = blockReceiveSize - MAX_RTP_HEADER_SIZE - sizeof(*nvPacket);
                     int j;
                     int recoveryErrors = 0;
 
@@ -466,7 +482,7 @@ cleanup_packets:
                 // it may be a legitimate part of the H.264 bytestream.
 
                 LC_ASSERT(isBefore16(rtpPacket->sequenceNumber, queue->bufferFirstParitySequenceNumber));
-                queuePacket(queue, queueEntry, rtpPacket, StreamConfig.packetSize + dataOffset, false, true);
+                queuePacket(queue, queueEntry, rtpPacket, blockReceiveSize - MAX_RTP_HEADER_SIZE + dataOffset, false, true);
             } else if (packets[i] != NULL) {
                 free(packets[i]);
             }
