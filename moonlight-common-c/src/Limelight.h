@@ -113,6 +113,12 @@ typedef struct _STREAM_CONFIGURATION {
     // disableAudioQos is set. A remote stream asks for no QoS either way. False, the value of
     // LiInitializeStreamConfiguration(), keeps the QoS of upstream.
     bool disableVideoQos;
+
+    // Moonlight Plus: if true, each thread that PltCreateThread() starts in the WebAssembly build sets its clock to the
+    // one of the main thread of the page, from the time origins of both, before it runs (alignThreadClock() in
+    // Platform.c); false, the value of LiInitializeStreamConfiguration(), keeps the clocks of Emscripten. Either way the
+    // frame and audio threads log how far their clock runs behind the one of the main thread.
+    bool alignThreadClocks;
 } STREAM_CONFIGURATION, *PSTREAM_CONFIGURATION;
 
 // Use this function to zero the stream configuration when allocated on the stack or heap

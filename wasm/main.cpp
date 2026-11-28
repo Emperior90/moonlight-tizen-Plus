@@ -376,11 +376,13 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   std::string audioBackend, std::string audioConfig, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, int performanceStats,
   bool refFrameInvalidation, bool hdrMetadata, std::string controllerType, std::string surroundQuality, bool audioQos) {
-  // The setting that the 34 arguments of the start request leave out, which setNextStreamOptions() gave the module
-  // right before it (startGame() in index.js), for this start only: the next start without that call gets the default
-  // again, the picture with QoS
+  // The two settings that the 34 arguments of the start request leave out, which setNextStreamOptions() gave the module
+  // right before it (startGame() in index.js), for this start only: the next start without that call gets the defaults
+  // again, the picture with QoS and the clocks of Emscripten
   const bool videoQos = m_NextVideoQos;
+  const bool alignThreadClocks = m_NextAlignThreadClocks;
   m_NextVideoQos = true;
+  m_NextAlignThreadClocks = false;
 
   // Wait for the teardown of the stream before (its stop thread), and join the connection thread of a start that
   // failed on its own, which no stop thread joined: until then it keeps its stack and its worker (stream_threads.hpp).
@@ -436,6 +438,7 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   PostToJs("Setting the Performance statistics to: " + std::to_string(performanceStats) + " (0 off, 1 compact, 2 full)");
   PostToJs("Setting the Reference frame invalidation to: " + std::to_string(refFrameInvalidation));
   PostToJs("Setting the HDR static metadata to: " + std::to_string(hdrMetadata));
+  PostToJs("Setting the Align thread clocks to: " + std::to_string(alignThreadClocks));
 
   // Populate the stream configuration
   LiInitializeStreamConfiguration(&m_StreamConfig);
@@ -451,6 +454,10 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   // 'Prioritize picture on Wi-Fi' off asks the host to send the video without QoS on the local network, the same way;
   // the audio keeps its QoS unless the switch above is off (disableVideoQos in moonlight-common-c/src/Limelight.h)
   m_StreamConfig.disableVideoQos = !videoQos;
+  // 'Align thread clocks' on puts each thread of the library on the clock of the main thread as it starts
+  // (alignThreadClock() in moonlight-common-c/src/Platform.c, alignThreadClocks in Limelight.h); the connection thread
+  // copies the configuration before it creates them (LiStartConnection())
+  m_StreamConfig.alignThreadClocks = alignThreadClocks;
 
   // Initialize the audio backend with default value
   m_AudioBackend = AudioBackend::Emss;
@@ -786,7 +793,16 @@ void MoonlightInstance::WakeOnLan_private(int callbackId, std::string macAddress
   PostPromiseMessage(callbackId, "resolve", "Magic packet sent successfully to MAC address: " + macAddress);
 }
 
+// The performance.timeOrigin of the main thread, for the clocks of the threads of moonlight-common-c (alignThreadClock()
+// in its Platform.c). main() runs on the main thread of the page (no PROXY_TO_PTHREAD in CMakeLists.txt) and sets it
+// once, before any of those threads starts; a double that is written once and only read later needs no lock.
+extern "C" double g_MainThreadTimeOrigin;
+
 int main(int argc, char** argv) {
+  g_MainThreadTimeOrigin = EM_ASM_DOUBLE({
+    return (typeof performance === 'object' && typeof performance.timeOrigin === 'number' &&
+      isFinite(performance.timeOrigin)) ? performance.timeOrigin : 0;
+  });
   g_Instance = new MoonlightInstance();
 
   emscripten_set_keyup_callback(kCanvasName, NULL, EM_TRUE, handleKeyUp);
@@ -826,12 +842,13 @@ MessageResult startStream(std::string host, int httpPort, std::string width, std
   refFrameInvalidation, hdrMetadata, controllerType, surroundQuality, audioQos);
 }
 
-void setNextStreamOptions(bool videoQos) {
-  g_Instance->SetNextStreamOptions(videoQos);
+void setNextStreamOptions(bool videoQos, bool alignThreadClocks) {
+  g_Instance->SetNextStreamOptions(videoQos, alignThreadClocks);
 }
 
-void MoonlightInstance::SetNextStreamOptions(bool videoQos) {
+void MoonlightInstance::SetNextStreamOptions(bool videoQos, bool alignThreadClocks) {
   m_NextVideoQos = videoQos;
+  m_NextAlignThreadClocks = alignThreadClocks;
 }
 
 MessageResult stopStream() {

@@ -36,8 +36,8 @@
     audioChannels = arguments[17] === 'Disabled' ? 0 : ({ '51Surround': 6, '71Surround': 8 })[arguments[18]] || 2;
     return ok();
   };
-  // The setting of the next start that its 34 arguments leave out (setNextStreamOptions() of wasm/main.cpp):
-  // 'Prioritize picture on Wi-Fi', which startGame() sends right before each start request
+  // The two settings of the next start that its 34 arguments leave out (setNextStreamOptions() of wasm/main.cpp):
+  // 'Prioritize picture on Wi-Fi' and 'Align thread clocks', which startGame() sends right before each start request
   Module.setNextStreamOptions = function() {
     record('setNextStreamOptions', arguments);
     window.__nextStreamOptions = Array.prototype.slice.call(arguments);

@@ -51,7 +51,8 @@ const SECTIONS = {
     rows: [
       ['optimizeGamesBtn', 'optimizeGames', 'optimizeGames'], ['fullRangeBtn', 'fullRange', 'fullRange'],
       ['disableWarningsBtn', 'disableWarnings', 'disableWarnings'], ['refFrameInvalidationBtn', 'refFrameInvalidation', 'refFrameInvalidation'],
-      ['hdrMetadataBtn', 'hdrMetadata', 'hdrMetadata'], ['decryptHostAudioBtn', 'decryptHostAudio', 'decryptHostAudio'],
+      ['hdrMetadataBtn', 'hdrMetadata', 'hdrMetadata'], ['alignThreadClocksBtn', 'alignThreadClocks', 'alignThreadClocks'],
+      ['decryptHostAudioBtn', 'decryptHostAudio', 'decryptHostAudio'],
     ],
   },
 };

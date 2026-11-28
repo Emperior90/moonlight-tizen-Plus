@@ -19,6 +19,62 @@ static int activeMutexes = 0;
 static int activeEvents = 0;
 static int activeCondVars = 0;
 
+#if defined(__EMSCRIPTEN__)
+// Moonlight Plus: the clock of a thread of the WebAssembly build is performance.now() of its worker minus a drift that
+// Emscripten sets when the thread starts, from the latency of the 'run' message that started it (Samsung's Emscripten
+// 1.39, src/worker.js:159), so each thread runs behind the clock of the main thread by that latency, a different one
+// for each thread. main() of wasm/main.cpp stores the performance.timeOrigin of the main thread here (0 until then).
+// With alignThreadClocks of the stream configuration (the setting 'Align thread clocks', Limelight.h),
+// alignThreadClock() sets the drift of the thread to the difference of the two time origins instead, which has no
+// latency in it, before the thread reads any clock. It keeps the drift of Emscripten when the latency it removes is not
+// plausible (below -0.25 ms, one clock step of 0.1 ms with rounding, or above 50 ms) or when the time origin of the
+// worker lies before the one of the main thread. Whether the setting is on or off, a frame or audio thread logs that
+// latency once per start, and whether its clock was aligned or kept.
+double g_MainThreadTimeOrigin = 0;
+
+// The threads of a stream that log the line: VideoRecv, which stamps the frames, VideoDec, which takes them for the
+// frame pacing, and AudioRecv (AudioDec only runs for an audio renderer without CAPABILITY_DIRECT_SUBMIT, which the app
+// doesn't use), so at most three lines per stream in the app
+static bool isStreamThread(const char* name) {
+    return strcmp(name, "VideoRecv") == 0 || strcmp(name, "VideoDec") == 0 ||
+           strcmp(name, "AudioRecv") == 0 || strcmp(name, "AudioDec") == 0;
+}
+
+static void alignThreadClock(const char* name) {
+    bool align = StreamConfig.alignThreadClocks;
+    bool logLine = isStreamThread(name);
+    double behindMs;
+
+    if (g_MainThreadTimeOrigin <= 0 || (!align && !logLine)) {
+        return;
+    }
+    // The latency of the 'run' message ($0 the time origin of the main thread, $1 whether to align): the latency itself
+    // when the clock was aligned, 1000000 more when it was kept (at most 100000 ms either way, for the log), or -1000000
+    // without a time origin or a drift in this worker
+    behindMs = EM_ASM_DOUBLE({
+        if (typeof __performance_now_clock_drift === 'number' && typeof performance === 'object' &&
+            typeof performance.timeOrigin === 'number' && isFinite(performance.timeOrigin)) {
+            var drift = $0 - performance.timeOrigin;
+            var behind = __performance_now_clock_drift - drift;
+            if ($1 && drift <= 0.25 && behind >= -0.25 && behind <= 50) {
+                __performance_now_clock_drift = drift;
+                return behind;
+            }
+            return 1000000 + Math.max(-100000, Math.min(100000, behind));
+        }
+        return -1000000;
+    }, g_MainThreadTimeOrigin, align ? 1 : 0);
+    if (logLine && behindMs > -500000) {
+        if (behindMs < 500000) {
+            Limelog("Clock of the thread %s: %.3f ms behind the main thread, aligned\n", name, behindMs);
+        }
+        else {
+            Limelog("Clock of the thread %s: %.3f ms behind the main thread, kept\n", name, behindMs - 1000000);
+        }
+    }
+}
+#endif
+
 #if defined(LC_WINDOWS)
 
 #pragma pack(push, 8)
@@ -84,6 +140,10 @@ void* ThreadProc(void* context) {
     pthread_setname_np(pthread_self(), ctx->name);
 #elif defined(LC_DARWIN)
     pthread_setname_np(ctx->name);
+#endif
+
+#if defined(__EMSCRIPTEN__)
+    alignThreadClock(ctx->name);
 #endif
 
     ctx->entry(ctx->context);

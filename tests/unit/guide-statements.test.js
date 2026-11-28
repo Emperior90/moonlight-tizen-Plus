@@ -69,6 +69,7 @@
 // - the host settings of 2.3.6: no refresh rate of the app for Sunshine, the encryption that the app asks for and the
 //   line that a host that requires it causes, the packet size of the FEC note and the labels of the frame delivery
 // - the Packet Size Limit of Sunshine (2.3.7): the packet size of the app and the FEC repair with smaller packets
+// - the clock line of the stream threads in the diagnostic log and the switch Align thread clocks (2.3.7)
 // The release notes of a release (docs/RELEASE_NOTES.md) only give the essentials, so the statements that they
 // carried until 1.19.100 are checked in the guide and the patch notes (docs/PATCH_NOTES.md), where they are now.
 
@@ -1044,6 +1045,30 @@ test('the guide describes the frame times, the arrival rate and the log lines of
   ['*no counters*', '*getVideoPlaybackQuality()*', 'nothing in the app depends on it'].forEach((text) => assert.ok(log.indexOf(text) > 0, text));
   // The QoS lines tell nothing about the marking of what the PC sends
   assert.ok(log.indexOf('The marking of what the PC sends, the picture and the sound, is set by the PC and doesn\'t show in these lines (*Prioritize sound on Wi-Fi* and *Prioritize picture on Wi-Fi* change that marking, not these lines)') > 0);
+});
+
+test('the clock line of the stream threads and the switch Align thread clocks (2.3.7)', () => {
+  const log = guideSection('### Diagnostic log');
+  const platform = read('moonlight-common-c/src/Platform.c');
+  // The example line has the format of the library, the three threads of a stream in the app (no AudioDec: the audio
+  // of the app submits directly) and the guard of the alignment
+  assert.match(platform, /Limelog\("Clock of the thread %s: %\.3f ms behind the main thread, kept\\n", name, behindMs - 1000000\);/);
+  assert.match(platform, /Limelog\("Clock of the thread %s: %\.3f ms behind the main thread, aligned\\n", name, behindMs\);/);
+  assert.match(platform, /if \(\$1 && drift <= 0\.25 && behind >= -0\.25 && behind <= 50\) \{/);
+  assert.match(read('wasm/audio_capabilities.hpp'), /int capabilities = CAPABILITY_DIRECT_SUBMIT;/);
+  assert.match(read('moonlight-common-c/src/AudioStream.c'), /if \(\(AudioCallbacks\.capabilities & CAPABILITY_DIRECT_SUBMIT\) == 0\) \{\s+err = PltCreateThread\("AudioDec"/);
+  assert.ok(log.indexOf('(*VideoRecv*, *VideoDec* and *AudioRecv*) tells how far the clock of that thread runs behind the clock of the main thread of the app (since 2.3.7), e.g. *Clock of the thread VideoDec: 0.300 ms behind the main thread, kept*.') > 0);
+  assert.ok(log.indexOf('*kept* that the value wasn\'t plausible (below -0.25 ms or above 50 ms, or the worker started before the page)') > 0);
+  // The wait of a frame: from the stamp of VideoRecv to the clock of VideoDec, which takes the frame for the pacer
+  assert.match(read('wasm/wasmplayer.cpp'), /const uint64_t queuedMs = dequeueMs > decodeUnit->enqueueTimeMs \? dequeueMs - decodeUnit->enqueueTimeMs : 0;/);
+  assert.ok(log.indexOf('so it comes out too long by the value of *VideoRecv* minus the value of *VideoDec*') > 0);
+  // Off by default, in the Experimental block of the Advanced Settings, before Decrypt host audio
+  const html = read('wasm/index.html');
+  assert.ok(html.indexOf('id="hdrMetadataSwitch"') < html.indexOf('id="alignThreadClocksOption"') &&
+    html.indexOf('id="alignThreadClocksOption"') < html.indexOf('id="decryptHostAudioOption"'));
+  assert.match(read('wasm/platform/index.js'), /const defaultAlignThreadClocks = false;/);
+  assert.ok(log.indexOf('*Align thread clocks* off (Settings → Advanced Settings → *Experimental*, off by default)') > 0);
+  assert.ok(GUIDE.indexOf('(with the block *Experimental* at its end: *Reference frame invalidation*, *HDR static metadata*, *Align thread clocks* and *Decrypt host audio*)') > 0);
 });
 
 test('the guide describes the keys of a stream as the code handles them', () => {

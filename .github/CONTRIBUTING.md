@@ -85,6 +85,7 @@ This repository includes several third-party dependencies required for applicati
   Moonlight Plus also carries local patches in moonlight-common-c, each listed with its test in the note of its entry in `.github/dependency-baselines.json`, which a port of an upstream change has to keep. Since 2.3.7 they include:
   - `moonlight-common-c/src/RtpVideoQueue.c` (FEC repair over the longest packet of a block)
   - `moonlight-common-c/src/Limelight.h` and `moonlight-common-c/src/SdpGenerator.c` (`disableVideoQos`, next to `disableAudioQos` of 2.3.1)
+  - `moonlight-common-c/src/Platform.c` (`alignThreadClock()`, the only EM_ASM block of the library) and `moonlight-common-c/src/Limelight.h` (`alignThreadClocks`)
 
 - `enet` (submodule of `moonlight-common-c`) — updates should generally come from the official [upstream repository](https://github.com/cgutman/enet). The same update policy and Tizen-specific exceptions described for `moonlight-common-c` also apply here.
 

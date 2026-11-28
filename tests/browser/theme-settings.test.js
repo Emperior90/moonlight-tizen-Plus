@@ -369,9 +369,9 @@ test('the sections and their rows come in the order of 2.2.0: streaming first, U
     assert.deepEqual(order.audio, ['selectAudioBackend', 'selectAudio', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn']);
     assert.deepEqual(order.general, ['selectLanguage', 'selectSortAppsList', 'ipAddressFieldModeBtn', 'removeAllHostsBtn']);
     assert.deepEqual(order.advanced, ['optimizeGamesBtn', 'fullRangeBtn', 'disableWarningsBtn', 'selectPerformanceStats', 'selectStatsPosition',
-      'refFrameInvalidationBtn', 'hdrMetadataBtn', 'decryptHostAudioBtn']);
+      'refFrameInvalidationBtn', 'hdrMetadataBtn', 'alignThreadClocksBtn', 'decryptHostAudioBtn']);
     assert.deepEqual(order.advancedChildren, ['optimizeGamesBtn', 'fullRangeBtn', 'disableWarningsBtn', 'selectPerformanceStats',
-      'selectStatsPosition', 'group Experimental', 'refFrameInvalidationBtn', 'hdrMetadataBtn', 'decryptHostAudioBtn']);
+      'selectStatsPosition', 'group Experimental', 'refFrameInvalidationBtn', 'hdrMetadataBtn', 'alignThreadClocksBtn', 'decryptHostAudioBtn']);
     assert.deepEqual(order.switchLabels, ['playHostAudioBtn', 'rumbleFeedbackBtn', 'mouseEmulationBtn']);
     assert.equal(order.newBadges, 0);
     // Without audio output, the decryption of the audio leaves the Experimental block, as the audio rows leave theirs
@@ -380,7 +380,7 @@ test('the sections and their rows come in the order of 2.2.0: streaming first, U
       updateAudioBackendSettings();
     });
     assert.deepEqual(await app.page.evaluate(() => [Views.AdvancedSettings.view.func().slice(-1)[0], $('#decryptHostAudioOption').css('display')]),
-      ['hdrMetadataBtn', 'none']);
+      ['alignThreadClocksBtn', 'none']);
     // The heading of the block in German, and General in every language
     await app.page.evaluate(() => i18n.setLanguage('de-DE'));
     await app.page.waitForTimeout(400);
@@ -738,9 +738,9 @@ test('the arrow keys move through every row of a long section without scrolling 
       window.__prevented = [];
       document.addEventListener('keydown', (event) => window.__prevented.push(event.key + ':' + event.defaultPrevented));
     });
-    // Advanced Settings (8 rows and the heading of the Experimental block) and About (5 tall rows) need the pane to scroll
+    // Advanced Settings (9 rows and the heading of the Experimental block) and About (5 tall rows) need the pane to scroll
     // for their last rows, Basic Settings (5 rows) fits on the screen
-    const ROWS = { advancedSettings: 8, aboutSettings: 5, basicSettings: 5 };
+    const ROWS = { advancedSettings: 9, aboutSettings: 5, basicSettings: 5 };
     for (const section of Object.keys(ROWS)) {
       await app.page.evaluate((name) => handleSettingsView(name), section);
       await app.page.waitForTimeout(400);
@@ -795,7 +795,7 @@ test('the arrow keys move through every row of a long section without scrolling 
       assert.equal(Math.max.apply(null, scrolls) > 0, section !== 'basicSettings', section + ': ' + JSON.stringify(scrolls));
     }
     const prevented = await app.page.evaluate(() => window.__prevented);
-    assert.equal(prevented.length, 2 * 2 * (8 + 5 + 5), JSON.stringify(prevented));
+    assert.equal(prevented.length, 2 * 2 * (9 + 5 + 5), JSON.stringify(prevented));
     assert.ok(prevented.every((entry) => /:true$/.test(entry)), JSON.stringify(prevented));
 
     // During a stream the arrow keys keep their own action, for the PC

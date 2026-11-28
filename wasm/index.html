@@ -660,6 +660,17 @@
                 </label>
               </div>
             </div>
+            <div id="alignThreadClocksOption" class="setting-option">
+              <label data-i18n="Align thread clocks">Align thread clocks</label>
+              <span class="mdl-list__item-text-body" data-i18n="- Puts the threads of a stream on one clock, so that the time a frame waits, which frame pacing uses, has no offset in it. The diagnostic log shows the offset at each start, also when this is off.">
+                - Puts the threads of a stream on one clock, so that the time a frame waits, which frame pacing uses, has no offset in it. The diagnostic log shows the offset at each start, also when this is off.
+              </span>
+              <div id="alignThreadClocksMenu">
+                <label id="alignThreadClocksBtn" class="mdl-switch mdl-js-switch" for="alignThreadClocksSwitch">
+                  <input type="checkbox" id="alignThreadClocksSwitch" class="mdl-switch__input">
+                </label>
+              </div>
+            </div>
             <div id="decryptHostAudioOption" class="setting-option">
               <label data-i18n="Decrypt host audio">Decrypt host audio</label>
               <span class="mdl-list__item-text-body" data-i18n="- This is only necessary for Wolf and Punktfunk-style hosts that encrypt GameStream audio without advertising it.">
