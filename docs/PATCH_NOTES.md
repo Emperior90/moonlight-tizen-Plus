@@ -2,6 +2,7 @@
 
 What changed in each version of Moonlight Plus, in short, newest first.
 
+- [2.3.7](#237): pre-release, repaired frames right with Sunshine's packet size limit, two switches to test, with everything of 2.3.6
 - [2.3.6](#236): pre-release, a sound decoder in floating point to test, fewer clock readings, rumble summed up and two more lines in the log
 - [2.3.5](#235): 2026-11-26, keys that reach the PC without RETURN, pairing a PC that dropped the TV again, and sound that catches up after a stall
 - [2.3.4](#234): pre-release only, its changes did not come with 2.3.5
@@ -21,6 +22,28 @@ What changed in each version of Moonlight Plus, in short, newest first.
 **Which file?** `Moonlight-ForceGM.wgt` on Tizen 9 and newer, `Moonlight.wgt` on Tizen 5.5 to 8.
 
 **TV refuses an update?** If the author certificate doesn't match, uninstall the old app first; this loses its settings and pairing.
+
+## 2.3.7
+
+*Pre-release, in testing.* Repaired frames stay right when Sunshine sends smaller packets, and two new switches to test.
+
+> **Install:** by hand over 2.3.6 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
+>
+> **Tested:** with simulated TVs and hosts only; the two switches need a test on a TV, as does the sound decoder of 2.3.6.
+
+### New
+
+- *Prioritize picture on Wi-Fi* in the Audio Settings: turn it off as a test if frames arrive slowly over Wi-Fi
+- *Align thread clocks* in the Advanced Settings, an experiment for the timing of frame pacing, off by default
+- The diagnostic log tells at each stream start how far the clocks of the stream threads are apart
+
+### Fixed
+
+- Frames repaired by error correction are no longer corrupt when Sunshine's packet size limit is set below 1392
+
+### Also in this version
+
+- Everything of the pre-release 2.3.6 below: the sound decoder in floating point, fewer clock readings, the log
 
 ## 2.3.6
 

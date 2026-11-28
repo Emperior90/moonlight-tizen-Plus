@@ -2,7 +2,9 @@
 
 All notable changes to Moonlight Plus, by version, newest first. Each version lists what is new since the version before it; the [patch notes](docs/PATCH_NOTES.md) sum them up for users.
 
-## 2.3.6 (unreleased)
+## 2.3.7 (unreleased)
+
+Includes the pre-release 2.3.6, which has no full release of its own.
 
 ### Added
 - Added a second line to the diagnostic log at the start of the app, after the one about WebAssembly, that hints whether the browser engine of the TV is a 32-bit or a 64-bit one, for reading the CPU time of the Opus decoder (a ratio of two division times, which the guide tells how to read): `probeDivisionTime()` in `wasm/platform/tv_profile.js` times a loop of `i64.div_s` against one of `i32.div_s` in a module of 122 bytes (a 32-bit V8 calls a C function for `i64.div_s` in Liftoff and TurboFan), in runs of about 1 ms within about 15 ms once per start, and the line adds `navigator.hardwareConcurrency`, `navigator.platform`, the CPU architecture that `tizen.systeminfo` names and `navigator.userAgent` (`probeWebEngine()`, `describeWebEngine()`). Tests: `tests/unit/wasm-feature-probe.test.js` (the module against JavaScript and, in its bytes, the division that each export runs, the probe with a clock of 0.1 ms and with clocks that are too coarse, its warm-up, time limit and runs on a fake engine with a fake clock, missing and throwing APIs, the length of the line and its redaction).

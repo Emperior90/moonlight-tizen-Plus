@@ -3,7 +3,7 @@
 // Checks the layout of CHANGELOG.md, which lists every change of Moonlight Plus by the version that first had it:
 // - a section "## <version> (<date>)" for every released version of the patch notes (docs/PATCH_NOTES.md), with the
 //   same date, and "## <version> (unreleased)" for the version of res/config.xml while its patch notes call it a
-//   pre-release; newest first. A version that was only a pre-release (2.0.0, 2.3.3, 2.3.4) has no section of its own: its
+//   pre-release; newest first. A version that was only a pre-release (2.0.0, 2.3.3, 2.3.4, 2.3.6) has no section of its own: its
 //   changes are part of the next version, whose section says so
 // - each version holds the small headings Added, Changed, Removed and Fixed, in this order, with at least one entry,
 //   and no entry is listed twice
