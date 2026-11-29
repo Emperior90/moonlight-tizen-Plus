@@ -874,19 +874,26 @@ test('the guide describes the changes of the fork package of 2.3.1 as the code m
   assert.match(index, /if \(previousValue\.audioQos == null\) \{[^}]{0,400}?#audioQosBtn.\)\.MaterialSwitch\.on\(\);/);
   assert.match(read('moonlight-common-c/src/SdpGenerator.c'), /"x-nv-aqos\.qosTrafficType", StreamConfig\.disableAudioQos \? "0" : "4"\);/);
   assert.match(audio, /\*\*Prioritize sound on Wi-Fi\*\* \(Settings → Audio Settings, on by default, since 2\.3\.1\)/);
-  assert.match(audio, /the PC then sends the sound without priority, and the picture keeps it/);
+  assert.match(audio, /the PC then sends the sound without priority, and the picture keeps its own switch \(\*Prioritize picture on Wi-Fi\* in the Video Settings, below\)\./);
   assert.ok(index.indexOf("'\\n Prioritize sound on Wi-Fi (audio QoS on the local network): ' + audioQos") > 0);
   assert.ok(audio.indexOf('*Prioritize sound on Wi-Fi (audio QoS on the local network): 0*') > 0);
-  // Prioritize picture on Wi-Fi (2.3.7): right below it, on by default and after Restore Defaults, only the video of a
-  // local stream loses its QoS, and the start logs it
+  // Prioritize picture on Wi-Fi (2.3.7): the last row of the Video Settings, whose help text points to the switch of the
+  // sound in the Audio Settings, on by default and after Restore Defaults, only the video of a local stream loses its
+  // QoS, and the start logs it
   const html = read('wasm/index.html');
   assert.match(html, /<label data-i18n="Prioritize picture on Wi-Fi">Prioritize picture on Wi-Fi<\/label>/);
-  assert.ok(html.indexOf('id="audioQosOption"') < html.indexOf('id="videoQosOption"'));
+  const videoPane = html.slice(html.indexOf('<div id="videoSettings"'), html.indexOf('<div id="audioSettings"'));
+  const audioPane = html.slice(html.indexOf('<div id="audioSettings"'), html.indexOf('<div id="inputSettings"'));
+  assert.ok(videoPane.indexOf('id="gameModeBtn"') < videoPane.indexOf('id="videoQosOption"'), 'after the Ultra low latency mode');
+  assert.equal(videoPane.indexOf('class="setting-option"', videoPane.indexOf('id="videoQosMenu"')), -1, 'the last row of the Video Settings');
+  assert.equal(audioPane.indexOf('videoQos'), -1, 'not in the Audio Settings');
+  assert.match(videoPane, /data-i18n="[^"]*The sound has its own switch, Prioritize sound on Wi-Fi, in the Audio Settings\."/);
+  assert.match(read('wasm/platform/navigation.js'), /'framePacingBtn',\s+'gameModeBtn',\s+'videoQosBtn'\s+\]\),/);
   assert.match(index, /const defaultVideoQos = true;/);
   assert.match(index, /if \(previousValue\.videoQos == null\) \{[^}]{0,400}?#videoQosBtn.\)\.MaterialSwitch\.on\(\);/);
   assert.match(read('moonlight-common-c/src/SdpGenerator.c'), /"x-nv-vqos\[0\]\.qosTrafficType", StreamConfig\.disableVideoQos \? "0" : "5"\);/);
-  assert.match(audio, /\*\*Prioritize picture on Wi-Fi\*\* \(Settings → Audio Settings, right below \*Prioritize sound on Wi-Fi\*, on by default, since 2\.3\.7\)/);
-  assert.match(audio, /Turned off, the PC sends the picture without network priority \(DSCP\), like any other data, and the sound keeps its own switch\./);
+  assert.match(audio, /\*\*Prioritize picture on Wi-Fi\*\* \(Settings → Video Settings, the last row, on by default, since 2\.3\.7\)/);
+  assert.match(audio, /Turned off, the PC sends the picture without network priority \(DSCP\), like any other data, and the sound keeps its own switch in the Audio Settings \(\*Prioritize sound on Wi-Fi\*, above\)\./);
   // It goes to the module with each start, the optimal settings leave it and Restore Defaults turns it on
   assert.ok(audio.indexOf('The switch takes effect from the next stream. The [optimal settings button](#optimal-settings-for-this-tv) leaves it as it is, and *Restore Defaults* turns it on.') > 0);
   // Sunshine and its forks tag the video socket with DSCP only when the app asks for it (src/stream.cpp)

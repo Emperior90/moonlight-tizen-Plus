@@ -73,7 +73,7 @@ test('a fresh install has it on, stores nothing, shows it with every audio backe
   try {
     await openSettings(app.page);
     assert.deepEqual(await audioQosRow(app.page), { shown: true, label: LABEL, help: HELP, on: true,
-      items: ['selectAudioBackend', 'selectAudio', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn'] });
+      items: ['selectAudioBackend', 'selectAudio', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn'] });
     // The network setting stays with the Web Audio backend and with the audio output disabled
     for (const backend of ['WebAudio', 'Disabled']) {
       await app.page.evaluate((value) => {
@@ -82,7 +82,7 @@ test('a fresh install has it on, stores nothing, shows it with every audio backe
         }).click();
       }, backend);
       const row = await audioQosRow(app.page);
-      assert.deepEqual([row.shown, row.items.slice(-2)], [true, ['audioQosBtn', 'videoQosBtn']], backend);
+      assert.deepEqual([row.shown, row.items.slice(-1)[0]], [true, 'audioQosBtn'], backend);
     }
     assert.equal(Object.prototype.hasOwnProperty.call(await readStorage(app.page), 'audioQos'), false);
     assert.deepEqual(await startRequestAudioQos(app.page, false), [34, 1]);

@@ -39,12 +39,15 @@ const SECTIONS = {
   },
   audio: {
     category: 'audioSettings', view: 'AudioSettings',
-    rows: [['audioSyncBtn', 'audioSync', 'audioSync'], ['playHostAudioBtn', 'playHostAudio', 'playHostAudio'], ['audioQosBtn', 'audioQos', 'audioQos'], ['videoQosBtn', 'videoQos', 'videoQos']],
+    rows: [['audioSyncBtn', 'audioSync', 'audioSync'], ['playHostAudioBtn', 'playHostAudio', 'playHostAudio'], ['audioQosBtn', 'audioQos', 'audioQos']],
   },
   webAudio: { category: 'audioSettings', view: 'AudioSettings', rows: [['audioClockSyncBtn', 'audioClockSync', 'audioClockSync']] },
   video: {
     category: 'videoSettings', view: 'VideoSettings',
-    rows: [['hdrModeBtn', 'hdrMode', 'hdr'], ['framePacingBtn', 'framePacing', 'framePacing'], ['gameModeBtn', 'gameMode', 'gameMode']],
+    rows: [
+      ['hdrModeBtn', 'hdrMode', 'hdr'], ['framePacingBtn', 'framePacing', 'framePacing'], ['gameModeBtn', 'gameMode', 'gameMode'],
+      ['videoQosBtn', 'videoQos', 'videoQos'],
+    ],
   },
   advanced: {
     category: 'advancedSettings', view: 'AdvancedSettings',
@@ -174,7 +177,7 @@ test('Audio Settings of Web Audio: the jitter buffer and Audio clock sync are st
   }
 });
 
-test('Video Settings: HDR, frame pacing and the Ultra low latency mode are stored and kept, with its warning on Tizen 9.0', async () => {
+test('Video Settings: HDR, frame pacing, the Ultra low latency mode and Prioritize picture on Wi-Fi are stored and kept, with the warning of the Ultra low latency mode on Tizen 9.0', async () => {
   const app = await openMenus(harness, { tv: { tv: 's90c', conn: 'wifi', wasmPlayer: 'ull' } });
   try {
     const { page } = app;

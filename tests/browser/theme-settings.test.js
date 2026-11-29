@@ -365,8 +365,10 @@ test('the sections and their rows come in the order of 2.2.0: streaming first, U
       'inputSettings Input Settings', 'interfaceSettings General', 'advancedSettings Advanced Settings', 'aboutSettings About']);
     assert.deepEqual(order.panes, CATEGORIES);
     assert.deepEqual(order.basic, ['optimalSettingsBtn', 'selectResolution', 'selectFramerate', 'unlockAllFpsBtn', 'selectBitrate']);
-    assert.deepEqual(order.video, ['selectCodec', 'hdrModeBtn', 'framePacingBtn', 'gameModeBtn']);
-    assert.deepEqual(order.audio, ['selectAudioBackend', 'selectAudio', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn']);
+    // Prioritize picture on Wi-Fi ends the Video Settings (since 2.3.7), as Prioritize sound on Wi-Fi ends the Audio
+    // Settings
+    assert.deepEqual(order.video, ['selectCodec', 'hdrModeBtn', 'framePacingBtn', 'gameModeBtn', 'videoQosBtn']);
+    assert.deepEqual(order.audio, ['selectAudioBackend', 'selectAudio', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn']);
     assert.deepEqual(order.general, ['selectLanguage', 'selectSortAppsList', 'ipAddressFieldModeBtn', 'removeAllHostsBtn']);
     assert.deepEqual(order.advanced, ['optimizeGamesBtn', 'fullRangeBtn', 'disableWarningsBtn', 'selectPerformanceStats', 'selectStatsPosition',
       'refFrameInvalidationBtn', 'hdrMetadataBtn', 'alignThreadClocksBtn', 'decryptHostAudioBtn']);
@@ -738,10 +740,11 @@ test('the arrow keys move through every row of a long section without scrolling 
       window.__prevented = [];
       document.addEventListener('keydown', (event) => window.__prevented.push(event.key + ':' + event.defaultPrevented));
     });
-    // Advanced Settings (9 rows and the heading of the Experimental block), Audio Settings (6 rows with the TV player and
-    // stereo, since 2.3.7) and About (5 tall rows) need the pane to scroll for their last rows, Basic Settings (5 rows)
-    // fits on the screen
-    const ROWS = { advancedSettings: 9, audioSettings: 6, aboutSettings: 5, basicSettings: 5 };
+    // Advanced Settings (9 rows and the heading of the Experimental block) and About (5 tall rows) need the pane to scroll
+    // for their last rows; Basic Settings (5 rows) and Video Settings (5 rows with Prioritize picture on Wi-Fi, since
+    // 2.3.7) fit on the screen
+    const ROWS = { advancedSettings: 9, aboutSettings: 5, basicSettings: 5, videoSettings: 5 };
+    const FITS = ['basicSettings', 'videoSettings'];
     for (const section of Object.keys(ROWS)) {
       await app.page.evaluate((name) => handleSettingsView(name), section);
       await app.page.waitForTimeout(400);
@@ -790,13 +793,14 @@ test('the arrow keys move through every row of a long section without scrolling 
         scrolls.push(after.scroll);
         before = after;
       }
-      // Both rounds scroll the same way and end at the top; the rows of Basic Settings need no scrolling at all
+      // Both rounds scroll the same way and end at the top; the rows of Basic Settings and Video Settings need no scrolling
+      // at all
       assert.deepEqual(scrolls.slice(keys.length), scrolls.slice(0, keys.length), section);
       assert.equal(before.scroll, 0, section);
-      assert.equal(Math.max.apply(null, scrolls) > 0, section !== 'basicSettings', section + ': ' + JSON.stringify(scrolls));
+      assert.equal(Math.max.apply(null, scrolls) > 0, FITS.indexOf(section) < 0, section + ': ' + JSON.stringify(scrolls));
     }
     const prevented = await app.page.evaluate(() => window.__prevented);
-    assert.equal(prevented.length, 2 * 2 * (9 + 6 + 5 + 5), JSON.stringify(prevented));
+    assert.equal(prevented.length, 2 * 2 * (9 + 5 + 5 + 5), JSON.stringify(prevented));
     assert.ok(prevented.every((entry) => /:true$/.test(entry)), JSON.stringify(prevented));
 
     // During a stream the arrow keys keep their own action, for the PC

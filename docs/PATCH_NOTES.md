@@ -33,7 +33,7 @@ What changed in each version of Moonlight Plus, in short, newest first.
 
 ### New
 
-- *Prioritize picture on Wi-Fi* in the Audio Settings: turn it off as a test if frames arrive slowly over Wi-Fi
+- *Prioritize picture on Wi-Fi* in the Video Settings: turn it off as a test if frames arrive slowly over Wi-Fi
 - *Align thread clocks* in the Advanced Settings, an experiment for the timing of frame pacing, off by default
 - The diagnostic log tells at each stream start how far the clocks of the stream threads are apart
 

@@ -92,6 +92,9 @@ test('texts that name a setting, a value or a menu entry use its German name', (
     ['This PC answers with a different key than at its pairing. Try "Rescan network", or delete the PC and add it again.', 'Rescan network'],
     // The entry of the menu of a PC that an empty app list points to
     ['In the web UI of Sunshine on the PC, add apps under "Applications", then choose "Refresh apps" in the menu of this PC in the PC list.', 'Refresh apps'],
+    // The help text of the picture switch in the Video Settings names the switch of the sound and its section
+    ['- On the home network, asks the PC to send the picture with priority (DSCP), as before. Turn it off as a test if frames arrive slowly over Wi-Fi at a high bitrate: the PC then sends the picture like any other data. The sound has its own switch, Prioritize sound on Wi-Fi, in the Audio Settings.', 'Prioritize sound on Wi-Fi'],
+    ['- On the home network, asks the PC to send the picture with priority (DSCP), as before. Turn it off as a test if frames arrive slowly over Wi-Fi at a high bitrate: the PC then sends the picture like any other data. The sound has its own switch, Prioritize sound on Wi-Fi, in the Audio Settings.', 'Audio Settings'],
   ];
   references.forEach(([text, name]) => {
     const germanName = german[name].replace(/ \(%1\$s\)$/, '');

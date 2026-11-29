@@ -1442,8 +1442,7 @@ const Views = {
       isAudioOutputDisabled() ? null : isWebAudioBackendSelected() ? 'selectAudioJitter' : 'audioSyncBtn',
       isAudioOutputDisabled() || !isWebAudioBackendSelected() ? null : 'audioClockSyncBtn',
       'playHostAudioBtn',
-      'audioQosBtn',
-      'videoQosBtn'
+      'audioQosBtn'
     ].filter(Boolean)),
     up: function() {
       this.view.prevOption();
@@ -1651,7 +1650,8 @@ const Views = {
       'selectCodec',
       'hdrModeBtn',
       'framePacingBtn',
-      'gameModeBtn'
+      'gameModeBtn',
+      'videoQosBtn'
     ]),
     up: function() {
       this.view.prevOption();

@@ -137,6 +137,9 @@ test('texts that name a setting or a menu entry use its Portuguese name', () => 
     ['This PC answers with a different key than at its pairing. Try "Rescan network", or delete the PC and add it again.', 'Rescan network'],
     ['The PC often sent whole frames again after a loss: turn on Reference frame invalidation in the Advanced Settings.', 'Advanced Settings'],
     ['RETURN or B: back to the Stream Menu', 'Stream Menu'],
+    // The help text of the picture switch in the Video Settings names the switch of the sound and its section
+    ['- On the home network, asks the PC to send the picture with priority (DSCP), as before. Turn it off as a test if frames arrive slowly over Wi-Fi at a high bitrate: the PC then sends the picture like any other data. The sound has its own switch, Prioritize sound on Wi-Fi, in the Audio Settings.', 'Prioritize sound on Wi-Fi'],
+    ['- On the home network, asks the PC to send the picture with priority (DSCP), as before. Turn it off as a test if frames arrive slowly over Wi-Fi at a high bitrate: the PC then sends the picture like any other data. The sound has its own switch, Prioritize sound on Wi-Fi, in the Audio Settings.', 'Audio Settings'],
   ];
   references.forEach(([text, name]) => {
     // With its case: the sections and the Stream Menu keep their first capital and nothing more

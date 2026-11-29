@@ -1,10 +1,11 @@
 'use strict';
 
-// Checks the switch 'Prioritize picture on Wi-Fi' of the Audio Settings (since 2.3.7; wasm/index.html, index.js,
+// Checks the switch 'Prioritize picture on Wi-Fi' of the Video Settings (since 2.3.7; wasm/index.html, index.js,
 // navigation.js) in the real page, as audio-qos.test.js does for the sound: it is on for a fresh install and for an
 // install of an earlier version, which stored nothing for it (the video QoS that every version asked for on the local
-// network); its row shows with every audio backend right below 'Prioritize sound on Wi-Fi' and is the last control of
-// the Audio Settings; turning it off is stored and loads after a restart; the optimal settings button leaves it as it
+// network); its row is the last control of the Video Settings, after the Ultra low latency mode, with a help text that
+// points to the switch of the sound in the Audio Settings, and it stays there with every audio backend, while the Audio
+// Settings end with 'Prioritize sound on Wi-Fi' as in 2.3.6; turning it off is stored and loads after a restart; the optimal settings button leaves it as it
 // is, and Restore Defaults turns it on and stores that; every start, of a launch and of a resume, hands it to the
 // module right before the start request (setNextStreamOptions(), its first argument: 1 on, 0 off), with no other call
 // of the module between them, and the start request keeps its 34 arguments; the log line of the start names it; a
@@ -20,7 +21,8 @@ const TV = { tv: 's90c', conn: 'wifi' };
 const LABEL = 'Prioritize picture on Wi-Fi';
 // The help text as the row shows it: without the dash that starts its key (refreshUI() in i18n.js)
 const HELP = 'On the home network, asks the PC to send the picture with priority (DSCP), as before. Turn it off as a test ' +
-  'if frames arrive slowly over Wi-Fi at a high bitrate: the PC then sends the picture like any other data.';
+  'if frames arrive slowly over Wi-Fi at a high bitrate: the PC then sends the picture like any other data. The sound has ' +
+  'its own switch, Prioritize sound on Wi-Fi, in the Audio Settings.';
 
 let harness;
 before(async () => {
@@ -37,14 +39,15 @@ async function openSettings(page) {
   await page.waitForFunction(() => $('#settings-list').is(':visible') && !$('#wasmSpinner').is(':visible'));
 }
 
-// The row of the switch in the Audio Settings, its state and the controls that UP and DOWN move through there
+// The row of the switch in the Video Settings, its state, the controls that UP and DOWN move through there, and those
+// of the Audio Settings
 const videoQosRow = (page) => page.evaluate(() => {
-  handleSettingsView('audioSettings');
+  handleSettingsView('videoSettings');
   const row = document.getElementById('videoQosOption');
   return {
-    shown: $(row).is(':visible'), label: row.querySelector('label').textContent.trim(),
+    shown: $(row).is(':visible'), pane: row.parentNode.id, label: row.querySelector('label').textContent.trim(),
     help: row.querySelector('.mdl-list__item-text-body').textContent.trim(),
-    on: document.getElementById('videoQosSwitch').checked, items: Views.AudioSettings.view.func(),
+    on: document.getElementById('videoQosSwitch').checked, items: Views.VideoSettings.view.func(), audioItems: Views.AudioSettings.view.func(),
   };
 });
 
@@ -82,21 +85,24 @@ const startRequestVideoQos = (page, resume) => page.evaluate(async (isResume) =>
 
 const logLine = (value) => 'Prioritize picture on Wi-Fi (video QoS on the local network): ' + value;
 
-test('a fresh install has it on, stores nothing, shows it with every audio backend and asks for the video QoS', async () => {
+test('a fresh install has it on at the end of the Video Settings, stores nothing, keeps it with every audio backend and asks for the video QoS', async () => {
   const app = await openApp(harness, { tv: TV });
   try {
     await openSettings(app.page);
-    assert.deepEqual(await videoQosRow(app.page), { shown: true, label: LABEL, help: HELP, on: true,
-      items: ['selectAudioBackend', 'selectAudio', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn', 'videoQosBtn'] });
-    // The network setting stays with the Web Audio backend and with the audio output disabled
+    assert.deepEqual(await videoQosRow(app.page), { shown: true, pane: 'videoSettings', label: LABEL, help: HELP, on: true,
+      items: ['selectCodec', 'hdrModeBtn', 'framePacingBtn', 'gameModeBtn', 'videoQosBtn'],
+      audioItems: ['selectAudioBackend', 'selectAudio', 'audioSyncBtn', 'playHostAudioBtn', 'audioQosBtn'] });
+    // The network setting stays with the Web Audio backend and with the audio output disabled, and doesn't come back to
+    // the Audio Settings
     for (const backend of ['WebAudio', 'Disabled']) {
       await app.page.evaluate((value) => {
+        handleSettingsView('audioSettings');
         $('.audioBackendMenu li').filter(function() {
           return $(this).data('value') === value;
         }).click();
       }, backend);
       const row = await videoQosRow(app.page);
-      assert.deepEqual([row.shown, row.items.slice(-1)[0]], [true, 'videoQosBtn'], backend);
+      assert.deepEqual([row.shown, row.items.slice(-1)[0], row.audioItems.slice(-1)[0]], [true, 'videoQosBtn', 'audioQosBtn'], backend);
     }
     assert.equal(Object.prototype.hasOwnProperty.call(await readStorage(app.page), 'videoQos'), false);
     assert.deepEqual(await startRequestVideoQos(app.page, false), [34, 1, 'setNextStreamOptions startStream']);
