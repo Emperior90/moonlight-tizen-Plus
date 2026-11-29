@@ -874,7 +874,7 @@ test('the guide describes the changes of the fork package of 2.3.1 as the code m
   assert.match(index, /if \(previousValue\.audioQos == null\) \{[^}]{0,400}?#audioQosBtn.\)\.MaterialSwitch\.on\(\);/);
   assert.match(read('moonlight-common-c/src/SdpGenerator.c'), /"x-nv-aqos\.qosTrafficType", StreamConfig\.disableAudioQos \? "0" : "4"\);/);
   assert.match(audio, /\*\*Prioritize sound on Wi-Fi\*\* \(Settings → Audio Settings, on by default, since 2\.3\.1\)/);
-  assert.match(audio, /the PC then sends the sound without priority, and the picture keeps its own switch \(\*Prioritize picture on Wi-Fi\* in the Video Settings, below\)\./);
+  assert.match(audio, /the PC then sends the sound without priority, and the picture keeps its own switch \(\*Prioritize picture on Wi-Fi\* in the Video Settings, see below\)\./);
   assert.ok(index.indexOf("'\\n Prioritize sound on Wi-Fi (audio QoS on the local network): ' + audioQos") > 0);
   assert.ok(audio.indexOf('*Prioritize sound on Wi-Fi (audio QoS on the local network): 0*') > 0);
   // Prioritize picture on Wi-Fi (2.3.7): the last row of the Video Settings, whose help text points to the switch of the
@@ -893,7 +893,7 @@ test('the guide describes the changes of the fork package of 2.3.1 as the code m
   assert.match(index, /if \(previousValue\.videoQos == null\) \{[^}]{0,400}?#videoQosBtn.\)\.MaterialSwitch\.on\(\);/);
   assert.match(read('moonlight-common-c/src/SdpGenerator.c'), /"x-nv-vqos\[0\]\.qosTrafficType", StreamConfig\.disableVideoQos \? "0" : "5"\);/);
   assert.match(audio, /\*\*Prioritize picture on Wi-Fi\*\* \(Settings → Video Settings, the last row, on by default, since 2\.3\.7\)/);
-  assert.match(audio, /Turned off, the PC sends the picture without network priority \(DSCP\), like any other data, and the sound keeps its own switch in the Audio Settings \(\*Prioritize sound on Wi-Fi\*, above\)\./);
+  assert.match(audio, /Turned off, the PC sends the picture without network priority \(DSCP\), like any other data, and the sound keeps its own switch in the Audio Settings \(\*Prioritize sound on Wi-Fi\*, see above\)\./);
   // It goes to the module with each start, the optimal settings leave it and Restore Defaults turns it on
   assert.ok(audio.indexOf('The switch takes effect from the next stream. The [optimal settings button](#optimal-settings-for-this-tv) leaves it as it is, and *Restore Defaults* turns it on.') > 0);
   // Sunshine and its forks tag the video socket with DSCP only when the app asks for it (src/stream.cpp)

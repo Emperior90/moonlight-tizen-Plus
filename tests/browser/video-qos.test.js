@@ -5,13 +5,13 @@
 // install of an earlier version, which stored nothing for it (the video QoS that every version asked for on the local
 // network); its row is the last control of the Video Settings, after the Ultra low latency mode, with a help text that
 // points to the switch of the sound in the Audio Settings, and it stays there with every audio backend, while the Audio
-// Settings end with 'Prioritize sound on Wi-Fi' as in 2.3.6; turning it off is stored and loads after a restart; the optimal settings button leaves it as it
-// is, and Restore Defaults turns it on and stores that; every start, of a launch and of a resume, hands it to the
-// module right before the start request (setNextStreamOptions(), its first argument: 1 on, 0 off), with no other call
-// of the module between them, and the start request keeps its 34 arguments; the log line of the start names it; a
-// module that refuses the call (e.g. an Embind BindingError of a build without it) still gets both start requests, and
-// the failure is logged. What the module does with it is pinned by tests/unit/video-qos.test.js and run through the SDP
-// by tests/native/sdp_audio_qos_test.c.
+// Settings end with 'Prioritize sound on Wi-Fi' as in 2.3.6; turning it off is stored and loads after a restart; the
+// optimal settings button leaves it as it is, and Restore Defaults turns it on and stores that; every start, of a
+// launch and of a resume, hands it to the module right before the start request (setNextStreamOptions(), its first
+// argument: 1 on, 0 off), with no other call of the module between them, and the start request keeps its 34 arguments;
+// the log line of the start names it; a module that refuses the call (e.g. an Embind BindingError of a build without
+// it) still gets both start requests, and the failure is logged. What the module does with it is pinned by
+// tests/unit/video-qos.test.js and run through the SDP by tests/native/sdp_audio_qos_test.c.
 
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
