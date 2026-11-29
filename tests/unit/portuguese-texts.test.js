@@ -23,6 +23,9 @@ const matching = (pattern) => keys.filter((key) => key !== 'Moonlight Game Strea
 
 test('the Brazilian Portuguese texts use você, never tu', () => {
   assert.deepEqual(matching(/\b(tu|teu|tua|teus|tuas|contigo|vós|vocês)\b/i), []);
+  // nor the imperative of tu at the start of an instruction, e.g. Desativa where você says Desative (at the start of a
+  // help text the same form says what the setting does, so only after the end of a sentence or a colon)
+  assert.deepEqual(matching(/[.!?:] (Desativa|Ativa|Seleciona|Pressiona|Escolhe|Verifica|Reinicia|Tenta|Digita)\b/), []);
   assert.match(portuguese['Are you sure you want to exit Moonlight?'], /^Você tem certeza de que deseja /);
   assert.match(portuguese['Leave both sticks at rest, then press OK. RETURN cancels.'], /^Deixe /);
 });

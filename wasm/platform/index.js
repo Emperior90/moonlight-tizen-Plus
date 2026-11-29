@@ -5191,7 +5191,7 @@ function startGame(host, appID, restartKind, restartChange) {
       const continuousAudio = 1;
       const decryptHostAudio = $('#decryptHostAudioSwitch').parent().hasClass('is-checked') ? 1 : 0;
       // 'Prioritize sound on Wi-Fi': off asks the host to send the audio without QoS (DSCP) on the local network, while
-      // the video keeps its QoS (disableAudioQos in moonlight-common-c/src/Limelight.h)
+      // the video keeps its QoS unless the switch below is off (disableAudioQos in moonlight-common-c/src/Limelight.h)
       const audioQos = $('#audioQosSwitch').parent().hasClass('is-checked') ? 1 : 0;
       // 'Prioritize picture on Wi-Fi': off asks the host to send the video without QoS (DSCP) on the local network, while
       // the audio keeps its QoS unless the switch above is off (disableVideoQos in moonlight-common-c/src/Limelight.h)

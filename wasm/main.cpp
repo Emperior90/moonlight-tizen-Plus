@@ -449,7 +449,8 @@ MessageResult MoonlightInstance::StartStream(std::string host, int httpPort, std
   m_StreamConfig.packetSize = 1392;
   m_StreamConfig.streamingRemotely = STREAM_CFG_AUTO;
   // 'Prioritize sound on Wi-Fi' off asks the host to send the audio without QoS, on the local network where the
-  // library would ask for it; video keeps its QoS (disableAudioQos in moonlight-common-c/src/Limelight.h)
+  // library would ask for it; video keeps its QoS unless the switch below is off (disableAudioQos in
+  // moonlight-common-c/src/Limelight.h)
   m_StreamConfig.disableAudioQos = !audioQos;
   // 'Prioritize picture on Wi-Fi' off asks the host to send the video without QoS on the local network, the same way;
   // the audio keeps its QoS unless the switch above is off (disableVideoQos in moonlight-common-c/src/Limelight.h)

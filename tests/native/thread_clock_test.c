@@ -10,8 +10,10 @@
 //    thread doesn't call into JavaScript at all.
 //  - With it on, every thread asks to align ($1 1), and the four threads log "aligned" or "kept", as the block answers.
 //  - A block that found no time origin or drift (-1000000) logs nothing; the call comes before the entry of the thread.
+// run.sh runs it once more with the thread sanitizer (the line below): the threads share the records of the calls.
 //
 // Build with: -D__EMSCRIPTEN__
+// Thread sanitizer: yes
 
 #define _GNU_SOURCE
 

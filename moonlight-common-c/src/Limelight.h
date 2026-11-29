@@ -103,8 +103,9 @@ typedef struct _STREAM_CONFIGURATION {
 
     // Moonlight Plus: if true, a stream on the local network asks the host to send its audio without QoS
     // (x-nv-aqos.qosTrafficType 0 in the SDP, which turns off the DSCP tag of the audio socket of the host), while
-    // video keeps its QoS. Some Wi-Fi access points handle audio in their voice queue badly. A remote stream asks
-    // for no QoS either way. False, the value of LiInitializeStreamConfiguration(), keeps the QoS of upstream.
+    // video keeps its QoS unless disableVideoQos is set. Some Wi-Fi access points handle audio in their voice queue
+    // badly. A remote stream asks for no QoS either way. False, the value of LiInitializeStreamConfiguration(), keeps
+    // the QoS of upstream.
     bool disableAudioQos;
 
     // Moonlight Plus: if true, a stream on the local network asks the host to send its video without QoS

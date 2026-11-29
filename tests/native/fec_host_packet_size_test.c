@@ -17,8 +17,11 @@
 // where the repair is the one of upstream. Losses in the first and in the last FEC block of a frame: none, the first,
 // a middle and the last data packet, a parity packet, a data and a parity packet, five data packets at the start, in
 // the middle and at the end, and five mixed (first, middle and last data packet and two parity packets), each only
-// where the parity of the block can repair it. The test was derived from the bench of the review of 2.3.6
-// (14,648 corrupt frames without the patch, none with it).
+// where the parity of the block can repair it. The same once more from a host that sends the last data packet of a
+// frame without the zeros of its padding (as the FEC_VALIDATION_MODE check of RtpVideoQueue.c allows for the packet
+// with FLAG_EOF), where only the longest packet of the block gives the size of the shards; the receive buffers hold
+// other bytes behind each packet, as a buffer that the receive thread used before. The test was derived from the bench
+// of the review of 2.3.6 (14,648 corrupt frames without the patch, none with it).
 //
 // Build with: moonlight-common-c/reedsolomon/rs.c
 
@@ -90,11 +93,15 @@ static int hostPacketSize;
 typedef struct {
   unsigned char data[MAX_SHARD];
   int block, lastBlock, index, dataShards, parityShards;
+  // The bytes that the host sends of the shard: all of it, or only the data of the last packet of a frame
+  int length;
 } WIRE_PACKET;
 
 static WIRE_PACKET* wire;
 static int wireCount, wireCapacity;
 static uint32_t sequence = 1000;
+// Whether the host sends the last data packet of a frame without its padding
+static bool shortLastPacket;
 
 static void put32le(unsigned char* p, uint32_t v) {
   p[0] = (unsigned char)v, p[1] = (unsigned char)(v >> 8), p[2] = (unsigned char)(v >> 16), p[3] = (unsigned char)(v >> 24);
@@ -185,6 +192,7 @@ static void sendFrame(uint32_t frameIndex, int bytes, int frameType) {
       packet->index = x;
       packet->dataShards = dataShards;
       packet->parityShards = parityShards;
+      packet->length = shortLastPacket && b == blocks - 1 && x == dataShards - 1 ? RAW_HEADER + lastLength : SHARD_SIZE;
       free(s);
     }
     free(shard);
@@ -299,14 +307,16 @@ static RESULT stream(int appPacketSize, int hostSize, PATTERN pattern, bool last
       result.droppedPackets++;
       continue;
     }
-    // The receive thread of VideoStream.c: one buffer of the packet size of the app with the queue entry behind it
+    // The receive thread of VideoStream.c: one buffer of the packet size of the app with the queue entry behind it,
+    // with other bytes behind the packet
     char* buffer = malloc((size_t)receiveSize + sizeof(RTPV_QUEUE_ENTRY));
-    memcpy(buffer, packet->data, (size_t)SHARD_SIZE);
+    memset(buffer, 0xa5, (size_t)receiveSize);
+    memcpy(buffer, packet->data, (size_t)packet->length);
     PRTP_PACKET rtp = (PRTP_PACKET)buffer;
     rtp->sequenceNumber = BE16(rtp->sequenceNumber);
     rtp->timestamp = BE32(rtp->timestamp);
     rtp->ssrc = BE32(rtp->ssrc);
-    if (RtpvAddPacket(&rtpQueue, rtp, SHARD_SIZE, (PRTPV_QUEUE_ENTRY)&buffer[receiveSize]) != RTPF_RET_QUEUED) {
+    if (RtpvAddPacket(&rtpQueue, rtp, packet->length, (PRTPV_QUEUE_ENTRY)&buffer[receiveSize]) != RTPF_RET_QUEUED) {
       free(buffer);
     }
     takeFrames(&result);
@@ -324,8 +334,9 @@ static void check(int appPacketSize, int hostSize) {
       RESULT result = stream(appPacketSize, hostSize, pattern, last == 1);
       if (result.decoded != FRAME_COUNT || result.corrupt != 0 || result.wrongLength != 0 || result.repairFailures != 0 ||
           result.repairedBlocks != result.expectedRepairs) {
-        printf("  # app %d, host %d, %s in the %s block: %d of %d frames decoded, %d corrupt, %d of the wrong length, %d "
-               "of %d blocks repaired, %d repairs failed\n", appPacketSize, hostSize, patternNames[pattern],
+        printf("  # app %d, host %d%s, %s in the %s block: %d of %d frames decoded, %d corrupt, %d of the wrong length, "
+               "%d of %d blocks repaired, %d repairs failed\n", appPacketSize, hostSize,
+               shortLastPacket ? " (last packet unpadded)" : "", patternNames[pattern],
                last ? "last" : "first", result.decoded, FRAME_COUNT, result.corrupt, result.wrongLength,
                result.repairedBlocks, result.expectedRepairs, result.repairFailures);
       }
@@ -359,6 +370,16 @@ static void test_the_same_size_on_both_sides_repairs_as_upstream(void) {
   check(1392, 1392);
 }
 
+// The repair takes the size of the shards from the longest packet of the block, not from the last data packet
+static void test_a_host_that_sends_the_last_packet_of_a_frame_without_its_padding(void) {
+  shortLastPacket = true;
+  check(1392, 1024);
+  check(1456, 1392);
+  check(1456, 1000);
+  check(1392, 1392);
+  shortLastPacket = false;
+}
+
 int main(void) {
   reed_solomon_init();
   RUN_TEST("a Packet Size Limit of 1024 (app 1392): every repaired frame holds what was sent",
@@ -367,6 +388,8 @@ int main(void) {
   RUN_TEST("app 1456, host 1000 (not a multiple of 16): every repaired frame holds what was sent",
            test_an_app_that_asks_for_1456_from_a_host_that_sends_1000);
   RUN_TEST("app and host 1392: the repair is the one of upstream, every frame as sent", test_the_same_size_on_both_sides_repairs_as_upstream);
+  RUN_TEST("the four pairs from a host that sends the last data packet of a frame without its padding: every repaired "
+           "frame holds what was sent", test_a_host_that_sends_the_last_packet_of_a_frame_without_its_padding);
   free(wire);
   return test_summary();
 }

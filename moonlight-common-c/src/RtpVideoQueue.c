@@ -482,6 +482,9 @@ cleanup_packets:
                 // it may be a legitimate part of the H.264 bytestream.
 
                 LC_ASSERT(isBefore16(rtpPacket->sequenceNumber, queue->bufferFirstParitySequenceNumber));
+                // Moonlight Plus: this assumes the RTP extension (dataOffset 16), which every supported host sends, so
+                // that the length is blockReceiveSize, the whole shard that the repair rebuilt; a packet without it
+                // would come out 4 bytes short (so would recoveredDataLength of FEC_VALIDATION_MODE above)
                 queuePacket(queue, queueEntry, rtpPacket, blockReceiveSize - MAX_RTP_HEADER_SIZE + dataOffset, false, true);
             } else if (packets[i] != NULL) {
                 free(packets[i]);

@@ -738,9 +738,10 @@ test('the arrow keys move through every row of a long section without scrolling 
       window.__prevented = [];
       document.addEventListener('keydown', (event) => window.__prevented.push(event.key + ':' + event.defaultPrevented));
     });
-    // Advanced Settings (9 rows and the heading of the Experimental block) and About (5 tall rows) need the pane to scroll
-    // for their last rows, Basic Settings (5 rows) fits on the screen
-    const ROWS = { advancedSettings: 9, aboutSettings: 5, basicSettings: 5 };
+    // Advanced Settings (9 rows and the heading of the Experimental block), Audio Settings (6 rows with the TV player and
+    // stereo, since 2.3.7) and About (5 tall rows) need the pane to scroll for their last rows, Basic Settings (5 rows)
+    // fits on the screen
+    const ROWS = { advancedSettings: 9, audioSettings: 6, aboutSettings: 5, basicSettings: 5 };
     for (const section of Object.keys(ROWS)) {
       await app.page.evaluate((name) => handleSettingsView(name), section);
       await app.page.waitForTimeout(400);
@@ -795,7 +796,7 @@ test('the arrow keys move through every row of a long section without scrolling 
       assert.equal(Math.max.apply(null, scrolls) > 0, section !== 'basicSettings', section + ': ' + JSON.stringify(scrolls));
     }
     const prevented = await app.page.evaluate(() => window.__prevented);
-    assert.equal(prevented.length, 2 * 2 * (9 + 5 + 5), JSON.stringify(prevented));
+    assert.equal(prevented.length, 2 * 2 * (9 + 6 + 5 + 5), JSON.stringify(prevented));
     assert.ok(prevented.every((entry) => /:true$/.test(entry)), JSON.stringify(prevented));
 
     // During a stream the arrow keys keep their own action, for the PC

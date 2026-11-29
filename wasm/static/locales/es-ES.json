@@ -78,7 +78,7 @@
   "Play audio on the PC": "Reproducir el audio en el PC",
   "Allow playing audio on the PC and on this TV": "Permitir reproducir el audio en el PC y en este televisor",
   "Prioritize sound on Wi-Fi": "Priorizar el sonido en Wi-Fi",
-  "- On the home network, asks the PC to send the sound with priority (DSCP), like the picture. Turn it off if only the sound crackles or drops out over Wi-Fi while the picture is clean: some routers handle prioritized sound badly.": "- En la red local, pide al PC que envíe el sonido con prioridad (DSCP), como la imagen. Desactívalo si solo el sonido tiene chasquidos o cortes por Wi-Fi mientras la imagen se ve limpia: algunos routers gestionan mal el sonido con prioridad.",
+  "- On the home network, asks the PC to send the sound with priority (DSCP). Turn it off if only the sound crackles or drops out over Wi-Fi while the picture is clean: some routers handle prioritized sound badly.": "- En la red local, pide al PC que envíe el sonido con prioridad (DSCP). Desactívalo si solo el sonido tiene chasquidos o cortes por Wi-Fi mientras la imagen se ve limpia: algunos routers gestionan mal el sonido con prioridad.",
   "Prioritize picture on Wi-Fi": "Priorizar la imagen en Wi-Fi",
   "- On the home network, asks the PC to send the picture with priority (DSCP), as before. Turn it off as a test if frames arrive slowly over Wi-Fi at a high bitrate: the PC then sends the picture like any other data.": "- En la red local, pide al PC que envíe la imagen con prioridad (DSCP), como hasta ahora. Desactívalo como prueba si los fotogramas llegan despacio por Wi-Fi con una tasa de bits alta: el PC envía entonces la imagen como cualquier otro dato.",
   "Rumble feedback": "Vibración del mando",

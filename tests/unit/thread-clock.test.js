@@ -11,7 +11,10 @@
 // - the EM_ASM_DOUBLE block of main() in wasm/main.cpp, which reads the time origin of the main thread (0 without one)
 // - ThreadProc() runs alignThreadClock() before the entry of the thread, under __EMSCRIPTEN__ only, and main() sets the
 //   time origin before it creates the instance; the setting reaches the library in the stream configuration, which
-//   StartStream() fills from setNextStreamOptions() (tests/native/thread_clock_test.c runs the C side)
+//   StartStream() fills from setNextStreamOptions() after LiInitializeStreamConfiguration(), which would clear it again
+//   (tests/native/thread_clock_test.c runs the C side)
+// - the patch is in the list of the local changes of moonlight-common-c (.github/dependency-baselines.json and
+//   .github/CONTRIBUTING.md)
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -120,4 +123,28 @@ test('main() reads the time origin of the main thread first, and ThreadProc() al
   assert.doesNotMatch(platform, /stdatomic|_Atomic|atomic_/);
   const library = fs.readdirSync(path.join(REPO_ROOT, 'moonlight-common-c/src')).filter((name) => /\.[ch]$/.test(name));
   assert.deepEqual(library.filter((name) => findBlocks(read('moonlight-common-c/src/' + name)).length > 0), ['Platform.c']);
+});
+
+test('StartStream() hands the setting to the library after the configuration is cleared, and only there', () => {
+  const main = read('wasm/main.cpp');
+  const signature = 'MessageResult MoonlightInstance::StartStream(';
+  const begin = main.indexOf(signature);
+  assert.ok(begin >= 0);
+  const start = main.slice(begin, main.indexOf('\n}\n', begin) + 2);
+  const init = start.indexOf('LiInitializeStreamConfiguration(&m_StreamConfig);');
+  const flag = start.indexOf('m_StreamConfig.alignThreadClocks = alignThreadClocks;');
+  assert.ok(init >= 0 && flag > init, 'alignThreadClocks is set after the configuration is cleared');
+  assert.equal((main.match(/\.alignThreadClocks\s*=/g) || []).length, 1);
+});
+
+test('the patch is in the list of the local changes of moonlight-common-c', () => {
+  const baselines = JSON.parse(read('.github/dependency-baselines.json'));
+  const note = baselines.dependencies.find((entry) => entry.id === 'moonlight-common-c').note;
+  assert.match(note, /since 2\.3\.7 also the clock of the threads of the WebAssembly build, alignThreadClock\(\) and g_MainThreadTimeOrigin in Platform\.c/);
+  assert.match(note, /alignThreadClocks of STREAM_CONFIGURATION in Limelight\.h, for the setting Align thread clocks/);
+  ['tests/native/thread_clock_test.c', 'tests/unit/thread-clock.test.js'].forEach((file) => {
+    assert.ok(note.indexOf(file) > 0, file);
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, file)), file);
+  });
+  assert.match(read('.github/CONTRIBUTING.md'), /- `moonlight-common-c\/src\/Platform\.c` \(`alignThreadClock\(\)`, the only EM_ASM block of the library\) and `moonlight-common-c\/src\/Limelight\.h` \(`alignThreadClocks`\)/);
 });

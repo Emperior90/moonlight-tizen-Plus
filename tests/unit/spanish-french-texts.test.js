@@ -26,6 +26,10 @@ test('the Spanish texts use the informal tú, never usted', () => {
   // usted and the formal imperatives of the verbs that the texts use with tú
   const formal = /\b(usted|ustedes|Seleccione|Pulse|Introduzca|Intente|Compruebe|Elija|Asegúrese|Reinicie|Espere|Active|Desactive|Considere|Vuelva)\b/;
   assert.deepEqual(matching(spanish, formal), []);
+  // and with a pronoun behind them, e.g. Desactívelo where tú says Desactívalo (-ar verbs end in e for usted, -er and
+  // -ir verbs in a)
+  const formalWithPronoun = /\b((desactív|actív|selección|púls|compruéb|reiníci|intént)el|(elíj|introdúzc|vuélv|escríb)al)(o|a|os|as)\b/i;
+  assert.deepEqual(matching(spanish, formalWithPronoun), []);
   assert.match(spanish['Are you sure you want to exit Moonlight?'], /^¿Seguro que quieres /);
   assert.match(spanish['Please enter a valid PC address!'], /^Introduce /);
   assert.match(spanish['Leave both sticks at rest, then press OK. RETURN cancels.'], /^Deja /);
@@ -33,6 +37,9 @@ test('the Spanish texts use the informal tú, never usted', () => {
 
 test('the French texts use vous, never tu', () => {
   assert.deepEqual(matching(french, /(^|[\s’(])(tu|toi|ton|ta|tes|te|t’)(?=[\s,.!?]|$)/i), []);
+  // nor the imperative of tu with a pronoun, e.g. Désactive-le where vous says Désactivez-le (the bare forms are also
+  // those of il and elle, with which the help texts start)
+  assert.deepEqual(matching(french, /(désactive|active|sélectionne|appuie|choisis|vérifie|redémarre|essaie|réessaie|quitte|ouvre|laisse|saisis|attends)-(le|la|les|toi|moi|y|en)\b/i), []);
   assert.match(french['Are you sure you want to exit Moonlight?'], /^Voulez-vous vraiment /);
   assert.match(french['Please enter a valid PC address!'], /^Saisissez /);
   assert.match(french['Leave both sticks at rest, then press OK. RETURN cancels.'], /^Laissez /);
@@ -55,6 +62,8 @@ test('Spanish questions and exclamations open with ¿ and ¡, and quotes are « 
 test('French texts have a no-break space before : ; ? ! and inside « », and the typographic apostrophe', () => {
   // A normal space would let the sign start a line of its own
   assert.deepEqual(matching(french, / [:;?!»]|« /), []);
+  // nor none at all, e.g. élevé: (a digit or a bracket before a colon is a time, an address or a port, e.g. [IP]:Port)
+  assert.deepEqual(matching(french, /[^\s\d\]][:;?!]/), []);
   assert.deepEqual(matching(french, /[^\s\d]«|»[^\s.,]/), []);
   assert.deepEqual(matching(french, /['"]/), []);
   assert.equal(french['Are you sure you want to exit Moonlight?'], 'Voulez-vous vraiment quitter Moonlight' + NBSP + '?');

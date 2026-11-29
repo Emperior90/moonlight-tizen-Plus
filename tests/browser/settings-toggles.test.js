@@ -7,7 +7,7 @@
 // shows those again. So a handler that stores under another key, isn't bound to its switch any more, or a switch that
 // isn't read back at the start, fails its row. Also the messages and options that some switches bring: the warning of
 // higher frame rates with their 90 and 120 FPS options, the compatibility warning of the Ultra low latency mode on
-// Tizen 9.0, and the warnings of the experimental switches.
+// Tizen 9.0, and the warnings of the experimental switches (Align thread clocks has none: the diagnostic log shows it).
 
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -204,7 +204,7 @@ test('Video Settings: HDR, frame pacing and the Ultra low latency mode are store
   }
 });
 
-test('Advanced Settings: each switch is stored and kept, and the experimental ones warn when turned on', async () => {
+test('Advanced Settings: each switch is stored and kept, and the experimental ones warn when turned on, except Align thread clocks', async () => {
   const app = await openMenus(harness);
   try {
     const messages = {};
@@ -218,7 +218,8 @@ test('Advanced Settings: each switch is stored and kept, and the experimental on
     assert.deepEqual(messages.refFrameInvalidationBtn, ['Warning: Reference frame invalidation is experimental. If artifacts remain after a frame drop, disable it again!']);
     assert.deepEqual(messages.hdrMetadataBtn, ['Warning: HDR static metadata is experimental. If HDR streams fail to start or look wrong, disable it again!']);
     assert.deepEqual(messages.decryptHostAudioBtn, ['Only Wolf and Punktfunk-style hosts need this. With Sunshine it only turns on the encryption of the audio, which isn\'t needed.']);
-    ['optimizeGamesBtn', 'fullRangeBtn', 'disableWarningsBtn'].forEach((rowId) => assert.deepEqual(messages[rowId], [], rowId));
+    // Align thread clocks only changes what the diagnostic log shows at the next start, which says so itself
+    ['optimizeGamesBtn', 'fullRangeBtn', 'disableWarningsBtn', 'alignThreadClocksBtn'].forEach((rowId) => assert.deepEqual(messages[rowId], [], rowId));
   } finally {
     await app.context.close();
   }

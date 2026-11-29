@@ -6,9 +6,11 @@
 // network); its row shows with every audio backend right below 'Prioritize sound on Wi-Fi' and is the last control of
 // the Audio Settings; turning it off is stored and loads after a restart; the optimal settings button leaves it as it
 // is, and Restore Defaults turns it on and stores that; every start, of a launch and of a resume, hands it to the
-// module right before the start request (setNextStreamOptions(), its first argument: 1 on, 0 off), which keeps its
-// 34 arguments, and the log line of the start names it. What the module does with it is pinned by
-// tests/unit/video-qos.test.js and run through the SDP by tests/native/sdp_audio_qos_test.c.
+// module right before the start request (setNextStreamOptions(), its first argument: 1 on, 0 off), with no other call
+// of the module between them, and the start request keeps its 34 arguments; the log line of the start names it; a
+// module that refuses the call (e.g. an Embind BindingError of a build without it) still gets both start requests, and
+// the failure is logged. What the module does with it is pinned by tests/unit/video-qos.test.js and run through the SDP
+// by tests/native/sdp_audio_qos_test.c.
 
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -55,7 +57,10 @@ const startRequestVideoQos = (page, resume) => page.evaluate(async (isResume) =>
     paired: true, online: true, serverUid: 'HOST1', hostname: 'GAMING-PC', address: '10.0.0.2', httpPort: 47989,
     currentGame: isResume ? 7 : 0, appVersion: '7.1.431.-1', gfeVersion: '', serverCodecModeSupport: 0x1F03,
     refreshServerInfo: () => Promise.resolve(), getAppById: (id) => Promise.resolve({ id: id, title: 'Game ' + id }),
-    launchApp: () => Promise.resolve(ok), resumeApp: () => Promise.resolve(ok), toString: () => 'GAMING-PC',
+    // The request to the host goes into the list of the calls of the module too, so that the order shows whether the
+    // options came after it, right before the start request
+    launchApp: () => (window.__wasmCalls.push({ name: 'launchApp', args: [] }), Promise.resolve(ok)),
+    resumeApp: () => (window.__wasmCalls.push({ name: 'resumeApp', args: [] }), Promise.resolve(ok)), toString: () => 'GAMING-PC',
   };
   showApps = () => Promise.resolve();
   window.__startStreamArgs = null;
@@ -64,7 +69,10 @@ const startRequestVideoQos = (page, resume) => page.evaluate(async (isResume) =>
   startGame(host, 7);
   await new Promise((resolve) => setTimeout(resolve, 300));
   const args = window.__startStreamArgs;
-  const names = window.__wasmCalls.slice(calls).map((call) => call.name).filter((name) => name === 'setNextStreamOptions' || name === 'startStream');
+  const all = window.__wasmCalls.slice(calls).map((call) => call.name);
+  // The two calls in their order, or every call when another one, e.g. the request to the host, came between them
+  const pair = all.filter((name) => name === 'setNextStreamOptions' || name === 'startStream');
+  const names = all[all.indexOf('startStream') - 1] === 'setNextStreamOptions' ? pair : all;
   // The stream connects before it ends, which releases its start on the host, so the next start doesn't wait
   // (held-host-start.test.js)
   handleMessage('Connection Established');
@@ -149,6 +157,40 @@ test('the optimal settings button leaves it off, and Restore Defaults turns it o
     await waitForStorage(page, (values) => values.videoQos === true);
     assert.equal((await videoQosRow(page)).on, true);
     assert.deepEqual(await startRequestVideoQos(page, false), [34, 1, 'setNextStreamOptions startStream']);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.context.close();
+  }
+});
+
+test('a module that refuses the options still gets the start request of a launch and of a resume, and the log says so', async () => {
+  const app = await openApp(harness, { tv: TV });
+  try {
+    await app.page.evaluate(() => {
+      Module.setNextStreamOptions = function() {
+        throw new TypeError('Module.setNextStreamOptions is not a function');
+      };
+    });
+    const started = (resume) => app.page.evaluate(async (isResume) => {
+      const ok = '<root status_code="200" status_message="OK"><sessionUrl0>rtsp://10.0.0.2:48010</sessionUrl0></root>';
+      const host = {
+        paired: true, online: true, serverUid: 'HOST1', hostname: 'GAMING-PC', address: '10.0.0.2', httpPort: 47989,
+        currentGame: isResume ? 7 : 0, appVersion: '7.1.431.-1', gfeVersion: '', serverCodecModeSupport: 0x1F03,
+        refreshServerInfo: () => Promise.resolve(), getAppById: (id) => Promise.resolve({ id: id, title: 'Game ' + id }),
+        launchApp: () => Promise.resolve(ok), resumeApp: () => Promise.resolve(ok), toString: () => 'GAMING-PC',
+      };
+      showApps = () => Promise.resolve();
+      window.__startStreamArgs = null;
+      startGame(host, 7);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const args = window.__startStreamArgs;
+      handleMessage('Connection Established');
+      handleMessage('streamTerminated: 0');
+      return args ? args.length : null;
+    }, resume);
+    assert.equal(await started(false), 34);
+    assert.equal(await started(true), 34);
+    assert.equal(app.logs.filter((line) => line.indexOf('Error: the module did not take the options of the next stream: TypeError') >= 0).length, 2);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.context.close();

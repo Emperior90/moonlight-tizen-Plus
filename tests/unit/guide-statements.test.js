@@ -886,7 +886,11 @@ test('the guide describes the changes of the fork package of 2.3.1 as the code m
   assert.match(index, /if \(previousValue\.videoQos == null\) \{[^}]{0,400}?#videoQosBtn.\)\.MaterialSwitch\.on\(\);/);
   assert.match(read('moonlight-common-c/src/SdpGenerator.c'), /"x-nv-vqos\[0\]\.qosTrafficType", StreamConfig\.disableVideoQos \? "0" : "5"\);/);
   assert.match(audio, /\*\*Prioritize picture on Wi-Fi\*\* \(Settings → Audio Settings, right below \*Prioritize sound on Wi-Fi\*, on by default, since 2\.3\.7\)/);
-  assert.match(audio, /Turned off, the PC sends the picture without priority, like any other data, and the sound keeps its own switch\./);
+  assert.match(audio, /Turned off, the PC sends the picture without network priority \(DSCP\), like any other data, and the sound keeps its own switch\./);
+  // It goes to the module with each start, the optimal settings leave it and Restore Defaults turns it on
+  assert.ok(audio.indexOf('The switch takes effect from the next stream. The [optimal settings button](#optimal-settings-for-this-tv) leaves it as it is, and *Restore Defaults* turns it on.') > 0);
+  // Sunshine and its forks tag the video socket with DSCP only when the app asks for it (src/stream.cpp)
+  assert.ok(audio.indexOf('Apollo, Vibepollo, Vibeshine and Foundation Sunshine tag the picture only when the app asks for it') > 0);
   assert.ok(index.indexOf("'\\n Prioritize picture on Wi-Fi (video QoS on the local network): ' + videoQos") > 0);
   assert.ok(audio.indexOf('*Prioritize picture on Wi-Fi (video QoS on the local network): 0*') > 0);
   // The app always asks for continuous audio, without a switch
@@ -1061,12 +1065,15 @@ test('the clock line of the stream threads and the switch Align thread clocks (2
   assert.ok(log.indexOf('*kept* that the value wasn\'t plausible (below -0.25 ms or above 50 ms, or the worker started before the page)') > 0);
   // The wait of a frame: from the stamp of VideoRecv to the clock of VideoDec, which takes the frame for the pacer
   assert.match(read('wasm/wasmplayer.cpp'), /const uint64_t queuedMs = dequeueMs > decodeUnit->enqueueTimeMs \? dequeueMs - decodeUnit->enqueueTimeMs : 0;/);
-  assert.ok(log.indexOf('so it comes out too long by the value of *VideoRecv* minus the value of *VideoDec*') > 0);
+  assert.ok(log.indexOf('so it comes out too long by the value of *VideoRecv* minus the value of *VideoDec* (too short when that is negative), where a line with *aligned* counts as 0.') > 0);
+  // Each thread decides with its own latency, so the two threads of the wait can end up one aligned and one kept
+  assert.ok(log.indexOf('Each thread decides for itself: when the line of *VideoRecv* says *aligned* and the one of *VideoDec* *kept*, or the other way round, the wait is off by the whole value of the *kept* line') > 0);
   // Off by default, in the Experimental block of the Advanced Settings, before Decrypt host audio
   const html = read('wasm/index.html');
   assert.ok(html.indexOf('id="hdrMetadataSwitch"') < html.indexOf('id="alignThreadClocksOption"') &&
     html.indexOf('id="alignThreadClocksOption"') < html.indexOf('id="decryptHostAudioOption"'));
   assert.match(read('wasm/platform/index.js'), /const defaultAlignThreadClocks = false;/);
+  assert.ok(log.indexOf('The setting takes effect from the next stream; the [optimal settings button](#optimal-settings-for-this-tv) leaves it as it is, and *Restore Defaults* turns it off.') > 0);
   assert.ok(log.indexOf('*Align thread clocks* off (Settings → Advanced Settings → *Experimental*, off by default)') > 0);
   assert.ok(GUIDE.indexOf('(with the block *Experimental* at its end: *Reference frame invalidation*, *HDR static metadata*, *Align thread clocks* and *Decrypt host audio*)') > 0);
 });

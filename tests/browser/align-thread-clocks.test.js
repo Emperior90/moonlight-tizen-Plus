@@ -53,7 +53,10 @@ const startRequestClocks = (page, resume) => page.evaluate(async (isResume) => {
     paired: true, online: true, serverUid: 'HOST1', hostname: 'GAMING-PC', address: '10.0.0.2', httpPort: 47989,
     currentGame: isResume ? 7 : 0, appVersion: '7.1.431.-1', gfeVersion: '', serverCodecModeSupport: 0x1F03,
     refreshServerInfo: () => Promise.resolve(), getAppById: (id) => Promise.resolve({ id: id, title: 'Game ' + id }),
-    launchApp: () => Promise.resolve(ok), resumeApp: () => Promise.resolve(ok), toString: () => 'GAMING-PC',
+    // The request to the host goes into the list of the calls of the module too, so that the order shows whether the
+    // options came after it, right before the start request
+    launchApp: () => (window.__wasmCalls.push({ name: 'launchApp', args: [] }), Promise.resolve(ok)),
+    resumeApp: () => (window.__wasmCalls.push({ name: 'resumeApp', args: [] }), Promise.resolve(ok)), toString: () => 'GAMING-PC',
   };
   showApps = () => Promise.resolve();
   window.__startStreamArgs = null;
@@ -62,7 +65,10 @@ const startRequestClocks = (page, resume) => page.evaluate(async (isResume) => {
   startGame(host, 7);
   await new Promise((resolve) => setTimeout(resolve, 300));
   const args = window.__startStreamArgs;
-  const names = window.__wasmCalls.slice(calls).map((call) => call.name).filter((name) => name === 'setNextStreamOptions' || name === 'startStream');
+  const all = window.__wasmCalls.slice(calls).map((call) => call.name);
+  // The two calls in their order, or every call when another one, e.g. the request to the host, came between them
+  const pair = all.filter((name) => name === 'setNextStreamOptions' || name === 'startStream');
+  const names = all[all.indexOf('startStream') - 1] === 'setNextStreamOptions' ? pair : all;
   handleMessage('Connection Established');
   handleMessage('streamTerminated: 0');
   return args ? [args.length, window.__nextStreamOptions, names.join(' ')] : null;

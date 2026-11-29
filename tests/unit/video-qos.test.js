@@ -12,7 +12,8 @@
 // - disableVideoQos is a local patch of Moonlight Plus to STREAM_CONFIGURATION (moonlight-common-c/src/Limelight.h),
 //   and SdpGenerator.c reads it only on the local network, for the video (tests/native/sdp_audio_qos_test.c runs the
 //   SDP with both switches);
-// - the patch is in the list of the local changes of moonlight-common-c (.github/dependency-baselines.json).
+// - the patch is in the list of the local changes of moonlight-common-c (.github/dependency-baselines.json and
+//   .github/CONTRIBUTING.md).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -89,4 +90,5 @@ test('the patch is in the list of the local changes of moonlight-common-c', () =
   const commonC = baselines.dependencies.find((entry) => entry.id === 'moonlight-common-c');
   assert.match(commonC.note, /disableVideoQos of STREAM_CONFIGURATION/);
   assert.match(commonC.note, /Prioritize picture on Wi-Fi/);
+  assert.match(read('.github/CONTRIBUTING.md'), /- `moonlight-common-c\/src\/Limelight\.h` and `moonlight-common-c\/src\/SdpGenerator\.c` \(`disableVideoQos`, next to `disableAudioQos` of 2\.3\.1\)/);
 });
