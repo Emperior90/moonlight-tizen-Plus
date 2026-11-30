@@ -2,7 +2,7 @@
 
 All notable changes to Moonlight Plus, by version, newest first. Each version lists what is new since the version before it; the [patch notes](docs/PATCH_NOTES.md) sum them up for users.
 
-## 2.3.7 (unreleased)
+## 2.3.7 (2026-11-30)
 
 Includes the pre-release 2.3.6, which has no full release of its own.
 

@@ -2,8 +2,8 @@
 
 What changed in each version of Moonlight Plus, in short, newest first.
 
-- [2.3.7](#237): pre-release, correct repairs of frames with Sunshine's packet size limit, two switches to test, with everything of 2.3.6
-- [2.3.6](#236): pre-release, a sound decoder in floating point to test, fewer clock readings, rumble summed up and two more lines in the log
+- [2.3.7](#237): 2026-11-30, a lighter sound decoder, fewer clock readings, correct repairs of frames with Sunshine's packet size limit and two new switches
+- [2.3.6](#236): pre-release only, its changes come with 2.3.7
 - [2.3.5](#235): 2026-11-26, keys that reach the PC without RETURN, pairing a PC that dropped the TV again, and sound that catches up after a stall
 - [2.3.4](#234): pre-release only, its changes did not come with 2.3.5
 - [2.3.3](#233): pre-release only, its changes come with 2.3.5
@@ -25,11 +25,11 @@ What changed in each version of Moonlight Plus, in short, newest first.
 
 ## 2.3.7
 
-*Pre-release, in testing.* Repaired frames come out right when Sunshine sends smaller packets, and two new switches to test.
+*2026-11-30.* A lighter sound decoder, repaired frames that come out right when Sunshine sends smaller packets, and two new switches.
 
 > **Install:** by hand over 2.3.6 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
 >
-> **Tested:** with simulated TVs and hosts only; the two switches need a test on a TV, as does the sound decoder of 2.3.6.
+> **Tested:** on a TV with Tizen 9 and with simulated TVs and hosts; the sound decoder was lighter there, and neither switch made a measurable difference.
 
 ### New
 
@@ -47,7 +47,7 @@ What changed in each version of Moonlight Plus, in short, newest first.
 
 ## 2.3.6
 
-*Pre-release, in testing.* A sound decoder in floating point to test on a TV, fewer clock readings, and a log that sums up rumble and tells more about the TV.
+*Pre-release only; its changes come with 2.3.7.* A sound decoder in floating point, fewer clock readings and a log that sums up rumble and says more about the TV.
 
 > **Install:** by hand over 2.3.5 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
 >
@@ -60,7 +60,7 @@ What changed in each version of Moonlight Plus, in short, newest first.
 
 ### Changed
 
-- The sound is decoded in floating point, as a test, with a faster rounding: *Audio CPU* shows if it is lighter
+- The sound is decoded in floating point with a faster rounding, which was lighter on a TV with Tizen 9
 - The picture and the sound read the clock fewer times per frame and per packet, which saves the TV some work
 - While a game rumbles a controller often, the diagnostic log sums it up once a minute, not two lines per rumble
 - The guide on Sunshine's settings is checked against its source, with two more settings: encryption and power
