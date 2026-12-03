@@ -59,7 +59,7 @@ Moonlight Plus installs **next to** the regular Moonlight app, with its own sett
 
 ## Documentation
 
-- [Guide](docs/GUIDE.md): installation, the screens, the optimal settings, the Stream Menu, finding your bitrate, host settings, HDR, audio, performance statistics, System information, known limits and troubleshooting
+- [Guide](docs/GUIDE.md): installation, the screens, the optimal settings, the Stream Menu, finding your bitrate, host settings, HDR, video settings, audio, performance statistics, System information, known limits and troubleshooting
 - [Controllers](docs/CONTROLLERS.md): supported controllers, modes, buttons, controller type, rumble and mouse emulation
 - [Patch notes](docs/PATCH_NOTES.md): what changed in each version, in short, with every detail in the [changelog](CHANGELOG.md)
 - [Translating](docs/TRANSLATING.md): the languages of the app, the rules and the German, Spanish, French and Brazilian Portuguese glossaries for translators, and how to add a text or a language

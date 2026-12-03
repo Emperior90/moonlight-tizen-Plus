@@ -131,3 +131,33 @@ test('the errors of the calls every 5 ms are logged the first and every 1000th t
     assert.match(errors[2], /2001 times/, where);
   }
 });
+
+test('PostToJsAsync() hands the main thread a copy of the message, which its block frees once', () => {
+  // The main thread runs the block after PostToJsAsync() returned and msg is gone: a pointer to msg.c_str() would be read
+  // after it was freed (fidoboy's fork shipped that, fixed in its 244acbda). So the block gets a strdup() copy and frees it.
+  const main = fs.readFileSync(path.join(REPO_ROOT, 'wasm', 'main.cpp'), 'utf8');
+  const start = main.indexOf('void PostToJsAsync(std::string msg) {');
+  const body = main.slice(start, main.indexOf('\n}\n', start) + 2);
+  assert.match(body, /char\* copy = strdup\(msg\.c_str\(\)\);\s+if \(copy == nullptr\) \{\s+return;\s+\}/);
+  const blocks = findBlocks(body);
+  assert.deepEqual(blocks.map((block) => block.macro), ['MAIN_THREAD_ASYNC_EM_ASM']);
+  assert.match(body, /\}, copy\);\n\}$/);
+  // Run the block: it reads the text, frees the copy once and hands the text on; also when the handler throws
+  for (const fails of [false, true]) {
+    const freed = [];
+    const handled = [];
+    const context = vm.createContext({
+      console: { error() {} },
+      UTF8ToString: (pointer) => (pointer === 4242 ? 'streamTerminated: 0' : ''),
+      _free: (pointer) => freed.push(pointer),
+      handleMessage: (text) => {
+        handled.push(text);
+        if (fails) {
+          throw new Error('handler failed');
+        }
+      },
+    });
+    vm.runInContext('(' + functionSource(blocks[0]) + ')', context)(4242);
+    assert.deepEqual([freed, handled], [[4242], ['streamTerminated: 0']]);
+  }
+});

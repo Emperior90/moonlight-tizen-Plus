@@ -36,6 +36,7 @@ What changed in each version of Moonlight Plus, in short, newest first.
 
 - The full statistics draw again only the lines that changed, and their box keeps its size during a stream
 - The guide has a section on the Video Settings, with a hint on when to turn frame pacing off
+- The guide adds a report from another Moonlight fork about an S95F on Tizen 10
 
 ### Removed
 

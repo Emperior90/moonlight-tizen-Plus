@@ -165,6 +165,11 @@ test('the review of November 2026 moved each project to the upstream state it re
   ['bf71226', '348d5d1', 'e64327c', 'ae6633e', '0b4a44d', '74a61b9', '18922a1', 'a84a69a', 'dc09c9f', '134eee4', '7bf16de', '2e18599', 'ee160c9', '4aa7ea4']
     .forEach((hash) => assert.deepEqual([decisionsOf(byId['moonlight-common-c'], hash)[0].decision, decisionsOf(byId['moonlight-common-c'], hash)[0].in], ['taken', '2.3.1'], hash));
   ['b0deb0a', 'c7dff22', '4853e70', '0d92c94', 'b4ee1ce'].forEach((hash) => assert.equal(decisionsOf(byId['moonlight-common-c'], hash)[0].decision, 'skipped', hash));
+  // The C11 atomics of b0deb0a build with Samsung's Emscripten 1.39 (fidoboy's fork since its v1.3.0); they stay skipped
+  // for other reasons (2.3.8)
+  const atomics = decisionsOf(byId['moonlight-common-c'], 'b0deb0a')[0].why;
+  assert.match(atomics, /fidoboy's fork moonlight-tizen-ac3 has compiled <stdatomic\.h> with atomic_bool and the 4-byte atomic_int and atomic_uint since its v1\.3\.0, with the same Samsung Emscripten 1\.39\.4\.7 \(fastcomp\)/);
+  assert.doesNotMatch(atomics, /untested/);
   // The skipped microsecond series carries the warning about its audio queue, and no decision says any more that the
   // commits after 5d3c0ec wait for a review
   assert.match(decisionsOf(byId['moonlight-common-c'], '82ee2d6')[0].why, /handleMissingPackets\(\) in RtpAudioQueue\.c compares an age in microseconds/);

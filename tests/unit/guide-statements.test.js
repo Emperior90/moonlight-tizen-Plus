@@ -42,7 +42,7 @@
 //   once more and the message after a start that the PC dropped, and the log line of a restart of the encoder of the PC,
 //   whose keyframe the statistics leave out
 // - the fork package of 2.3.1: a stored PC that is unknown until its first poll answers, the device name of a pairing,
-//   Prioritize sound on Wi-Fi (since 2.3.7 with Prioritize picture on Wi-Fi), continuous audio without a switch, the drift of the sound with its hint, the limit of the
+//   Prioritize sound on Wi-Fi (since 2.3.7 with Prioritize picture on Wi-Fi, which 2.3.8 describes in Video settings), continuous audio without a switch, the drift of the sound with its hint, the limit of the
 //   requests for a keyframe, the 7.1 correction that leaves a fixed host alone, the Sunshine versions that accept FEC 0,
 //   HDR10+ that never reaches the TV in HEVC, and the new name of the Sunshine repository
 // - the statistics and the log of 2.3.2: the times of a frame from the microsecond clock with their steps of about
@@ -363,7 +363,7 @@ test('the guide and the controller page have headings without numbers, in the or
   // Numbers in the headings changed every link to a heading whenever a section was added or moved
   assert.deepEqual(level2Headings(GUIDE), ['Requirements', 'Installation', 'The screens of the app', 'Optimal settings for this TV',
     'Stream Menu and app menu', 'Finding your bitrate', 'Host settings (Sunshine)', 'ForceGM variant and game mode',
-    'TV picture settings', 'HDR', 'Audio', 'Performance statistics', 'System information and diagnostic log',
+    'TV picture settings', 'HDR', 'Video settings', 'Audio', 'Performance statistics', 'System information and diagnostic log',
     'When Moonlight goes to the background', 'Known limits', 'Troubleshooting']);
   for (const file of ['docs/GUIDE.md', 'docs/CONTROLLERS.md']) {
     const text = read(file);
@@ -392,6 +392,29 @@ test('the sections of the guide that the app names by their heading exist', () =
   named.forEach((name) => assert.ok(headings.indexOf(name) >= 0, 'the guide has the heading ' + name));
 });
 
+test('the Video settings section: the rows, frame pacing and the picture switch (2.3.8)', () => {
+  // Between HDR and Audio, with its rows in the order of the Video Settings
+  assert.ok(GUIDE.indexOf('\n## HDR\n') < GUIDE.indexOf('\n## Video settings\n') && GUIDE.indexOf('\n## Video settings\n') < GUIDE.indexOf('\n## Audio\n'));
+  assert.ok(GUIDE.indexOf('- [Video settings](#video-settings)\n') > 0);
+  const video = guideSection('## Video settings');
+  assert.match(read('wasm/platform/navigation.js'), /VideoSettings: \{\s+view: new ListView\(\(\) => \[\s+'selectCodec',\s+'hdrModeBtn',\s+'framePacingBtn',\s+'gameModeBtn',\s+'videoQosBtn'\s+\]\),/);
+  assert.ok(video.indexOf('Settings → Video Settings holds *Video codec*, *Video HDR* (see [HDR](#hdr)), *Video frame pacing*, *Ultra low latency mode* ' +
+    '(see [ForceGM variant and game mode](#forcegm-variant-and-game-mode)) and *Prioritize picture on Wi-Fi*.') === 1);
+  // Frame pacing holds back early frames, by the time that the statistics show; off saves it on a stable network
+  assert.ok(video.indexOf('**Video frame pacing** (on by default, also with the [optimal settings button](#optimal-settings-for-this-tv)) holds back a frame ' +
+    'that arrives earlier than its turn') > 0);
+  assert.ok(video.indexOf('turning it off saves that time: on a Samsung S90C with Tizen 9 about 1 to 2 ms per frame on average, without a measurable downside there.') > 0);
+  assert.ok(video.indexOf('Turn it back on if motion shows micro-stutter (*TV player frame intervals* in the statistics shows it as well). It takes effect from the next stream.') > 0);
+  assert.match(tableRow('Average frame pacing delay')[1], /holds a frame back/);
+  const player = read('wasm/wasmplayer.cpp');
+  assert.ok(player.indexOf('s_FramePacingEnabled = g_Instance->m_FramePacingEnabled;') > 0);
+  assert.ok(player.indexOf('if (s_FramePacingEnabled) {') > 0);
+  assert.equal(profile.deriveOptimalSettings({}, 'wifi').framePacing, true);
+  // The switch of the picture is described here, with links instead of "see above" and "see below"
+  assert.ok(video.indexOf('**Prioritize picture on Wi-Fi** (Settings → Video Settings, the last row, on by default, since 2.3.7)') > 0);
+  assert.doesNotMatch(video + guideSection('## Audio'), /see above|see below/);
+});
+
 test('the README and the guide count Tizen 10 as Tizen 9.0 or newer, as strong as the evidence, and say to check the switch after an update', () => {
   // The rules of Tizen 9.0 and newer compare the version as a number, so 10.0 follows them (unit/tizen10.test.js)
   assert.equal(profile.getGameModeDefault('10.0', 'unknown'), false);
@@ -409,6 +432,13 @@ test('the README and the guide count Tizen 10 as Tizen 9.0 or newer, as strong a
   }
   assert.match(readme, /including Tizen 10 of the models of 2026, which Moonlight Plus has not been tested on yet/);
   assert.match(GUIDE, /Newer includes Tizen 10 of the models of 2026, which Moonlight Plus has not been tested on yet/);
+  // A report to fidoboy's fork (2.3.8): on an S95F after the update to Tizen 10, its regular file showed HDR through the
+  // video player of the TV without the corruption of Tizen 9, while its native player still crashed; the guide only
+  assert.ok(GUIDE.indexOf('[issue 122 of moonlight-tizen-ac3](https://github.com/fidoboy/moonlight-tizen-ac3/issues/122)') > 0);
+  assert.ok(GUIDE.indexOf('After an update to Tizen 10, an owner of an S95F reported to the fork moonlight-tizen-ac3 that its regular file ' +
+    '(without the Game Mode request) showed 1440p at 60 FPS in HDR through the video player of the TV, which Moonlight Plus uses as well, ' +
+    'without the corruption that it had on Tizen 9, while that fork\'s experimental native player still crashed') > 0);
+  assert.equal(readme.indexOf('issue 122'), -1);
   // "Newer" follows the Tizen 5.5 that it means, before the sentences on older TVs
   assert.match(GUIDE, /with Tizen 5\.5 or newer, which means model year 2020 or later\. Newer includes Tizen 10 /);
   // The freeze is known on Tizen 9 only
@@ -881,12 +911,14 @@ test('the guide describes the changes of the fork package of 2.3.1 as the code m
   assert.match(index, /if \(previousValue\.audioQos == null\) \{[^}]{0,400}?#audioQosBtn.\)\.MaterialSwitch\.on\(\);/);
   assert.match(read('moonlight-common-c/src/SdpGenerator.c'), /"x-nv-aqos\.qosTrafficType", StreamConfig\.disableAudioQos \? "0" : "4"\);/);
   assert.match(audio, /\*\*Prioritize sound on Wi-Fi\*\* \(Settings → Audio Settings, on by default, since 2\.3\.1\)/);
-  assert.match(audio, /the PC then sends the sound without priority, and the picture keeps its own switch \(\*Prioritize picture on Wi-Fi\* in the Video Settings, see below\)\./);
+  assert.match(audio, /the PC then sends the sound without priority, and the picture keeps its own switch \(\*Prioritize picture on Wi-Fi\* in the \[Video settings\]\(#video-settings\)\)\./);
   assert.ok(index.indexOf("'\\n Prioritize sound on Wi-Fi (audio QoS on the local network): ' + audioQos") > 0);
   assert.ok(audio.indexOf('*Prioritize sound on Wi-Fi (audio QoS on the local network): 0*') > 0);
   // Prioritize picture on Wi-Fi (2.3.7): the last row of the Video Settings, whose help text points to the switch of the
   // sound in the Audio Settings, on by default and after Restore Defaults, only the video of a local stream loses its
-  // QoS, and the start logs it
+  // QoS, and the start logs it; since 2.3.8 the guide describes it in Video settings, not in Audio
+  const video = guideSection('## Video settings');
+  assert.equal(audio.indexOf('**Prioritize picture on Wi-Fi**'), -1);
   const html = read('wasm/index.html');
   assert.match(html, /<label data-i18n="Prioritize picture on Wi-Fi">Prioritize picture on Wi-Fi<\/label>/);
   const videoPane = html.slice(html.indexOf('<div id="videoSettings"'), html.indexOf('<div id="audioSettings"'));
@@ -899,14 +931,14 @@ test('the guide describes the changes of the fork package of 2.3.1 as the code m
   assert.match(index, /const defaultVideoQos = true;/);
   assert.match(index, /if \(previousValue\.videoQos == null\) \{[^}]{0,400}?#videoQosBtn.\)\.MaterialSwitch\.on\(\);/);
   assert.match(read('moonlight-common-c/src/SdpGenerator.c'), /"x-nv-vqos\[0\]\.qosTrafficType", StreamConfig\.disableVideoQos \? "0" : "5"\);/);
-  assert.match(audio, /\*\*Prioritize picture on Wi-Fi\*\* \(Settings → Video Settings, the last row, on by default, since 2\.3\.7\)/);
-  assert.match(audio, /Turned off, the PC sends the picture without network priority \(DSCP\), like any other data, and the sound keeps its own switch in the Audio Settings \(\*Prioritize sound on Wi-Fi\*, see above\)\./);
+  assert.match(video, /\*\*Prioritize picture on Wi-Fi\*\* \(Settings → Video Settings, the last row, on by default, since 2\.3\.7\)/);
+  assert.match(video, /Turned off, the PC sends the picture without network priority \(DSCP\), like any other data, and the sound keeps its own switch in the Audio Settings \(\*Prioritize sound on Wi-Fi\*, see \[Audio\]\(#audio\)\)\./);
   // It goes to the module with each start, the optimal settings leave it and Restore Defaults turns it on
-  assert.ok(audio.indexOf('The switch takes effect from the next stream. The [optimal settings button](#optimal-settings-for-this-tv) leaves it as it is, and *Restore Defaults* turns it on.') > 0);
+  assert.ok(video.indexOf('The switch takes effect from the next stream. The [optimal settings button](#optimal-settings-for-this-tv) leaves it as it is, and *Restore Defaults* turns it on.') > 0);
   // Sunshine and its forks tag the video socket with DSCP only when the app asks for it (src/stream.cpp)
-  assert.ok(audio.indexOf('Apollo, Vibepollo, Vibeshine and Foundation Sunshine tag the picture only when the app asks for it') > 0);
+  assert.ok(video.indexOf('Apollo, Vibepollo, Vibeshine and Foundation Sunshine tag the picture only when the app asks for it') > 0);
   assert.ok(index.indexOf("'\\n Prioritize picture on Wi-Fi (video QoS on the local network): ' + videoQos") > 0);
-  assert.ok(audio.indexOf('*Prioritize picture on Wi-Fi (video QoS on the local network): 0*') > 0);
+  assert.ok(video.indexOf('*Prioritize picture on Wi-Fi (video QoS on the local network): 0*') > 0);
   // The app always asks for continuous audio, without a switch
   assert.match(index, /const continuousAudio = 1;/);
   assert.doesNotMatch(read('wasm/index.html'), /continuousAudio/i);

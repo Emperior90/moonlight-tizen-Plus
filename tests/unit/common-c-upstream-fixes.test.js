@@ -158,7 +158,7 @@ test('bf71226, 348d5d1, e64327c, ae6633e, 0b4a44d and 74a61b9 are in the code th
 
 test('e64327c: the lock of the depacketizer is a PLT_MUTEX, released to submit a frame and to ask for the keyframe of a refresh', () => {
   const source = read('VideoDepacketizer.c');
-  // Not the C11 atomics of upstream, which are untested with the fastcomp Emscripten 1.39 of Samsung
+  // Not the C11 atomics of upstream, which this fork skips (the decision of b0deb0a in .github/dependency-baselines.json)
   assert.match(source, /\nstatic PLT_MUTEX stateLock;\n/);
   assert.doesNotMatch(source + read('ControlStream.c'), /stdatomic|atomic_bool|atomic_load|atomic_store/);
   // A frame submitted on the receive thread can return DR_NEED_IDR, which takes the lock again in requestDecoderRefresh()
@@ -235,7 +235,7 @@ test('the host termination reason is taken before the ENet peer is disconnected,
   const disconnect = termination.indexOf('enet_peer_disconnect_now(peer, 0);');
   assert.ok(callback > 0 && disconnect > callback, 'the reason of the host is reported before the disconnect');
   const connection = read('Connection.c');
-  // Not the atomic exchange of upstream and of Nightjar: C11 atomics are untested with the fastcomp Emscripten 1.39
+  // Not the atomic exchange of upstream and of Nightjar: this fork skips C11 atomics (the decision of b0deb0a)
   assert.doesNotMatch(connection, /stdatomic|atomic_bool|atomic_exchange|atomic_store/);
   assert.match(connection, /\nstatic PLT_MUTEX terminationMutex;\n/);
   assert.match(functionBody(connection, 'static void ClInternalConnectionTerminated(int errorCode)'),
