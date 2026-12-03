@@ -10,7 +10,7 @@
 // The check reads every EM_ASM-style macro call in wasm/ like the preprocessor does and fails when its first
 // argument ends inside the braces of the code block.
 //
-// Usage: node tests/tools/check-em-asm.js [files...] (default: the C and C++ files in wasm/ and moonlight-common-c/src/Platform.c)
+// Usage: node tests/tools/check-em-asm.js [files...] (default: the C and C++ files in wasm/)
 
 const fs = require('fs');
 const path = require('path');
@@ -131,7 +131,7 @@ function checkFile(file) {
 function main() {
   const files = process.argv.length > 2
     ? process.argv.slice(2).map((file) => path.resolve(file))
-    : listSources(path.join(REPO_ROOT, 'wasm')).concat([path.join(REPO_ROOT, 'moonlight-common-c', 'src', 'Platform.c')]);
+    : listSources(path.join(REPO_ROOT, 'wasm'));
   let blocks = 0;
   let failures = 0;
   files.forEach((file) => {

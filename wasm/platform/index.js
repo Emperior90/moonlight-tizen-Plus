@@ -267,7 +267,6 @@ function attachListeners() {
   $('#gameModeSwitch').on('click', saveGameMode);
   $('#refFrameInvalidationSwitch').on('click', saveRefFrameInvalidation);
   $('#hdrMetadataSwitch').on('click', saveHdrMetadata);
-  $('#alignThreadClocksSwitch').on('click', saveAlignThreadClocks);
   $('#unlockAllFpsSwitch').on('click', saveUnlockAllFps);
   $('#disableWarningsSwitch').on('click', saveDisableWarnings);
   $('.performanceStatsMenu li').on('click', choosePerformanceStatsLevel);
@@ -4850,13 +4849,13 @@ function endStreamStartWithInvalidAnswer(host, isResume, title, problem) {
     host.hostname, title);
 }
 
-// Hands the two settings that the start request has no room for to the module right before it: the 34 arguments of
-// startStream() are fixed (tests/unit/embind-arity.test.js). The module takes them for that start only and starts
-// without them as before, with the picture prioritized and the clocks of Emscripten (setNextStreamOptions() in
-// wasm/main.cpp), so a failed call is logged and the start goes on.
-function sendNextStreamOptions(videoQos, alignThreadClocks) {
+// Hands the setting that the start request has no room for to the module right before it: the 34 arguments of
+// startStream() are fixed (tests/unit/embind-arity.test.js). The module takes it for that start only and starts
+// without it as before, with the picture prioritized (setNextStreamOptions() in wasm/main.cpp), so a failed call is
+// logged and the start goes on.
+function sendNextStreamOptions(videoQos) {
   try {
-    Module.setNextStreamOptions(videoQos, alignThreadClocks);
+    Module.setNextStreamOptions(videoQos);
   } catch (error) {
     console.error('%c[index.js, sendNextStreamOptions]', 'color: green;', 'Error: the module did not take the options of the next stream: ' + error);
   }
@@ -5206,9 +5205,6 @@ function startGame(host, appID, restartKind, restartChange) {
       const performanceStats = getPerformanceStatsLevel();
       const refFrameInvalidation = $('#refFrameInvalidationSwitch').parent().hasClass('is-checked') ? 1 : 0;
       const hdrMetadata = $('#hdrMetadataSwitch').parent().hasClass('is-checked') ? 1 : 0;
-      // 'Align thread clocks': on, the threads of the stream take the clock of the main thread as they start
-      // (alignThreadClock() in moonlight-common-c/src/Platform.c)
-      const alignThreadClocks = $('#alignThreadClocksSwitch').parent().hasClass('is-checked') ? 1 : 0;
 
       // Update the network connection summary for the performance statistics
       updateStreamNetworkInfo();
@@ -5241,7 +5237,6 @@ function startGame(host, appID, restartKind, restartChange) {
       '\n Performance statistics: ' + performanceStats + ' (0 off, 1 compact, 2 full)' +
       '\n Reference frame invalidation: ' + refFrameInvalidation +
       '\n HDR static metadata: ' + hdrMetadata +
-      '\n Align thread clocks: ' + alignThreadClocks +
       '\n Controller type sent to the PC: ' + controllerType);
 
       // Hide on-screen overlays until the streaming session begins
@@ -5331,8 +5326,8 @@ function startGame(host, appID, restartKind, restartChange) {
               }
               wasmSessionStarted = true;
               rememberStartedApp();
-              // The two settings that the start request has no room for, for this start (sendNextStreamOptions())
-              sendNextStreamOptions(videoQos, alignThreadClocks);
+              // The setting that the start request has no room for, for this start (sendNextStreamOptions())
+              sendNextStreamOptions(videoQos);
               // A video format that the TV rejected, the codec that the host provided instead of the selected one and
               // the ports named for the termination of an earlier stream don't belong to this one (messages.js)
               streamCodecFallback = '';
@@ -5428,8 +5423,8 @@ function startGame(host, appID, restartKind, restartChange) {
             }
             wasmSessionStarted = true;
             rememberStartedApp();
-            // The two settings that the start request has no room for, for this start (sendNextStreamOptions())
-            sendNextStreamOptions(videoQos, alignThreadClocks);
+            // The setting that the start request has no room for, for this start (sendNextStreamOptions())
+            sendNextStreamOptions(videoQos);
             // A video format that the TV rejected, the codec that the host provided instead of the selected one and
             // the ports named for the termination of an earlier stream don't belong to this one (messages.js)
             streamCodecFallback = '';
@@ -7180,14 +7175,6 @@ function saveRefFrameInvalidation() {
   }, 100);
 }
 
-function saveAlignThreadClocks() {
-  setTimeout(() => {
-    const chosenAlignThreadClocks = $('#alignThreadClocksSwitch').parent().hasClass('is-checked');
-    console.log('%c[index.js, saveAlignThreadClocks]', 'color: green;', 'Saving align thread clocks state: ' + chosenAlignThreadClocks);
-    storeData('alignThreadClocks', chosenAlignThreadClocks, null);
-  }, 100);
-}
-
 function saveHdrMetadata() {
   setTimeout(() => {
     const chosenHdrMetadata = $('#hdrMetadataSwitch').parent().hasClass('is-checked');
@@ -7531,10 +7518,6 @@ function restoreDefaultsSettingsValues() {
   const defaultHdrMetadata = false;
   document.querySelector('#hdrMetadataBtn').MaterialSwitch.off();
   storeData('hdrMetadata', defaultHdrMetadata, null);
-
-  const defaultAlignThreadClocks = false;
-  document.querySelector('#alignThreadClocksBtn').MaterialSwitch.off();
-  storeData('alignThreadClocks', defaultAlignThreadClocks, null);
 
   const defaultDisableWarnings = false;
   document.querySelector('#disableWarningsBtn').MaterialSwitch.off();
@@ -8374,17 +8357,6 @@ function loadStoredSettings() {
       document.querySelector('#hdrMetadataBtn').MaterialSwitch.off();
     } else {
       document.querySelector('#hdrMetadataBtn').MaterialSwitch.on();
-    }
-  });
-
-  console.log('%c[index.js, loadUserDataCb]', 'color: green;', 'Load stored alignThreadClocks preferences.');
-  getData('alignThreadClocks', function(previousValue) {
-    if (previousValue.alignThreadClocks == null) {
-      document.querySelector('#alignThreadClocksBtn').MaterialSwitch.off(); // Set the default state
-    } else if (previousValue.alignThreadClocks == false) {
-      document.querySelector('#alignThreadClocksBtn').MaterialSwitch.off();
-    } else {
-      document.querySelector('#alignThreadClocksBtn').MaterialSwitch.on();
     }
   });
 

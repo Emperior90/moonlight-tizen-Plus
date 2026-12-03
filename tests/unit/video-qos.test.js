@@ -38,30 +38,32 @@ test('both start requests hand the setting to the module right before them, thro
   assert.match(start, /const videoQos = \$\('#videoQosSwitch'\)\.parent\(\)\.hasClass\('is-checked'\) \? 1 : 0;/);
   assert.match(start, /'\\n Prioritize picture on Wi-Fi \(video QoS on the local network\): ' \+ videoQos \+/);
   // Before each start request, with only the resets of the stream before between them
-  const calls = start.match(/sendNextStreamOptions\(videoQos, alignThreadClocks\);\s+(\/\/[^\n]*\n\s+)*streamCodecFallback = '';\s*terminationBlockedPorts = '';\s*rejectedVideoTrack = null;\s*sendMessage\('startRequest', \[/g) || [];
+  const calls = start.match(/sendNextStreamOptions\(videoQos\);\s+(\/\/[^\n]*\n\s+)*streamCodecFallback = '';\s*terminationBlockedPorts = '';\s*rejectedVideoTrack = null;\s*sendMessage\('startRequest', \[/g) || [];
   assert.equal(calls.length, 2);
   // The definition and the two calls, nothing else
   assert.equal((index.replace(/\/\/.*$/gm, '').match(/sendNextStreamOptions\(/g) || []).length, 3);
   // The start requests themselves keep their 34 values, without the new settings
   [...index.matchAll(/sendMessage\('startRequest', \[([\s\S]*?)\]\)\.catch\(/g)].forEach((match) => {
     assert.equal(match[1].split(',').filter((argument) => argument.trim() !== '').length, 34);
-    assert.doesNotMatch(match[1], /videoQos|alignThreadClocks/);
+    assert.doesNotMatch(match[1], /videoQos/);
   });
   const send = functionBody(index, 'function sendNextStreamOptions(');
-  assert.match(send, /try \{\s+Module\.setNextStreamOptions\(videoQos, alignThreadClocks\);\s+\} catch \(error\) \{\s+console\.error\(/);
+  assert.match(send, /try \{\s+Module\.setNextStreamOptions\(videoQos\);\s+\} catch \(error\) \{\s+console\.error\(/);
 });
 
-test('the module takes the options once per start and sets them back to the defaults', () => {
+test('the module takes the option once per start and sets it back to the default', () => {
   const main = read('wasm/main.cpp');
   const header = read('wasm/moonlight_wasm.hpp');
   assert.match(main, /emscripten::function\("setNextStreamOptions", &setNextStreamOptions\);/);
-  assert.match(header, /\nvoid setNextStreamOptions\(bool videoQos, bool alignThreadClocks\);\n/);
-  assert.match(header, /bool m_NextVideoQos = true;\s+bool m_NextAlignThreadClocks = false;/);
-  assert.match(functionBody(main, 'void MoonlightInstance::SetNextStreamOptions('), /m_NextVideoQos = videoQos;\s+m_NextAlignThreadClocks = alignThreadClocks;/);
+  assert.match(header, /\nvoid setNextStreamOptions\(bool videoQos\);\n/);
+  assert.match(header, /bool m_NextVideoQos = true;\n/);
+  assert.match(functionBody(main, 'void MoonlightInstance::SetNextStreamOptions('), /m_NextVideoQos = videoQos;\n\}/);
+  // The second option of 2.3.7, Align thread clocks, went in 2.3.8
+  assert.doesNotMatch(main + header + read('moonlight-common-c/src/Limelight.h'), /alignThreadClock/);
   const start = functionBody(main, 'MessageResult MoonlightInstance::StartStream(');
   // Taken first, before the wait for the stream before and anything that can fail
-  const taken = start.search(/const bool videoQos = m_NextVideoQos;\s+const bool alignThreadClocks = m_NextAlignThreadClocks;\s+m_NextVideoQos = true;\s+m_NextAlignThreadClocks = false;/);
-  assert.ok(taken > 0 && taken < start.indexOf('m_StreamThreads.BeginStart()'), 'the options are taken at the start of StartStream()');
+  const taken = start.search(/const bool videoQos = m_NextVideoQos;\s+m_NextVideoQos = true;/);
+  assert.ok(taken > 0 && taken < start.indexOf('m_StreamThreads.BeginStart()'), 'the option is taken at the start of StartStream()');
   assert.match(start, /PostToJs\("Setting the Prioritize picture on Wi-Fi to: " \+ std::to_string\(videoQos\)\);/);
   // Set after LiInitializeStreamConfiguration(), which clears the whole configuration, and only there
   const init = start.indexOf('LiInitializeStreamConfiguration(&m_StreamConfig);');

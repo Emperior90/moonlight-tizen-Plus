@@ -347,7 +347,6 @@ function readOtherSettings(page) {
       decryptHostAudio: switchState('decryptHostAudioSwitch'),
       refFrameInvalidation: switchState('refFrameInvalidationSwitch'),
       hdrMetadata: switchState('hdrMetadataSwitch'),
-      alignThreadClocks: switchState('alignThreadClocksSwitch'),
       disableWarnings: switchState('disableWarningsSwitch'),
       // The level of the performance statistics: 0 Off, 1 Compact, 2 Full
       performanceStats: Number($('#selectPerformanceStats').attr('data-value')),

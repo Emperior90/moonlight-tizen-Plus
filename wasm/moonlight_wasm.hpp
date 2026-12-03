@@ -116,7 +116,7 @@ class MoonlightInstance {
     std::string audioBackend, std::string audioConfig, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
     std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, int performanceStats,
     bool refFrameInvalidation, bool hdrMetadata, std::string controllerType, std::string surroundQuality, bool audioQos);
-  void SetNextStreamOptions(bool videoQos, bool alignThreadClocks);
+  void SetNextStreamOptions(bool videoQos);
   MessageResult StopStream();
 
   MessageResult CancelRequest();
@@ -280,9 +280,8 @@ class MoonlightInstance {
   bool m_HdrMetadataEnabled;
 
   STREAM_CONFIGURATION m_StreamConfig;
-  // The options of the next start (SetNextStreamOptions()), which StartStream() takes and sets back to these defaults
+  // The option of the next start (SetNextStreamOptions()), which StartStream() takes and sets back to this default
   bool m_NextVideoQos = true;
-  bool m_NextAlignThreadClocks = false;
   // Read by the media listeners on the main thread while the connection and stop threads change it
   std::atomic<bool> m_Running;
 
@@ -354,9 +353,9 @@ MessageResult startStream(std::string host, int httpPort, std::string width, std
   std::string audioBackend, std::string audioConfig, bool audioSync, int audioJitterMs, bool playHostAudio, bool decryptHostAudio,
   std::string videoCodec, bool hdrMode, bool fullRange, bool gameMode, bool disableWarnings, int performanceStats,
   bool refFrameInvalidation, bool hdrMetadata, std::string controllerType, std::string surroundQuality, bool audioQos);
-// The options of the next start request that its 34 arguments leave out: 'Prioritize picture on Wi-Fi' and 'Align
-// thread clocks'. The UI calls it right before each start request; StartStream() takes them for that start only.
-void setNextStreamOptions(bool videoQos, bool alignThreadClocks);
+// The option of the next start request that its 34 arguments leave out: 'Prioritize picture on Wi-Fi'. The UI calls
+// it right before each start request; StartStream() takes it for that start only.
+void setNextStreamOptions(bool videoQos);
 MessageResult stopStream();
 
 MessageResult cancelRequest();

@@ -304,10 +304,10 @@ test('the Advanced Settings keep a selection after their last row went away with
     await openSettingsSection(page, 'advancedSettings');
     const state = await menuState(page);
     // The last row that is left has the selection, the mark and the focus (on its switch), and OK acts on it
-    assert.deepEqual([state.view, state.current, state.focused, state.marked], ['AdvancedSettings', 'alignThreadClocksBtn', 'alignThreadClocksSwitch', ['alignThreadClocksBtn']]);
-    const before = await page.evaluate(() => document.getElementById('alignThreadClocksSwitch').checked);
+    assert.deepEqual([state.view, state.current, state.focused, state.marked], ['AdvancedSettings', 'hdrMetadataBtn', 'hdrMetadataSwitch', ['hdrMetadataBtn']]);
+    const before = await page.evaluate(() => document.getElementById('hdrMetadataSwitch').checked);
     await key(page, 'ok', 300);
-    assert.equal(await page.evaluate(() => document.getElementById('alignThreadClocksSwitch').checked), !before);
+    assert.equal(await page.evaluate(() => document.getElementById('hdrMetadataSwitch').checked), !before);
     assert.deepEqual(app.consoleErrors.filter((line) => line.indexOf('navigation.js') >= 0), []);
     assert.deepEqual(app.errors, []);
   } finally {

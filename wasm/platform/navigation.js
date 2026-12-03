@@ -1828,7 +1828,6 @@ const Views = {
       // The Experimental block, whose decryption of the audio doesn't apply when the audio output is disabled
       'refFrameInvalidationBtn',
       'hdrMetadataBtn',
-      'alignThreadClocksBtn',
       isAudioOutputDisabled() ? null : 'decryptHostAudioBtn'
     ].filter(Boolean)),
     up: function() {

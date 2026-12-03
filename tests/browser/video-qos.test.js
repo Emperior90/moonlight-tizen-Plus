@@ -7,7 +7,7 @@
 // points to the switch of the sound in the Audio Settings, and it stays there with every audio backend, while the Audio
 // Settings end with 'Prioritize sound on Wi-Fi' as in 2.3.6; turning it off is stored and loads after a restart; the
 // optimal settings button leaves it as it is, and Restore Defaults turns it on and stores that; every start, of a
-// launch and of a resume, hands it to the module right before the start request (setNextStreamOptions(), its first
+// launch and of a resume, hands it to the module right before the start request (setNextStreamOptions(), its one
 // argument: 1 on, 0 off), with no other call of the module between them, and the start request keeps its 34 arguments;
 // the log line of the start names it; a module that refuses the call (e.g. an Embind BindingError of a build without
 // it) still gets both start requests, and the failure is logged. What the module does with it is pinned by
@@ -80,7 +80,9 @@ const startRequestVideoQos = (page, resume) => page.evaluate(async (isResume) =>
   // (held-host-start.test.js)
   handleMessage('Connection Established');
   handleMessage('streamTerminated: 0');
-  return args ? [args.length, window.__nextStreamOptions[0], names.join(' ')] : null;
+  // The one option of the call (since 2.3.8 without the second one of Align thread clocks)
+  const options = window.__nextStreamOptions;
+  return args ? [args.length, options && options.length === 1 ? options[0] : 'options ' + JSON.stringify(options), names.join(' ')] : null;
 }, resume);
 
 const logLine = (value) => 'Prioritize picture on Wi-Fi (video QoS on the local network): ' + value;
