@@ -170,6 +170,9 @@ test('the review of November 2026 moved each project to the upstream state it re
   const atomics = decisionsOf(byId['moonlight-common-c'], 'b0deb0a')[0].why;
   assert.match(atomics, /fidoboy's fork moonlight-tizen-ac3 has compiled <stdatomic\.h> with atomic_bool and the 4-byte atomic_int and atomic_uint since its v1\.3\.0, with the same Samsung Emscripten 1\.39\.4\.7 \(fastcomp\)/);
   assert.doesNotMatch(atomics, /untested/);
+  // and says that the scan of the native code rejects every C11 atomic, so a port as it is would fail the unit tests
+  assert.match(atomics, /tests\/unit\/native-atomics\.test\.js rejects every C11 atomic of the native code, whose size its scan can't tell \(PLT_MUTEX is the way in C\)/);
+  assert.match(fs.readFileSync(path.join(REPO_ROOT, 'tests', 'unit', 'native-atomics.test.js'), 'utf8'), /\[\/\\b_Atomic\\b\|<stdatomic\\\.h>\/g, 'a C11 atomic whose size the check can\\'t tell \(use PLT_MUTEX in C\)'\]/);
   // The skipped microsecond series carries the warning about its audio queue, and no decision says any more that the
   // commits after 5d3c0ec wait for a review
   assert.match(decisionsOf(byId['moonlight-common-c'], '82ee2d6')[0].why, /handleMissingPackets\(\) in RtpAudioQueue\.c compares an age in microseconds/);

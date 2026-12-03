@@ -3,8 +3,9 @@
 // Checks the rows of the full performance statistics of 2.3.8 in the real page (showPerformanceStats() in
 // wasm/platform/messages.js, after the technique of the fork of fidoboy, moonlight-tizen-ac3, d2029ee3):
 // - each line of the full statistics is a row of its own (div.stats-row) with one text node, which keeps the line break
-//   after its line, so that the text of the overlay is the same as with the single text of 2.3.7, and the box has the
-//   same size and each line the same number of rows on the screen, in every language and with text 10 % wider;
+//   after its line, so that the text of the overlay is the same as with the single text of 2.3.7, the box has the
+//   same size within a pixel (the kept size is rounded up) and each line the same number of rows on the screen, in
+//   every language and with text 10 % wider;
 // - an update writes only the text nodes whose line changed: no row and no canvas of the graph is made anew, and an
 //   update with the same text writes nothing;
 // - rows are added or removed at the end only when the number of lines changes; a line that leaves the middle rewrites
@@ -173,10 +174,9 @@ test('each line of the full statistics is a row with the text, size and wraps of
           const overlay = document.getElementById('performance-stats');
           const text = overlay.querySelector('.stats-text');
           const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
-          const round = (value) => Math.round(value * 10) / 10;
           const size = () => {
             const box = overlay.getBoundingClientRect();
-            return round(box.width) + 'x' + round(box.height);
+            return { width: box.width, height: box.height };
           };
           const rows = Array.prototype.slice.call(text.children);
           const shown = { size: size(), rows: rows.map((row) => Math.round(row.getBoundingClientRect().height / lineHeight)) };
@@ -205,7 +205,12 @@ test('each line of the full statistics is a row with the text, size and wraps of
         });
         const where = language + stress;
         assert.equal(result.same, true, where);
-        assert.deepEqual(result.shown, result.single, where);
+        // The same number of rows on the screen for each line; the box the same or larger by less than a pixel, since the
+        // minimum size of the rows is the size of their text rounded up to whole pixels (keepStatsTextSize())
+        assert.deepEqual(result.shown.rows, result.single.rows, where);
+        const larger = [result.shown.size.width - result.single.size.width, result.shown.size.height - result.single.size.height];
+        assert.ok(larger.every((value) => value > -0.01 && value < 1), where + ': ' + JSON.stringify(result.shown.size) +
+          ' against ' + JSON.stringify(result.single.size));
         // (the line of the rejections of the player wraps, so the comparison covers a wrapped line)
         assert.ok(result.single.rows.some((count) => count >= 2), where + ' ' + JSON.stringify(result.single.rows));
       });

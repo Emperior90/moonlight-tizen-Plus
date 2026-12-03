@@ -1,6 +1,6 @@
 **New since 2.3.7:**
-- The full statistics draw again only the lines that changed, which should cost the TV less
-- *Align thread clocks* is gone: on a TV the clocks of the stream threads were at most 1.3 ms apart
+- The full statistics rewrite only the lines that changed, which should cost the TV less
+- *Align thread clocks* is gone: on a TV the stream threads were at most 1.3 ms behind the main thread
 - The guide has a section on the Video Settings, with a hint on frame pacing
 
 **Which file?** `Moonlight-ForceGM.wgt` on Tizen 9 and newer, `Moonlight.wgt` on Tizen 5.5 to 8.

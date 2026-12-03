@@ -400,11 +400,16 @@ test('the Video settings section: the rows, frame pacing and the picture switch 
   assert.match(read('wasm/platform/navigation.js'), /VideoSettings: \{\s+view: new ListView\(\(\) => \[\s+'selectCodec',\s+'hdrModeBtn',\s+'framePacingBtn',\s+'gameModeBtn',\s+'videoQosBtn'\s+\]\),/);
   assert.ok(video.indexOf('Settings → Video Settings holds *Video codec*, *Video HDR* (see [HDR](#hdr)), *Video frame pacing*, *Ultra low latency mode* ' +
     '(see [ForceGM variant and game mode](#forcegm-variant-and-game-mode)) and *Prioritize picture on Wi-Fi*.') === 1);
-  // Frame pacing holds back early frames, by the time that the statistics show; off saves it on a stable network
+  // Frame pacing holds back early frames, by the time that the statistics show; off saves it on a network that brings the
+  // frames at an even pace, which the frame intervals of the TV player against those of the host tell, not the lost frames
   assert.ok(video.indexOf('**Video frame pacing** (on by default, also with the [optimal settings button](#optimal-settings-for-this-tv)) holds back a frame ' +
     'that arrives earlier than its turn') > 0);
   assert.ok(video.indexOf('turning it off saves that time: on a Samsung S90C with Tizen 9 about 1 to 2 ms per frame on average, without a measurable downside there.') > 0);
-  assert.ok(video.indexOf('Turn it back on if motion shows micro-stutter (*TV player frame intervals* in the statistics shows it as well). It takes effect from the next stream.') > 0);
+  assert.ok(video.indexOf('On a network that brings the frames at an even pace, e.g. a cable or a strong Wi-Fi link, turning it off saves that time') > 0);
+  assert.ok(video.indexOf('with frame pacing off, *TV player frame intervals* in the statistics should stay about as even as *Host frame intervals*. ' +
+    'Turn it back on if motion shows micro-stutter or that line gets uneven. It takes effect from the next stream.') > 0);
+  assert.equal(video.indexOf('*Session frames dropped by network* stays at 0'), -1);
+  assert.ok(tableRow('TV player frame intervals') && tableRow('Host frame intervals'));
   assert.match(tableRow('Average frame pacing delay')[1], /holds a frame back/);
   const player = read('wasm/wasmplayer.cpp');
   assert.ok(player.indexOf('s_FramePacingEnabled = g_Instance->m_FramePacingEnabled;') > 0);
@@ -432,12 +437,16 @@ test('the README and the guide count Tizen 10 as Tizen 9.0 or newer, as strong a
   }
   assert.match(readme, /including Tizen 10 of the models of 2026, which Moonlight Plus has not been tested on yet/);
   assert.match(GUIDE, /Newer includes Tizen 10 of the models of 2026, which Moonlight Plus has not been tested on yet/);
-  // A report to fidoboy's fork (2.3.8): on an S95F after the update to Tizen 10, its regular file showed HDR through the
-  // video player of the TV without the corruption of Tizen 9, while its native player still crashed; the guide only
+  // A report to fidoboy's fork (2.3.8): on an S95F after the update to Tizen 10, the Game Mode of the TV seemed to work
+  // with its regular file, without the corruption above 1080p that its file with the Game Mode request had shown on
+  // Tizen 9 (its regular file had none there), while its native player still crashed; only the guide has it, not the README
   assert.ok(GUIDE.indexOf('[issue 122 of moonlight-tizen-ac3](https://github.com/fidoboy/moonlight-tizen-ac3/issues/122)') > 0);
-  assert.ok(GUIDE.indexOf('After an update to Tizen 10, an owner of an S95F reported to the fork moonlight-tizen-ac3 that its regular file ' +
-    '(without the Game Mode request) showed 1440p at 60 FPS in HDR through the video player of the TV, which Moonlight Plus uses as well, ' +
-    'without the corruption that it had on Tizen 9, while that fork\'s experimental native player still crashed') > 0);
+  assert.ok(GUIDE.indexOf('After an update to Tizen 10, an owner of an S95F reported to the fork moonlight-tizen-ac3 that with its regular file ' +
+    '(without the Game Mode request) the Game Mode of the TV now seemed to work out of the box at 1440p and 60 FPS in HEVC with HDR through ' +
+    'the video player of the TV, which Moonlight Plus uses as well, without the corruption above 1080p that its file with the Game Mode ' +
+    'request had shown on that TV with Tizen 9 (the position of its game mode switch was not given), while that fork\'s experimental ' +
+    'native player still crashed') > 0);
+  assert.doesNotMatch(GUIDE, /without the corruption that it had on Tizen 9/);
   assert.equal(readme.indexOf('issue 122'), -1);
   // "Newer" follows the Tizen 5.5 that it means, before the sentences on older TVs
   assert.match(GUIDE, /with Tizen 5\.5 or newer, which means model year 2020 or later\. Newer includes Tizen 10 /);
@@ -791,10 +800,13 @@ test('the guide describes the statistics of 2.3.1 as the code makes them: the up
   assert.match(messages, /const STATS_GRAPH_SLOTS = 60;/);
   assert.match(messages, /const STATS_GRAPH_SLOT_MS = 2000;/);
   assert.match(stats, /\*\*Full\*\* shows every line below and updates every 2 seconds\./);
-  // Since 2.3.8 an update writes only the lines that changed, and the box keeps its size during a stream
-  // (showPerformanceStats() in messages.js, tests/browser/stats-overlay-rows.test.js)
-  assert.ok(stats.indexOf('Since 2.3.8 an update draws again only the lines whose text changed, and the box keeps its size during a stream') > 0);
+  // Since 2.3.8 an update writes only the lines that changed, the graph is drawn anew at each update as before, and the
+  // box doesn't shrink during a stream (showPerformanceStats() in messages.js, tests/browser/stats-overlay-rows.test.js)
+  assert.ok(stats.indexOf('Each update makes the TV draw the overlay over the video again, so fewer updates leave it more time for the stream') > 0);
+  assert.ok(stats.indexOf('Since 2.3.8 an update rewrites only the lines whose text changed (the graph above them is drawn anew as before), ' +
+    'and the box doesn\'t shrink during a stream: it grows with a longer line but keeps that size until the next stream or the next change of the level.') > 0);
   assert.match(messages, /if \(rows\.nodes\[index\]\.nodeValue !== value\) \{/);
+  assert.match(messages, /drawStatsGraph\(canvas, graphPoints\);/);
   assert.ok(stats.indexOf('In a test with 2.3.7 on a Samsung S90C with Tizen 9 (4K at 60 FPS in AV1 with HDR, 160 Mbps over Wi-Fi), the TV ' +
     'dropped about 2 frames per 1000 with the statistics off and 11 to 19 with *Full*, so leave them off while you judge how smooth a stream is.') > 0);
   assert.match(stats, /It updates every second\. That is the stream as set up/);
@@ -829,6 +841,12 @@ test('the guide gives the latency of a higher bitrate and looks for the lowest b
   assert.match(bitrate, /So look for the lowest bitrate at which fast scenes look as good as at a higher one, below the first bitrate at which frames get lost:/);
   assert.match(bitrate, /5\. If it passes and fast scenes still look blocky, raise the bitrate by about 15 to 20 %\./);
   assert.match(bitrate, /7\. Use the lowest step that looks as good as the higher ones, and never one that failed\./);
+  // The full statistics themselves can make a TV drop frames (2.3.8, see Performance statistics), so a step can be
+  // played with them off and judged by the totals of Last session
+  assert.ok(bitrate.indexOf('On some TVs the full statistics themselves make the TV drop frames (see [Performance statistics](#performance-statistics)): ' +
+    'to judge a step without them, play it with the statistics *Off* and read the frames lost on the network, the frames the TV dropped and ' +
+    'the recovery keyframes afterwards in *Last session* (Settings → About → *System information*).') > 0);
+  assert.match(tableRow('Last session')[1], /the frames lost on the network; the frames the TV dropped, the resets of the video pipeline and the keyframes the host sent to recover/);
   assert.doesNotMatch(GUIDE, /Find the highest bitrate that stays clean|Use the highest step that passed/);
   // No text of the app ties a higher bitrate to the absence of dropped frames any more, nor does the guide
   assert.doesNotMatch(GUIDE, /raise the bitrate up to [^.]* if [^.]*no dropped frames|raise it only if the performance statistics show no dropped frames/i);
@@ -1113,10 +1131,10 @@ test('the switch Align thread clocks and the clock lines of the log are gone (2.
   // The history in the diagnostic log, and the Experimental block without it, where HDR static metadata is again
   // followed by Decrypt host audio
   const log = guideSection('### Diagnostic log');
-  assert.ok(log.indexOf('- Up to 2.3.7, at every stream start one line per thread of the picture and the sound (*VideoRecv*, *VideoDec* and ' +
+  assert.ok(log.indexOf('- In 2.3.7, at every stream start one line per thread of the picture and the sound (*VideoRecv*, *VideoDec* and ' +
     '*AudioRecv*) told how far the clock of that thread ran behind the main thread of the app') > 0);
   assert.ok(log.indexOf('On a Samsung S90C with Tizen 9 the lines showed 0.3 to 1.3 ms, the two threads of the picture 0 to 0.5 ms apart, ' +
-    'and a thread keeps its value for the whole stream, so the switch made no measurable difference; 2.3.8 removed both.') > 0);
+    'and a thread kept its value for the whole stream, so the switch made no measurable difference; 2.3.8 removed both.') > 0);
   assert.ok(GUIDE.indexOf('(with the block *Experimental* at its end: *Reference frame invalidation*, *HDR static metadata* and *Decrypt host audio*)') > 0);
   const html = read('wasm/index.html');
   assert.ok(html.indexOf('id="hdrMetadataSwitch"') > 0 && html.indexOf('id="hdrMetadataSwitch"') < html.indexOf('id="decryptHostAudioOption"'));

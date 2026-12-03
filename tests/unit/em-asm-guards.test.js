@@ -142,13 +142,14 @@ test('PostToJsAsync() hands the main thread a copy of the message, which its blo
   const blocks = findBlocks(body);
   assert.deepEqual(blocks.map((block) => block.macro), ['MAIN_THREAD_ASYNC_EM_ASM']);
   assert.match(body, /\}, copy\);\n\}$/);
-  // Run the block: it reads the text, frees the copy once and hands the text on; also when the handler throws
+  // Run the block: it reads the text, frees the copy once and hands the text on; also when the handler throws.
+  // The stand-in of UTF8ToString() reads nothing from a freed copy, so a block that frees before it reads fails as well.
   for (const fails of [false, true]) {
     const freed = [];
     const handled = [];
     const context = vm.createContext({
       console: { error() {} },
-      UTF8ToString: (pointer) => (pointer === 4242 ? 'streamTerminated: 0' : ''),
+      UTF8ToString: (pointer) => (pointer === 4242 && freed.indexOf(pointer) < 0 ? 'streamTerminated: 0' : ''),
       _free: (pointer) => freed.push(pointer),
       handleMessage: (text) => {
         handled.push(text);

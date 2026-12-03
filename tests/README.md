@@ -52,7 +52,7 @@ Run times, measured for 2.3.5 on a machine with 4 CPUs, with the test counts of 
 
 | File | What it checks |
 |---|---|
-| `browser/stats-overlay-rows.test.js` | The rows of the full statistics: the same text and layout as the single text of 2.3.7 in every language, only the rows whose line changed are written, rows added and removed only when the number of lines changes, a box that only grows during a stream and starts again with a new stream and a change of the level, and the compact line as one text |
+| `browser/stats-overlay-rows.test.js` | The rows of the full statistics: the same text and wraps as the single text of 2.3.7, with a box at most 1 px larger, in every language, only the rows whose line changed are written, rows added and removed only when the number of lines changes, a box that only grows during a stream and starts again with a new stream and a change of the level, and the compact line as one text |
 
 ## Test files added in 2.3.7
 
