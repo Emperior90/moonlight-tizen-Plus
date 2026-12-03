@@ -2,6 +2,11 @@
 
 All notable changes to Moonlight Plus, by version, newest first. Each version lists what is new since the version before it; the [patch notes](docs/PATCH_NOTES.md) sum them up for users.
 
+## 2.3.8 (unreleased)
+
+### Changed
+- Changed the version to 2.3.8, a test version for users of 2.3.7 (`res/config.xml`, the tests that pin the version, the patch notes and the release notes).
+
 ## 2.3.7 (2026-11-30)
 
 Includes the pre-release 2.3.6, which has no full release of its own.

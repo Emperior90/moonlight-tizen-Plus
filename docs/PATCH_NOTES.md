@@ -2,6 +2,7 @@
 
 What changed in each version of Moonlight Plus, in short, newest first.
 
+- [2.3.8](#238): pre-release, full statistics that rewrite only what changed, one switch less, and the Video Settings in the guide
 - [2.3.7](#237): 2026-11-30, a lighter sound decoder, fewer clock readings, correct repairs of frames with Sunshine's packet size limit and two new switches
 - [2.3.6](#236): pre-release only, its changes come with 2.3.7
 - [2.3.5](#235): 2026-11-26, keys that reach the PC without RETURN, pairing a PC that dropped the TV again, and sound that catches up after a stall
@@ -22,6 +23,23 @@ What changed in each version of Moonlight Plus, in short, newest first.
 **Which file?** `Moonlight-ForceGM.wgt` on Tizen 9 and newer, `Moonlight.wgt` on Tizen 5.5 to 8.
 
 **TV refuses an update?** If the author certificate doesn't match, uninstall the old app first; this loses its settings and pairing.
+
+## 2.3.8
+
+*Pre-release, in testing.* Full statistics that should cost the TV less, one switch less, and more on the Video Settings in the guide.
+
+> **Install:** by hand over 2.3.7 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
+>
+> **Tested:** with simulated TVs and hosts only; whether the full statistics now cost the TV fewer frames needs a TV.
+
+### Changed
+
+- The full statistics draw again only the lines that changed, and their box keeps its size during a stream
+- The guide has a section on the Video Settings, with a hint on when to turn frame pacing off
+
+### Removed
+
+- *Align thread clocks* and its log lines are gone: on a TV the clocks of the threads were at most 1.3 ms apart
 
 ## 2.3.7
 
