@@ -22,6 +22,7 @@
 //   worst FEC block and the top of the WASM heap are translated as whole lines, each on one row of the box;
 // - the connection warning (2.3.3) has the dark surface of the statistics with an amber edge instead of an inline
 //   background of 50 % black, and shows only with a text.
+// Since 2.3.8 the lines are rows that only change where a line changed (stats-overlay-rows.test.js).
 // The figures themselves and their two stats windows are pinned by tests/native/stats_overlay_test.cpp, the slots of
 // the graph by tests/unit/stats-graph.test.js, the line by tests/unit/frequent-messages.test.js.
 
@@ -174,16 +175,11 @@ test('the bitrate line, the frame receive time, the arrival rate and the FEC and
       // The rows that each line of the text takes in the box
       const measure = () => app.page.evaluate(() => {
         const text = document.querySelector('#performance-stats .stats-text');
-        const node = text.firstChild;
         const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
-        let offset = 0;
-        return node.textContent.split('\n').map((line) => {
-          const range = document.createRange();
-          range.setStart(node, offset);
-          range.setEnd(node, offset + line.length);
-          offset += line.length + 1;
-          return { line: line, rows: Math.round(range.getBoundingClientRect().height / lineHeight) };
-        });
+        // One row per line since 2.3.8 (showPerformanceStats() in messages.js), whose height gives the rows of its line in the box
+        return Array.prototype.map.call(text.children, (row) => ({
+          line: row.textContent.replace(/\n$/, ''), rows: Math.round(row.getBoundingClientRect().height / lineHeight),
+        }));
       });
       const lines = await measure();
       const bitrate = lines.filter((entry) => /148\.52 Mbps/.test(entry.line));

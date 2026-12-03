@@ -22,6 +22,19 @@ const FULL = 'StatMsg: {"rtt":3,"lost":0}\nVideo stream: 3840x2160 60.00 FPS (Co
 const COMPACT = 'StatCompactMsg: {"w":3840,"h":2160,"fps":60,"codec":"HEVC","bits":10,"hdr":1,"rfps":59.94,"mbps":74.2,' +
   '"rtt":3,"drop":0.10,"delay":6.3}';
 
+// A stand-in for an element of the overlay: its child nodes, and its text as the DOM joins it
+function element() {
+  const node = {
+    className: '', style: {}, childNodes: [],
+    appendChild(child) { child.parentNode = node; node.childNodes.push(child); return child; },
+    removeChild(child) { node.childNodes.splice(node.childNodes.indexOf(child), 1); child.parentNode = null; return child; },
+    getBoundingClientRect: () => ({ width: 0, height: 0 }),
+    get textContent() { return node.childNodes.map((child) => (child.nodeValue !== undefined ? child.nodeValue : child.textContent)).join(''); },
+    set textContent(value) { node.childNodes = value ? [{ nodeValue: String(value), parentNode: node }] : []; },
+  };
+  return node;
+}
+
 // Load messages.js during a running stream at the given level of the statistics (0 off, 1 compact, 2 full), with an
 // overlay element that keeps the text it is given
 function loadMessages(level, globals) {
@@ -48,8 +61,10 @@ function loadMessages(level, globals) {
       document: {
         addEventListener() {},
         getElementById: (id) => (id === 'performance-stats' ? overlay : null),
-        // The canvas of the graph has no context here, so nothing is drawn
-        createElement: () => ({ className: '', textContent: '' }),
+        // The canvas of the graph has no context here, so nothing is drawn; the text element keeps the rows of the full
+        // statistics (writeStatsTextRows())
+        createElement: () => element(),
+        createTextNode: (value) => ({ nodeValue: value }),
       },
     }, globals || {}),
   });

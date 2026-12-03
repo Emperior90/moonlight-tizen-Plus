@@ -437,9 +437,68 @@ function isShowingStreamStats() {
   return isInGame === true && wasmSessionStarted === true;
 }
 
+// The rows of the full statistics in the text element of the overlay: one block per line with a text node of its own,
+// built once and then rewritten only where its line changed, so that the TV lays out and draws again only those lines,
+// not the whole text with each update; a row is added or removed only when the number of lines changes. The idea comes
+// from the fork of fidoboy (moonlight-tizen-ac3, GPL-3.0, d2029ee3). The text element doesn't get narrower or lower
+// during a stream: its size only grows (min-width and min-height), so that a line that gets shorter, or one that wraps
+// and then doesn't, doesn't resize the box, and with it the layer of the overlay that the TV then draws anew as a whole.
+// A text element of its own (the start of a stream and a change of the level empty the overlay) starts them again.
+var statsTextRows = null;
+
+// Write the lines of the full statistics into the rows of the text element
+function writeStatsTextRows(textElement, text) {
+  const lines = text.split('\n');
+  let rows = statsTextRows;
+  if (!rows || rows.element !== textElement) {
+    textElement.textContent = '';
+    textElement.style.minWidth = '';
+    textElement.style.minHeight = '';
+    rows = statsTextRows = { element: textElement, nodes: [], width: 0, height: 0 };
+  }
+  while (rows.nodes.length < lines.length) {
+    const row = document.createElement('div');
+    row.className = 'stats-row';
+    const node = document.createTextNode('');
+    row.appendChild(node);
+    textElement.appendChild(row);
+    rows.nodes.push(node);
+  }
+  while (rows.nodes.length > lines.length) {
+    textElement.removeChild(rows.nodes.pop().parentNode);
+  }
+  // Each row keeps the line break after its line, so that the text of the overlay reads as before (a line break at the
+  // end of a block adds no empty line)
+  lines.forEach((line, index) => {
+    const value = index < lines.length - 1 ? line + '\n' : line;
+    if (rows.nodes[index].nodeValue !== value) {
+      rows.nodes[index].nodeValue = value;
+    }
+  });
+}
+
+// Let the text element of the full statistics only grow during a stream: read its size once the overlay shows (the
+// layout that the next frame would do anyway) and keep the largest as its minimum
+function keepStatsTextSize() {
+  const rows = statsTextRows;
+  if (!rows) {
+    return;
+  }
+  const box = rows.element.getBoundingClientRect();
+  if (box.width > rows.width) {
+    rows.width = Math.ceil(box.width);
+    rows.element.style.minWidth = rows.width + 'px';
+  }
+  if (box.height > rows.height) {
+    rows.height = Math.ceil(box.height);
+    rows.element.style.minHeight = rows.height + 'px';
+  }
+}
+
 // Show the performance statistics overlay with a text, as the compact line or as the full statistics with the graph of
 // the given points above it (none for an empty list), or hide it while the text is empty. The text has an element of its
 // own next to the canvas of the graph; a script that empties the overlay (e.g. at the start of a stream) removes both.
+// The compact line is one text; the full statistics are rows that only change where a line changed (writeStatsTextRows()).
 function showPerformanceStats(text, isCompact, graphPoints) {
   const overlay = document.getElementById('performance-stats');
   if (!overlay) {
@@ -461,7 +520,17 @@ function showPerformanceStats(text, isCompact, graphPoints) {
     overlay.appendChild(textElement);
     canvas = null;
   }
-  textElement.textContent = text;
+  if (isCompact) {
+    // The compact line as one text, as before; the rows of the full statistics in this element go with it
+    if (statsTextRows && statsTextRows.element === textElement) {
+      statsTextRows = null;
+      textElement.style.minWidth = '';
+      textElement.style.minHeight = '';
+    }
+    textElement.textContent = text;
+  } else {
+    writeStatsTextRows(textElement, text);
+  }
   if (graphPoints && graphPoints.length > 0) {
     if (!canvas) {
       canvas = document.createElement('canvas');
@@ -473,6 +542,9 @@ function showPerformanceStats(text, isCompact, graphPoints) {
     overlay.removeChild(canvas);
   }
   overlay.style.display = 'inline-block';
+  if (!isCompact) {
+    keepStatsTextSize();
+  }
 }
 
 // Join each protocol to its port with a no-break space, so that a line never ends between 'TCP' and '48010'

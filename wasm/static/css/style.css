@@ -2586,7 +2586,8 @@ dialog:focus {
    and stands out from dark video by its outline. Nothing that the TV would have to render over the video with each
    update: no blur and no text shadow, whose part the darker surface takes, and a box as small as the text allows,
    since the time to draw it follows its area: a smaller font, tighter lines, and the few lines longer than the box
-   wrap. */
+   wrap. During a stream the box doesn't get smaller again and only the lines that changed are drawn anew
+   (showPerformanceStats() in messages.js). */
 #performance-stats {
   left: 64px;
   max-width: 860px;

@@ -760,6 +760,12 @@ test('the guide describes the statistics of 2.3.1 as the code makes them: the up
   assert.match(messages, /const STATS_GRAPH_SLOTS = 60;/);
   assert.match(messages, /const STATS_GRAPH_SLOT_MS = 2000;/);
   assert.match(stats, /\*\*Full\*\* shows every line below and updates every 2 seconds\./);
+  // Since 2.3.8 an update writes only the lines that changed, and the box keeps its size during a stream
+  // (showPerformanceStats() in messages.js, tests/browser/stats-overlay-rows.test.js)
+  assert.ok(stats.indexOf('Since 2.3.8 an update draws again only the lines whose text changed, and the box keeps its size during a stream') > 0);
+  assert.match(messages, /if \(rows\.nodes\[index\]\.nodeValue !== value\) \{/);
+  assert.ok(stats.indexOf('In a test with 2.3.7 on a Samsung S90C with Tizen 9 (4K at 60 FPS in AV1 with HDR, 160 Mbps over Wi-Fi), the TV ' +
+    'dropped about 2 frames per 1000 with the statistics off and 11 to 19 with *Full*, so leave them off while you judge how smooth a stream is.') > 0);
   assert.match(stats, /It updates every second\. That is the stream as set up/);
   assert.match(stats, /a slim graph shows the last 2 minutes: one bar per update/);
   assert.doesNotMatch(stats, /last 60 seconds|one bar per second|\*\*Network and TV, per second\*\*/);
