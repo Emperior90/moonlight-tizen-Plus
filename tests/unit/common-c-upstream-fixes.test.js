@@ -15,8 +15,9 @@
 // native/connection_termination_test.c); the other fixes sit in functions that need a network connection, so this
 // file checks their code. The fixes of 2.3.9 have native tests too: a termination thread that can't be started
 // (2cee504, native/connection_termination_test.c), an RTSP answer that is no response and the answer of a failed step
-// of the handshake (18a63ab, native/rtsp_decrypt_error_test.c), and a partial send of an RTSP request (73002da,
-// native/platform_test.c).
+// of the handshake (18a63ab, native/rtsp_decrypt_error_test.c), a partial send of an RTSP request (73002da,
+// native/platform_test.c) and an audio packet without payload in the RTP audio queue (49c361a,
+// native/rtp_audio_queue_test.c).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -282,4 +283,15 @@ test('73002da: sendMtuSafe() goes on after a partial send and stops at a send th
   assert.doesNotMatch(body, /bytesSent \+= bytesToSend;/);
   const native = fs.readFileSync(path.join(REPO_ROOT, 'tests/native/platform_test.c'), 'utf8');
   assert.ok(native.includes('(upstream 73002da)'));
+});
+
+test('49c361a: the RTP audio queue refuses an audio data or FEC packet without payload', () => {
+  const body = functionBody(read('RtpAudioQueue.c'), 'static PRTPA_FEC_BLOCK getFecBlockForRtpPacket(');
+  assert.match(body, /if \(length <= sizeof\(RTP_PACKET\)\) \{\s+Limelog\("RTP audio data packet too small: %u\\n", length\);/);
+  assert.match(body, /if \(length <= sizeof\(RTP_PACKET\) \+ sizeof\(AUDIO_FEC_HEADER\)\) \{\s+Limelog\("RTP audio FEC packet too small: %u\\n", length\);/);
+  // Without the statistics counters of upstream, which are C11 atomics (the decision of b0deb0a)
+  assert.doesNotMatch(read('RtpAudioQueue.c'), /atomic_/);
+  const native = fs.readFileSync(path.join(REPO_ROOT, 'tests/native/rtp_audio_queue_test.c'), 'utf8');
+  assert.match(native, /#include "\.\.\/\.\.\/moonlight-common-c\/src\/RtpAudioQueue\.c"/);
+  assert.ok(native.includes('(upstream 49c361a)'));
 });
