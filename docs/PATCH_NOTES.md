@@ -39,6 +39,7 @@ What changed in each version of Moonlight Plus, in short, newest first.
 - When the TV refuses the video of a stream, the diagnostic log now gives the error number of the TV
 - The guide gives the dates of the features of Sunshine's pre-releases, whose tags Sunshine deletes
 - The guide tells users of Vibepollo and Vibeshine to leave the Minimum FPS Target at its default of 20
+- The guide names the stable Vibepollo 2.18.9, which has a fix for the crackling sound of Vibepollo 2.0.2 to 2.0.6
 
 ### Fixed
 

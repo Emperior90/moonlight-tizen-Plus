@@ -48,6 +48,7 @@ static ssize_t limitedSend(int s, const void* buffer, size_t length, int flags);
 #include <arpa/inet.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -275,6 +276,13 @@ static int sendCalls;
 
 static ssize_t limitedSend(int s, const void* buffer, size_t length, int flags) {
   sendCalls++;
+  // The tests need at most 15 calls. A sendMtuSafe() that went on after a send() that took nothing or failed would call
+  // it without end, also if the stand-in returned -1 here, so the stand-in stops the test with a line that says so
+  if (sendCalls > 1000) {
+    printf("  # FAILED %s:%d: sendMtuSafe() called send() %d times without ending\n", __FILE__, __LINE__, sendCalls);
+    fflush(stdout);
+    abort();
+  }
   if (sendFails) {
     errno = ECONNRESET;
     return -1;
