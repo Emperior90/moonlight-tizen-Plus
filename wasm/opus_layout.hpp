@@ -15,7 +15,7 @@
 // For the normal quality of 5.1 and 7.1 the DESCRIBE answer doesn't carry that mapping as it is: moonlight-common-c
 // moves the last entry to position 3 there, for the channel order of GeForce Experience (parseOpusConfigurations() in
 // RtspConnection.c), and Sunshine rotates its mapping the other way before it sends it, so that both cancel out. Up to
-// its commit 8952d44 of 3 November 2026 (#6019, first in its pre-release v2026.1115.211404; its stable release
+// its commit 8952d44 of 3 November 2026 (#6019, in its pre-releases since that day; its stable release
 // v2026.914.233613 still has the old line) Sunshine rotated the entries 3 to 5 whatever the layout, instead of the
 // entries from 3 to the last one (std::rotate(mapping + 3, mapping + 4, mapping + audio::MAX_STREAM_CONFIG) in its
 // src/rtsp.cpp, where MAX_STREAM_CONFIG is the number of its layouts, 6). Apollo (v0.4.8 and its master), Vibepollo (up

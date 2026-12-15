@@ -21,9 +21,9 @@
 
 // And sendMtuSafe() of PlatformSockets.c, which sends the RTSP requests in pieces of at most TCPv4_MSS bytes
 // (transactRtspMessageTcp() in RtspConnection.c), with the fix of upstream 73002da that Moonlight Plus took in 2.3.9: a
-// send() that takes fewer bytes than asked is followed by one for the rest, and a send() that takes none ends it with -1.
-// It used to count the whole piece as sent, so the host got a request with a gap. The test sends through a stand-in for
-// send() that hands at most a set number of bytes per call to a socket pair.
+// send() that takes fewer bytes than asked is followed by one for the rest, and a send() that takes none ends it with -1,
+// as a send() that fails did before. It used to count the whole piece as sent, so the host got a request with a gap. The
+// test sends through a stand-in for send() that hands at most a set number of bytes per call to a socket pair, or fails.
 
 // The socket code of moonlight-common-c needs the GNU extensions of the C library (in6_pktinfo)
 #define _GNU_SOURCE
@@ -46,6 +46,7 @@ static ssize_t limitedSend(int s, const void* buffer, size_t length, int flags);
 #include "../../moonlight-common-c/enet/unix.c"
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <pthread.h>
 #include <string.h>
 #include <time.h>
@@ -268,10 +269,16 @@ static void Ipv4AddressesAreJudgedAsBefore(void) {
 // ---- 73002da: partial sends in sendMtuSafe() ----
 
 static size_t sendLimit;
+// Whether each call fails as send() does on a connection that the host reset
+static bool sendFails;
 static int sendCalls;
 
 static ssize_t limitedSend(int s, const void* buffer, size_t length, int flags) {
   sendCalls++;
+  if (sendFails) {
+    errno = ECONNRESET;
+    return -1;
+  }
   if (sendLimit == 0) {
     return 0;
   }
@@ -338,6 +345,18 @@ static void ASendThatTakesNothingEndsIt(void) {
   CHECK_EQ_INT(receivedLength, 0);
 }
 
+// The path that the fix kept: a send() that fails ends the request with -1 at once, as before
+static void ASendThatFailsEndsIt(void) {
+  char received[2001];
+  int receivedLength = 0;
+  sendFails = true;
+  const int result = sendInPieces(1500, 2000, received, &receivedLength);
+  sendFails = false;
+  CHECK_EQ_INT(result, -1);
+  CHECK_EQ_INT(sendCalls, 1);
+  CHECK_EQ_INT(receivedLength, 0);
+}
+
 static void AFullSendWorksAsBefore(void) {
   char received[2001];
   int receivedLength = 0;
@@ -362,6 +381,7 @@ int main(void) {
   RUN_TEST("IPv4 addresses are judged as before", Ipv4AddressesAreJudgedAsBefore);
   RUN_TEST("a partial send is followed by one for the rest (upstream 73002da)", APartialSendIsFollowedByOneForTheRest);
   RUN_TEST("a send that takes no byte ends the request with -1 (upstream 73002da)", ASendThatTakesNothingEndsIt);
+  RUN_TEST("a send that fails ends the request with -1 as before", ASendThatFailsEndsIt);
   RUN_TEST("a request that send() takes whole goes in pieces of TCPv4_MSS as before", AFullSendWorksAsBefore);
   return test_summary();
 }

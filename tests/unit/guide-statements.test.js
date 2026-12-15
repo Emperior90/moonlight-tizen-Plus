@@ -565,7 +565,7 @@ test('the guide gives the share of the bitrate that Sunshine leaves to the encod
   // the nightlies Vibepollo 2.14.11 and Vibeshine 2.14.0 on (git tag --contains). No v2026.1103 release exists. The
   // pre-releases read it with {0, 100} (also v2026.1214.135358), the nightlies with {0, 255} (src/config.cpp of each tag).
   const host = guideSection('## Host settings (Sunshine)');
-  assert.match(host, /The stable releases of Sunshine \(v2026\.914\.233613\), Apollo \(v0\.4\.8\), Vibepollo and Vibeshine \(2\.0\.6\) accept 1 to 255 and ignore any other value without a warning, so 0 leaves it at 20\. Only the Sunshine pre-releases since 11 October 2026 \(#5454, which accept 0 to 100 and ignore a value above 100\), the Vibepollo nightly 2\.14\.11 and newer and the Vibeshine nightly 2\.14\.0 and newer \(0 to 255\) accept 0, which turns error correction off/);
+  assert.match(host, /The stable releases of Sunshine \(v2026\.914\.233613\), Apollo \(v0\.4\.8\), Vibepollo and Vibeshine \(2\.0\.6 and 2\.18\.9\) accept 1 to 255 and ignore any other value without a warning, so 0 leaves it at 20\. Only the Sunshine pre-releases since 11 October 2026 \(#5454, which accept 0 to 100 and ignore a value above 100\), the Vibepollo nightly 2\.14\.11 and newer and the Vibeshine nightly 2\.14\.0 and newer \(0 to 255\) accept 0, which turns error correction off/);
   assert.doesNotMatch(GUIDE, /v2026\.1103/);
   // The pacing ceiling of Vibepollo and Vibeshine starts from the encoder bitrate, which already has the error
   // correction taken out of the bitrate of the app (src/rtsp.cpp and pacing_reservation_for_config() in src/stream.cpp
@@ -1612,8 +1612,11 @@ test('the guide says since when the pre-releases of Sunshine have a feature, by 
   // v2026.1214.135358 is 40ef152, as the deleted v2026.1028.122642 was d7e5fe0 and v2026.1115.211404 bb6930b (git log of
   // master). So the pre-releases since the day of a merge have it: #5106 (31da0d8, 9 October 2026, 04:38 UTC), #5454
   // (82b22c7, 11 October, 16:02, already in v2026.1028.122642), #6021 (c101250, 2 November, 04:37), #6019 (8952d44,
-  // 3 November, 12:41), #6067 (0ddc73d, 9 November, 01:52) and #5512 (43b7450, 15 November, 05:47). The fec_percentage
-  // line (#5454), the 7.1 fix (#6019) and the sound at the start (#6021) have their own pins.
+  // 3 November, 12:41), #6067 (0ddc73d, 9 November, 01:52) and #5512 (43b7450, 15 November, 05:47). A pre-release built
+  // from an earlier commit of the same day lacks it (master had 1 to 3 of them before the merge on each of these days but
+  // 15 November), but the tags of those pre-releases are gone like those of every pre-release before 14 December, so the
+  // day is as exact as the guide needs. The fec_percentage line (#5454), the 7.1 fix (#6019) and the sound at the start
+  // (#6021) have their own pins.
   assert.ok(GUIDE.indexOf('The guide follows the stable release of Sunshine, which on 14 December 2026 is still v2026.914.233613. Sunshine deletes the tags of its older pre-releases, so where the pre-releases change something, the guide says since when; the version of a Sunshine release starts with its date (v2026.914.233613 is of 14 September 2026).') > 0);
   const host = guideSection('## Host settings (Sunshine)');
   assert.ok(host.indexOf('- `max_stream_resolution` (the Sunshine pre-releases since 15 November 2026, #5512, empty by default)') > 0);
@@ -1623,4 +1626,14 @@ test('the guide says since when the pre-releases of Sunshine have a feature, by 
   // Pull request 5917 (Dolby audio) was still open when the review of 2.3.9 read it
   assert.ok(GUIDE.indexOf('([Sunshine #5917](https://github.com/SunshineStream/Sunshine/pull/5917)) was still open on 14 December 2026.') > 0);
   assert.doesNotMatch(GUIDE, /pre-release v20\d\d|in November 2026/);
+});
+
+test('the guide names the newest stable release of Vibepollo and Vibeshine, 2.18.9, where it changes a statement (2.3.9)', () => {
+  // 2.18.9 of 19 November 2026 (UTC; the tag says "release channel: stable" in both repositories) followed 2.0.6. It
+  // reads fec_percentage with {1, 255} as 2.0.6 does (src/config.cpp; the pin of the fec_percentage line), and it has
+  // the fix of the crackling sound of Vibepollo issue #703, 37d6742f of the nightly 2.2.0 ("Preserve contiguous WASAPI
+  // samples across timestamp jitter"), cherry-picked as 4917df96, which 2.0.6 lacks. Every later tag up to 15 December
+  // (Vibepollo 2.18.18 to 2.24.36, Vibeshine 2.18.10 to 2.28.0) says "release channel: nightly".
+  assert.ok(guideSection('## Audio').indexOf('With the stable Vibepollo 2.0.2 to 2.0.6 the sound can crackle because of it (Vibepollo issue #703); its nightly 2.2.0 and newer and its stable 2.18.9 have a fix for it, confirmed by one user so far.') > 0);
+  assert.ok(guideSection('## Troubleshooting').indexOf('With Vibepollo 2.0.2 to 2.0.6, see [Audio](#audio) for its known crackle.') > 0);
 });

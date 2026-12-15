@@ -9,8 +9,8 @@
 // LeakSanitizer runs right after each failure.
 // Build with: -lcrypto
 
-// RSA_generate_key(), which mkcert.c keeps for the same key as before, and EVP_PKEY_get0_RSA() are deprecated since
-// OpenSSL 3.0 but still there
+// RSA_generate_key(), which mkcert.c keeps for the same key as before (deprecated since OpenSSL 0.9.8, still in 1.1.1
+// and 3.x), and EVP_PKEY_get0_RSA() (deprecated since 3.0) are still there
 #define OPENSSL_SUPPRESS_DEPRECATED
 
 #include "test_support_c.h"
@@ -148,12 +148,13 @@ static void TheCertificateKeepsItsRules(void) {
   CHECK(strcmp(commonName, "NVIDIA GameStream Client") == 0);
   CHECK_EQ_INT(X509_NAME_cmp(subject, X509_get_issuer_name(pair.x509)), 0);
 
-  // Valid from now for 10 years of 365 days
+  // Valid from now for 10 years of 365 days. mkcert_generate() sets the two times with two calls of X509_gmtime_adj(),
+  // each of which reads the clock, so a new second can begin between them
   int days = -1;
   int seconds = -1;
   CHECK(ASN1_TIME_diff(&days, &seconds, X509_get0_notBefore(pair.x509), X509_get0_notAfter(pair.x509)) == 1);
   CHECK_EQ_INT(days, 3650);
-  CHECK_EQ_INT(seconds, 0);
+  CHECK(seconds == 0 || seconds == 1);
   ASN1_TIME* start = ASN1_TIME_set(NULL, before);
   CHECK(ASN1_TIME_diff(&days, &seconds, start, X509_get0_notBefore(pair.x509)) == 1);
   CHECK(days == 0 && seconds >= 0 && seconds <= 60);

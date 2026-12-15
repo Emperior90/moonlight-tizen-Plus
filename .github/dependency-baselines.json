@@ -389,13 +389,13 @@
           "commits": ["18a63ab"],
           "decision": "taken",
           "in": "2.3.9",
-          "why": "Validate RTSP message type and fix error-path leaks: unsealRtspMessage() in RtspConnection.c refuses a decrypted message that isn't a response (Rejecting non-response RTSP message), and performRtspHandshake() frees the response on each of its error paths. Adapted: the error ML_ERROR_RTSP_DECRYPT_FAILED of the local patch keeps its path without a second free, the hunk for the codec choice of b4ee1ce (skipped) has no code here, and the separate PLAY requests for hosts before 7.1.431, which this copy still has (cd0f2f6 skipped), free their responses as well. tests/native/rtsp_decrypt_error_test.c, under ASan and UBSan, answers a request with a request and fails the steps of the handshake."
+          "why": "Validate RTSP message type and fix error-path leaks: unsealRtspMessage() in RtspConnection.c refuses a decrypted message that isn't a response (Rejecting non-response RTSP message), and performRtspHandshake() frees the response on each of its error paths. Adapted: the error ML_ERROR_RTSP_DECRYPT_FAILED of the local patch keeps its path without a second free, the hunk for the codec choice of b4ee1ce (skipped) has no code here, and the separate PLAY requests for hosts before 7.1.431, which this copy still has (cd0f2f6 skipped), free their responses as well. tests/native/rtsp_decrypt_error_test.c, under ASan, UBSan and the leak check of LeakSanitizer, answers OPTIONS and DESCRIBE with a request and fails each step of the handshake once against a stand-in server that answers from a script (13 of the 14 exits; the one after a failed strdup() of the session needs an allocation that fails)."
         },
         {
           "commits": ["73002da"],
           "decision": "taken",
           "in": "2.3.9",
-          "why": "Fix handling of partial sends in sendMtuSafe() of PlatformSockets.c: a send() that sends nothing or fails ends with -1, and a partial send moves on by the bytes that went out instead of the whole chunk. Ported as it is. tests/native/platform_test.c sends through a hook that sends part of a chunk, nothing or fails."
+          "why": "Fix handling of partial sends in sendMtuSafe() of PlatformSockets.c: a send() that sends nothing ends with -1 like one that fails, and a partial send moves on by the bytes that went out instead of the whole chunk. Ported as it is. tests/native/platform_test.c sends through a hook that sends part of a chunk, nothing or fails (a failed send() ended with -1 before as well)."
         },
         {
           "commits": ["49c361a"],
@@ -421,7 +421,7 @@
         {
           "commits": ["05e54a0"],
           "decision": "skipped",
-          "why": "Format specifiers of five log lines of ControlStream.c (%zu for a size_t). On wasm32 both are 32 bits, so the lines print the same, and three of them are in the jumbo control packets, which this copy doesn't have."
+          "why": "Format specifiers of five log lines of ControlStream.c (%zu for a size_t). Two of them are in the jumbo control packets, which this copy doesn't have; the other three are here and print the same on wasm32, where size_t and int are both 32 bits."
         },
         {
           "commits": ["ec96ea0"],
@@ -701,7 +701,7 @@
         {
           "commits": ["b6ab4c0"],
           "decision": "skipped",
-          "why": "28 commits of 26 and 27 November over f8cebd0 and three merges of master (28 November, 3 and 13 December; b6ab4c0 merges master 7b0c4b3 of 12 December): the ciphertext size of the PKCS#7 padding (21a581e), the capacity checks of the encrypted audio shards (37a1dab), the negotiated Dolby audio quality reported in the answer to the ANNOUNCE (x-nv-audio.surround.AudioQuality, c21f417 and bf43a87), tests and refactoring. Its own diff over master is the same at fc769c1 and at b6ab4c0 (18 files). GitHub still had a merge ref for the pull request on 14 December, so it was open. For a later Dolby port, note the AudioQuality line of the answer and the PKCS#7 size. Dolby passthrough still waits for the surround check on a TV."
+          "why": "28 commits of 26 and 27 November over f8cebd0 and three merges of master (28 November, 3 and 13 December; b6ab4c0 merges master 7b0c4b3 of 12 December): the ciphertext size of the PKCS#7 padding (21a581e), the capacity checks of the encrypted audio shards (37a1dab), the negotiated Dolby audio quality reported in the answer to the ANNOUNCE (x-nv-audio.surround.AudioQuality, c21f417 and bf43a87), tests and refactoring. Its own diff over master is the same at fc769c1 (the merge of 3 December, the head at the review of 12 December) and at b6ab4c0 (18 files). GitHub still had a merge ref for the pull request on 14 December, so it was open. For a later Dolby port, note the AudioQuality line of the answer and the PKCS#7 size. Dolby passthrough still waits for the surround check on a TV."
         }
       ]
     }

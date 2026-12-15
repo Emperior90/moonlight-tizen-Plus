@@ -2,9 +2,9 @@
 // wasm/opus_layout.hpp, which AudDecInit() in wasm/auddec.cpp uses) against the layouts that Sunshine announces: the
 // test builds the surround-params lines of the DESCRIBE answer from the tables of Sunshine as its src/rtsp.cpp does,
 // once with the rotation of its release v2026.914 (over the entries 3 to 5 whatever the layout; Apollo, Vibepollo and
-// Vibeshine have the same line) and once with the rotation since its commit 8952d44 (from entry 3 to the last one, first
-// in its pre-release v2026.1115.211404), and runs them through the real parseOpusConfigurations() of moonlight-common-c
-// (RtspConnection.c, included directly).
+// Vibeshine have the same line) and once with the rotation since its commit 8952d44 of 3 November 2026 (from entry 3
+// to the last one, in its pre-releases since that day), and runs them through the real parseOpusConfigurations() of
+// moonlight-common-c (RtspConnection.c, included directly).
 //
 // Sunshine encodes every layout with the mapping 0 1 2 ..., from channels in the order FL FR FC LFE BL BR SL SR that
 // the output of the decoder has too, so every channel plays in its place exactly when the decoder gets that mapping
