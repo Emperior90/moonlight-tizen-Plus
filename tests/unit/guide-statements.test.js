@@ -71,6 +71,9 @@
 // - the Packet Size Limit of Sunshine (2.3.7): the packet size of the app and the FEC repair with smaller packets
 // - the clock line of the stream threads in the diagnostic log and the switch Align thread clocks (2.3.7), which 2.3.8
 //   removed
+// - the Minimum FPS Target of the host settings (2.3.9): 0 with Sunshine, the default of 20 with Vibepollo and Vibeshine
+// - since when the pre-releases of Sunshine have a feature (2.3.9): the day of its merge instead of a tag, which Sunshine
+//   deletes later
 // The release notes of a release (docs/RELEASE_NOTES.md) only give the essentials, so the statements that they
 // carried until 1.19.100 are checked in the guide and the patch notes (docs/PATCH_NOTES.md), where they are now.
 
@@ -557,11 +560,12 @@ test('the guide gives the share of the bitrate that Sunshine leaves to the encod
   assert.match(fec, /at least 2 parity packets in every block of a frame, so 2 lost packets in a block are always repaired/);
   assert.match(fec, /20 → 10 → 5 \(not 0, see \[Host settings\]/);
   // The stable Sunshine and its forks accept fec_percentage 1 to 255 (int_between_f in src/config.cpp keeps the default
-  // for any other value); 0 turns FEC off from the Sunshine pre-release v2026.1115.211404 (#5454, 82b22c7) on, and from
+  // for any other value; also the stable Vibepollo and Vibeshine 2.18.9 of 19 November 2026); 0 turns FEC off in the
+  // Sunshine pre-releases since 11 October 2026 (#5454, 82b22c7, see the test of the dates of the pre-releases), and from
   // the nightlies Vibepollo 2.14.11 and Vibeshine 2.14.0 on (git tag --contains). No v2026.1103 release exists. The
-  // pre-release reads it with {0, 100}, the nightlies with {0, 255} (src/config.cpp of each tag).
+  // pre-releases read it with {0, 100} (also v2026.1214.135358), the nightlies with {0, 255} (src/config.cpp of each tag).
   const host = guideSection('## Host settings (Sunshine)');
-  assert.match(host, /The stable releases of Sunshine \(v2026\.914\.233613\), Apollo \(v0\.4\.8\), Vibepollo and Vibeshine \(2\.0\.6\) accept 1 to 255 and ignore any other value without a warning, so 0 leaves it at 20\. Only the Sunshine pre-release v2026\.1115\.211404 and newer \(#5454, which accepts 0 to 100 and ignores a value above 100\), the Vibepollo nightly 2\.14\.11 and newer and the Vibeshine nightly 2\.14\.0 and newer \(0 to 255\) accept 0, which turns error correction off/);
+  assert.match(host, /The stable releases of Sunshine \(v2026\.914\.233613\), Apollo \(v0\.4\.8\), Vibepollo and Vibeshine \(2\.0\.6\) accept 1 to 255 and ignore any other value without a warning, so 0 leaves it at 20\. Only the Sunshine pre-releases since 11 October 2026 \(#5454, which accept 0 to 100 and ignore a value above 100\), the Vibepollo nightly 2\.14\.11 and newer and the Vibeshine nightly 2\.14\.0 and newer \(0 to 255\) accept 0, which turns error correction off/);
   assert.doesNotMatch(GUIDE, /v2026\.1103/);
   // The pacing ceiling of Vibepollo and Vibeshine starts from the encoder bitrate, which already has the error
   // correction taken out of the bitrate of the app (src/rtsp.cpp and pacing_reservation_for_config() in src/stream.cpp
@@ -992,7 +996,7 @@ test('the guide describes the changes of the fork package of 2.3.1 as the code m
   assert.ok(guideSection('## Troubleshooting').indexOf('*Depacketizer detected invalid frame start* and *Depacketizer rejected oversized or unallocatable frame* (since 2.3.1) mark a frame that arrived broken or far too large (over 32 MiB)') > 0);
   // The 7.1 correction touches only the wrong order of the older hosts, so a fixed host plays as it is
   assert.match(read('wasm/opus_layout.hpp'), /static const unsigned char kMisrotatedMapping\[8\] = \{ 0, 1, 2, 7, 4, 5, 3, 6 \};/);
-  assert.match(guideSection('### Surround audio quality'), /Sunshine fixed it in its pre-release v2026\.1115\.211404 \(#6019\); Apollo v0\.4\.8, Vibepollo up to its nightly 2\.17\.3 and Vibeshine up to its nightly 2\.14\.5 still announce it wrongly\. The app now corrects exactly this wrong order and leaves the right order of a fixed host as it is/);
+  assert.match(guideSection('### Surround audio quality'), /Sunshine fixed it in its pre-releases since 3 November 2026 \(#6019\); Apollo v0\.4\.8, Vibepollo up to its nightly 2\.17\.3 and Vibeshine up to its nightly 2\.14\.5 still announce it wrongly\. The app now corrects exactly this wrong order and leaves the right order of a fixed host as it is/);
   assert.doesNotMatch(GUIDE, /Sunshine fixed it in November 2026/);
   // The Sunshine repository moved; the documents link its new name
   for (const [file, text] of [['README.md', read('README.md')], ['docs/GUIDE.md', GUIDE]]) {
@@ -1588,4 +1592,35 @@ test('the Packet Size Limit of the host settings: the packet size of the app and
   assert.ok(host.indexOf('Up to 2.3.6, a frame that error correction repaired came out corrupt while the limit was below 1392; since 2.3.7 the app repairs it with the size of the packets that the host sent.') > 0);
   // Right after the bullet of the encryption, in the list of all encoders
   assert.ok(host.indexOf('- `lan_encryption_mode`') < host.indexOf('- `packetsize`') && host.indexOf('- `packetsize`') < host.indexOf('- `hevc_mode`'));
+});
+
+test('the Minimum FPS Target of the host settings: 0 with Sunshine, the default of 20 with Vibepollo and Vibeshine (2.3.9)', () => {
+  const host = guideSection('## Host settings (Sunshine)');
+  // Sunshine takes half the frame rate of the stream for its default 0 (src/video.cpp of v2026.914.233613 and of the
+  // pre-release v2026.1214.135358). Vibepollo and Vibeshine default to 20 (src/config.cpp and the defaults of the web UI
+  // in configs/settingsSchema.ts of their stable 2.0.6 and of their newest stable 2.18.9 of 19 November 2026, which has
+  // these three files of 2.0.6, as master still has, and of their canary branch, which the nightlies come from), and
+  // their own 0 is another rate: a fifth of the frame rate and at least 10 FPS in Vibepollo, the whole frame rate in
+  // Vibeshine, whose log line halves it (src/video.cpp of each)
+  assert.ok(host.indexOf('- `minimum_fps_target` (*Minimum FPS Target*, default 0): leave it at 0, which is half the frame rate of the stream.') >= 0);
+  assert.ok(host.indexOf('Vibepollo and Vibeshine have 20 as the default instead, in their stable releases as in their nightlies, and their 0 isn\'t half the frame rate: leave them at 20.') > 0);
+});
+
+test('the guide says since when the pre-releases of Sunshine have a feature, by the day of its merge (2.3.9)', () => {
+  // Sunshine deletes the tags of its pre-releases, and the version of a release is the time in UTC of the commit that it
+  // is built from: v2026.914.233613 is 63d35f7 of 14 September 2026, 23:36:13, v2026.1214.917 is 0ed8e05 and
+  // v2026.1214.135358 is 40ef152, as the deleted v2026.1028.122642 was d7e5fe0 and v2026.1115.211404 bb6930b (git log of
+  // master). So the pre-releases since the day of a merge have it: #5106 (31da0d8, 9 October 2026, 04:38 UTC), #5454
+  // (82b22c7, 11 October, 16:02, already in v2026.1028.122642), #6021 (c101250, 2 November, 04:37), #6019 (8952d44,
+  // 3 November, 12:41), #6067 (0ddc73d, 9 November, 01:52) and #5512 (43b7450, 15 November, 05:47). The fec_percentage
+  // line (#5454), the 7.1 fix (#6019) and the sound at the start (#6021) have their own pins.
+  assert.ok(GUIDE.indexOf('The guide follows the stable release of Sunshine, which on 14 December 2026 is still v2026.914.233613. Sunshine deletes the tags of its older pre-releases, so where the pre-releases change something, the guide says since when; the version of a Sunshine release starts with its date (v2026.914.233613 is of 14 September 2026).') > 0);
+  const host = guideSection('## Host settings (Sunshine)');
+  assert.ok(host.indexOf('- `max_stream_resolution` (the Sunshine pre-releases since 15 November 2026, #5512, empty by default)') > 0);
+  assert.ok(GUIDE.indexOf('Sunshine has this option in its pre-releases since 9 October 2026 (#5106), not in its stable release v2026.914.233613') > 0);
+  assert.ok(GUIDE.indexOf('- The Sunshine pre-releases since 9 November 2026 also have the host option `dscp_tagging` (#6067, enabled by default).') > 0);
+  assert.ok(guideSection('## Troubleshooting').indexOf('On the Sunshine pre-releases since 9 November 2026, `dscp_tagging` = disabled on the PC does the same') > 0);
+  // Pull request 5917 (Dolby audio) was still open when the review of 2.3.9 read it
+  assert.ok(GUIDE.indexOf('([Sunshine #5917](https://github.com/SunshineStream/Sunshine/pull/5917)) was still open on 14 December 2026.') > 0);
+  assert.doesNotMatch(GUIDE, /pre-release v20\d\d|in November 2026/);
 });
