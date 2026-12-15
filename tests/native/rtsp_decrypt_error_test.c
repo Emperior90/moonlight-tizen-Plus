@@ -18,6 +18,10 @@
 // Also the sequence number of the encrypted requests, which is the IV of their encryption: each start numbers its
 // requests from 1 again (upstream 0b4a44d), also a second start in the same process, as every reconnect of the Stream
 // Menu and the silent retry make. It used to go on from the start before.
+// Also the type of the answer and the answers that end the handshake (upstream 18a63ab): an answer that decrypts but is a
+// request instead of a response is refused like an answer that can't be parsed, and an answer with another status than
+// 200 is freed before the handshake ends. Both used to leak the parsed answer, which the leak check of LeakSanitizer
+// right after the handshake finds, and the request was read as a response whose status is part of a pointer.
 // Build with: moonlight-common-c/src/RtspParser.c -lcrypto
 
 // The socket code of moonlight-common-c needs the GNU extensions of the C library (in6_pktinfo)
@@ -43,6 +47,9 @@
 
 #include <arpa/inet.h>
 #include <pthread.h>
+#if defined(__SANITIZE_ADDRESS__)
+#include <sanitizer/lsan_interface.h>
+#endif
 #include <stdarg.h>
 #include <string.h>
 #include <unistd.h>
@@ -99,8 +106,16 @@ static void clientLogMessage(const char* format, ...) {
 // ---- The stand-in for the RTSP server of Sunshine ----
 
 // How the server answers the first request; it closes every later connection without an answer, which ends the
-// handshake at its second request (DESCRIBE)
-enum answer { ANSWER_WITH_KEY_OF_START, ANSWER_WITH_OTHER_KEY, ANSWER_UNENCRYPTED, ANSWER_NOTHING };
+// handshake at its second request (DESCRIBE). ANSWER_REQUEST and ANSWER_ERROR_STATUS are encrypted with the key of the
+// start like ANSWER_WITH_KEY_OF_START: a request instead of a response, and the response "503 Service Unavailable".
+enum answer {
+  ANSWER_WITH_KEY_OF_START,
+  ANSWER_WITH_OTHER_KEY,
+  ANSWER_UNENCRYPTED,
+  ANSWER_NOTHING,
+  ANSWER_REQUEST,
+  ANSWER_ERROR_STATUS
+};
 
 static int listenFd = -1;
 static uint16_t serverPort;
@@ -145,6 +160,12 @@ static void encrypt(const unsigned char* key, const unsigned char* iv, unsigned 
 // encryption bit, the sequence number, the tag, then the encrypted message), or as plain text
 static void sendAnswer(int fd) {
   const char* text = "RTSP/1.0 200 OK\r\nCSeq: 1\r\n\r\n";
+  if (serverAnswer == ANSWER_REQUEST) {
+    text = "OPTIONS rtsp://127.0.0.1 RTSP/1.0\r\nCSeq: 1\r\n\r\n";
+  }
+  else if (serverAnswer == ANSWER_ERROR_STATUS) {
+    text = "RTSP/1.0 503 Service Unavailable\r\nCSeq: 1\r\n\r\n";
+  }
   const int length = (int)strlen(text);
   if (serverAnswer == ANSWER_UNENCRYPTED) {
     send(fd, text, (size_t)length, MSG_NOSIGNAL);
@@ -296,6 +317,33 @@ static void test_each_start_numbers_its_requests_from_one(void) {
   CHECK_EQ_INT(firstRequestSequenceNumber, 1);
 }
 
+// Whether LeakSanitizer finds memory that nothing points to any more (false without the address sanitizer)
+static bool leaksFound(void) {
+#if defined(__SANITIZE_ADDRESS__)
+  return __lsan_do_recoverable_leak_check() != 0;
+#else
+  return false;
+#endif
+}
+
+// An answer that decrypts with the key of the start but is a request is refused like an answer that can't be parsed:
+// the handshake ends at OPTIONS with -1, and the parsed message is freed (upstream 18a63ab)
+static void test_a_request_as_answer_is_refused(void) {
+  int result = handshake(ANSWER_REQUEST, keyOfStart);
+  CHECK_EQ_INT(result, -1);
+  CHECK(strstr(clientLog, "Rejecting non-response RTSP message") != NULL);
+  CHECK(strstr(clientLog, "RTSP OPTIONS request failed: -1") != NULL);
+  CHECK(!leaksFound());
+}
+
+// An answer with another status than 200 ends the handshake with that status and is freed before (upstream 18a63ab)
+static void test_an_error_status_frees_the_answer(void) {
+  int result = handshake(ANSWER_ERROR_STATUS, keyOfStart);
+  CHECK_EQ_INT(result, 503);
+  CHECK(strstr(clientLog, "RTSP OPTIONS request failed: 503") != NULL);
+  CHECK(!leaksFound());
+}
+
 // The code differs from the termination codes of moonlight-common-c and from -1
 static void test_the_code_is_its_own(void) {
   const int others[] = { -1, ML_ERROR_GRACEFUL_TERMINATION, ML_ERROR_NO_VIDEO_TRAFFIC, ML_ERROR_NO_VIDEO_FRAME,
@@ -313,5 +361,7 @@ int main(void) {
   RUN_TEST("an unencrypted answer and no answer keep -1", test_other_failures_stay_minus_one);
   RUN_TEST("ML_ERROR_RTSP_DECRYPT_FAILED is a code of its own", test_the_code_is_its_own);
   RUN_TEST("each start numbers its encrypted requests from 1", test_each_start_numbers_its_requests_from_one);
+  RUN_TEST("an answer that is a request is refused and freed (upstream 18a63ab)", test_a_request_as_answer_is_refused);
+  RUN_TEST("an answer with another status than 200 is freed (upstream 18a63ab)", test_an_error_status_frees_the_answer);
   return test_summary();
 }

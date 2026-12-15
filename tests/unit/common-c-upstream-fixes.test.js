@@ -14,7 +14,8 @@
 // native/control_stream_state_test.c, native/rtsp_decrypt_error_test.c, native/platform_test.c, native/stun_test.c and
 // native/connection_termination_test.c); the other fixes sit in functions that need a network connection, so this
 // file checks their code. The fixes of 2.3.9 have native tests too: a termination thread that can't be started
-// (2cee504, native/connection_termination_test.c).
+// (2cee504, native/connection_termination_test.c), an RTSP answer that is no response and the answer of a failed step
+// of the handshake (18a63ab, native/rtsp_decrypt_error_test.c).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -83,7 +84,7 @@ test('5ec8397 and d85371c are in the code the native tests run', () => {
 
 test('0fa805d: a DESCRIBE answer without content ends the handshake before its SDP is read', () => {
   const body = functionBody(read('RtspConnection.c'), 'int performRtspHandshake(PSERVER_INFORMATION serverInfo) {');
-  const guard = body.indexOf('if (!response.payload) {\n            Limelog("RTSP DESCRIBE no content in response\\n");\n            ret = -1;\n            goto Exit;');
+  const guard = body.indexOf('if (!response.payload) {\n            Limelog("RTSP DESCRIBE no content in response\\n");\n            ret = -1;\n            freeMessage(&response);\n            goto Exit;');
   const firstRead = body.indexOf('strstr(response.payload,');
   assert.ok(guard > 0 && firstRead > guard, 'the check must come before the first read of the payload');
 });
@@ -260,4 +261,16 @@ test('2cee504: a termination thread that can\'t be started isn\'t detached', () 
   assert.match(body, /Limelog\("Failed to create termination thread: %d\\n", err\);\s+LC_ASSERT\(err == 0\);\s+return;\s+\}\s+\/\/ Detach the thread since we never wait on it\s+PltDetachThread\(&terminationCallbackThread\);/);
   const native = fs.readFileSync(path.join(REPO_ROOT, 'tests/native/connection_termination_test.c'), 'utf8');
   assert.ok(native.includes('(upstream 2cee504)'));
+});
+
+test('18a63ab: an RTSP answer that is no response is refused, and each failed step of the handshake frees its answer', () => {
+  const rtsp = read('RtspConnection.c');
+  assert.match(functionBody(rtsp, 'static bool unsealRtspMessage('), /if \(response->type == TYPE_RESPONSE\) \{\s+success = true;\s+\}\s+else \{\s+Limelog\("Rejecting non-response RTSP message\\n"\);\s+freeMessage\(response\);\s+success = false;\s+\}/);
+  // The 14 exits after an answer was parsed (the split PLAY of hosts before 7.1.431, which this copy keeps, has two);
+  // the exits of a failed transaction have no answer to free
+  const handshake = functionBody(rtsp, 'int performRtspHandshake(PSERVER_INFORMATION serverInfo) {');
+  assert.equal((handshake.match(/freeMessage\(&response\);\s+goto Exit;/g) || []).length, 14);
+  assert.match(handshake, /ret = response\.message\.response\.statusCode;\s+freeMessage\(&response\);\s+goto Exit;/);
+  const native = fs.readFileSync(path.join(REPO_ROOT, 'tests/native/rtsp_decrypt_error_test.c'), 'utf8');
+  assert.ok(native.includes('(upstream 18a63ab)'));
 });
