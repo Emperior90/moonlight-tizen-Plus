@@ -25,9 +25,11 @@ struct ElementaryMediaPacket { Seconds pts; Seconds dts; Seconds duration; bool 
 struct ElementaryAudioTrackConfig { std::string mimeType; std::vector<uint8_t> extradata; DecodingMode decoding_mode; SampleFormat sample_format; ChannelLayout channel_layout; uint32_t sample_rate; };
 struct ElementaryVideoTrackConfig { std::string mimeType; std::vector<uint8_t> extradata; DecodingMode decoding_mode; uint32_t width; uint32_t height; uint32_t framerate_num; uint32_t framerate_den; };
 namespace stub {
-// The video tracks that AddTrack() was asked for, in order, and the MIME types it refuses
+// The video tracks that AddTrack() was asked for, in order, the MIME types it refuses, and the result it refuses them
+// with (a value of OperationResult of the real API, which the app logs as a number)
 inline std::vector<ElementaryVideoTrackConfig> videoTracks;
 inline std::set<std::string> rejectedVideoMimes;
+inline OperationResult videoTrackRejection = OperationResult::kFailed;
 // The audio tracks that AddTrack() was asked for, and whether it refuses them
 inline int audioTracks = 0;
 inline bool rejectAudioTrack = false;
@@ -79,7 +81,7 @@ class ElementaryMediaStreamSource {
     if (stub::onAddVideoTrack) {
       stub::onAddVideoTrack();
     }
-    return {stub::rejectedVideoMimes.count(config.mimeType) > 0 ? OperationResult::kFailed : OperationResult::kSuccess, {}};
+    return {stub::rejectedVideoMimes.count(config.mimeType) > 0 ? stub::videoTrackRejection : OperationResult::kSuccess, {}};
   }
   void Open(std::function<void(OperationResult)>) {
     if (stub::onSourceOpen) {

@@ -753,7 +753,9 @@ int MoonlightInstance::StartupVidDecSetup(int videoFormat, int width, int height
         videoTrackAdded = true;
         break;
       }
-      ClLogMessage("The TV rejected the video track (%s, %dx%d at %d FPS)\n", videoProfile.first, width, height, redrawRate);
+      // With the samsung::wasm::OperationResult of AddTrack() as a number, as in FormatPlayerSetupRejectedLog()
+      ClLogMessage("The TV rejected the video track (%s, %dx%d at %d FPS, error %d)\n", videoProfile.first, width, height,
+                   redrawRate, static_cast<int>(add_track_result.operation_result));
     }
     if (!videoTrackAdded) {
       // Tell the front end which video format the TV rejected, so that the message of the error code names it. This

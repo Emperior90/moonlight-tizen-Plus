@@ -15,6 +15,8 @@
 //   Done of the keyboard of the TV end the address and select Continue (OK is ignored for a moment after it), and Cancel
 //   of the keyboard of the TV only closes the field. Before, RIGHT left the field, Enter opened the keyboard again and
 //   Done did nothing.
+// - the text field asks the keyboard not to correct, capitalize or check the spelling of the address (since 2.3.9; the
+//   text field of the Stream Menu turns off the last two as well)
 
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -220,6 +222,11 @@ test('text field: Enter and Done leave the field on Continue, RIGHT and LEFT mov
     // OK on the field opens the keyboard of the TV for it (a click on the field)
     await key(page, 'ok', 300);
     assert.deepEqual(await field(), { readOnly: false, focused: true, caret: 0, clicks: 1 });
+    // A keyboard that honours them neither corrects nor capitalizes the address, nor marks it as a spelling mistake
+    assert.deepEqual(await page.evaluate(() => {
+      const input = document.getElementById('ipAddressTextInput');
+      return [input.getAttribute('autocorrect'), input.getAttribute('autocapitalize'), input.spellcheck];
+    }), ['off', 'off', false]);
     await page.evaluate(() => {
       const input = document.getElementById('ipAddressTextInput');
       input.value = '10.0.0.5';

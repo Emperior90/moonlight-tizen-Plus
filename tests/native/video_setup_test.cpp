@@ -1,11 +1,12 @@
 // Checks the setup of the video of a stream in StartupVidDecSetup() of wasm/wasmplayer.cpp (included directly, 2.3.5):
 // the profiles that it offers the video player of the TV for each format, in their order (a stream above the luma
 // sample rate of level 5.1 offers level 5.2 first, H.264 above level 4.2 offers level 5.1 first), the next profile
-// after one that the TV rejects with the line of the log that names it, the message to the front end and -200 when the
-// TV rejects them all (none for a start that was cancelled meanwhile), -1 for a format without a profile, and -1 before
-// any video track when the TV rejects the audio track of the EMSS backend. The stand-in of the Samsung SDK
-// (stubs/samsung/wasm/common.h) records the tracks that the app adds and refuses the MIME types that a test names; the
-// waits for the media source and the start of the video return at once, since the test sets their states.
+// after one that the TV rejects with the line of the log that names it and, since 2.3.9, the result of the player as
+// a number, the message to the front end and -200 when the TV rejects them all (none for a start that was cancelled
+// meanwhile), -1 for a format without a profile, and -1 before any video track when the TV rejects the audio track of
+// the EMSS backend. The stand-in of the Samsung SDK (stubs/samsung/wasm/common.h) records the tracks that the app adds
+// and refuses the MIME types that a test names, with the result that the test chooses; the waits for the media source
+// and the start of the video return at once, since the test sets their states.
 // The functions below stand in for moonlight-common-c and the rest of the module, as in player_errors_test.cpp.
 
 #include "../../wasm/wasmplayer.cpp"
@@ -117,6 +118,7 @@ static MoonlightInstance* Instance(AudioBackend backend) {
   ReadyStateOf(instance) = ReadyState::kClosed;
   stub::videoTracks.clear();
   stub::rejectedVideoMimes.clear();
+  stub::videoTrackRejection = samsung::wasm::OperationResult::kFailed;
   stub::audioTracks = 0;
   stub::rejectAudioTrack = false;
   stub::onAddVideoTrack = nullptr;
@@ -167,7 +169,8 @@ static void HevcMain10At4K120OffersLevel52ThenFallsBackToLevel51() {
   stub::rejectedVideoMimes = {Mime("hev1.2.4.L156.B0")};
   CHECK_SETUP(VIDEO_FORMAT_H265_MAIN10, 3840, 2160, 120, 0);
   CHECK(OfferedMimes() == std::vector<std::string>({Mime("hev1.2.4.L156.B0"), Mime("hev1.2.4.L153.B0")}));
-  CHECK(Logged("The TV rejected the video track (video/mp4; codecs=\"hev1.2.4.L156.B0\", 3840x2160 at 120 FPS)\n"));
+  // kFailed of the stand-in is 1
+  CHECK(Logged("The TV rejected the video track (video/mp4; codecs=\"hev1.2.4.L156.B0\", 3840x2160 at 120 FPS, error 1)\n"));
   CHECK(Logged("Video codec profile selected: HEVC Main10 Level Profile 5.1\n"));
   CHECK(Logged("Started\n"));
   CHECK(posted.empty());
@@ -200,9 +203,11 @@ static void HevcAt4K60OffersLevel51Only() {
 static void H264Above1080p60OffersLevel51First() {
   Instance(AudioBackend::WebAudio);
   stub::rejectedVideoMimes = {Mime("avc1.640033")};
+  // The line has the number that the player gave, here another one than the 1 of kFailed
+  stub::videoTrackRejection = static_cast<samsung::wasm::OperationResult>(7);
   CHECK_SETUP(VIDEO_FORMAT_H264, 2560, 1440, 60, 0);
   CHECK(OfferedMimes() == std::vector<std::string>({Mime("avc1.640033"), Mime("avc1.64002A")}));
-  CHECK(Logged("The TV rejected the video track (video/mp4; codecs=\"avc1.640033\", 2560x1440 at 60 FPS)\n"));
+  CHECK(Logged("The TV rejected the video track (video/mp4; codecs=\"avc1.640033\", 2560x1440 at 60 FPS, error 7)\n"));
   Instance(AudioBackend::WebAudio);
   CHECK_SETUP(VIDEO_FORMAT_H264, 1920, 1080, 60, 0);
   CHECK(OfferedMimes() == std::vector<std::string>({Mime("avc1.64002A")}));
