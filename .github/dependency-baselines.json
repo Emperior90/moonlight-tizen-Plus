@@ -9,9 +9,9 @@
       "track": "branch",
       "branch": "master",
       "vendored": "v1.19.0 (4bb3134), the base version of Moonlight Plus",
-      "reviewed_through": "9033032463e6010b0e9b68d7d03397b864965fcf",
-      "reviewed_on": "2026-11-26",
-      "note": "The app this fork is based on. Its maintainer announced with 1.20.0 that 2026 is the final year of its active development, with a final update and a final announcement perhaps in December, and it still vendors moonlight-common-c 8599b60.",
+      "reviewed_through": "1cafe1c5d41ce07ab0420537ffda2668cf0e9986",
+      "reviewed_on": "2026-12-14",
+      "note": "The app this fork is based on. Its maintainer announced with 1.20.0 that 2026 is the final year of its active development, with a final update and a final announcement perhaps in December. Since 8 December (pull request #201) it vendors moonlight-common-c f007641 instead of 8599b60; its newest release on 14 December 2026 is still 1.20.0.",
       "decisions": [
         {
           "commits": ["1abfbf1", "d8d4ae4", "0ffd692"],
@@ -98,6 +98,66 @@
           "commits": ["9033032"],
           "decision": "skipped",
           "why": "The README of Moonlight Tizen only (17 November). It points the TVs of 2019 with Tizen 5.0 to the community fork WMP/moonlight-tizen50, which the README and the guide of Moonlight Plus name since 2.3.5 as a separate project that Moonlight Plus has not tried, and it asks a fork to credit the original project and to say in its README where it comes from, which the README of Moonlight Plus does (its first paragraph, About Moonlight Tizen and Credits)."
+        },
+        {
+          "commits": ["e7c4a60", "a83ee54", "9db766d", "e1cd11f", "ca2bddd", "723960a", "7d5cafb", "740c103", "fef8561", "cdfc58e", "e88d523", "e9c3226", "e02a43c", "61cc896", "2ad3dde", "5c8a658", "32efc3f", "f5b037d", "298f412", "5bbeb42", "886a6ae", "2d65810", "98a39f2", "b06974c", "bd9f501", "b55a7d3", "5cf75e5", "28529d4", "c9507a5", "e6f468d"],
+          "decision": "skipped",
+          "why": "The redesign of the interface of Moonlight Tizen (pull request #197, merged on 29 November): theme colors, the header, the loading screen, the dialogs and their buttons, the address fields, the host grid with an introduction, the game grid, the settings, the toggle switches and the streaming overlay. Moonlight Plus has its own interface, menus and navigation, which its browser tests pin, and these commits bring no fix that it lacks; 19b8a0c, e1a0777 and c5c7325 of the same pull request have decisions of their own."
+        },
+        {
+          "commits": ["19b8a0c"],
+          "decision": "skipped",
+          "why": "Shows the page only once the WebAssembly module has loaded (pull request #197). Moonlight Plus switches its interface for the load of the module itself (changeUiModeForWasmLoad() in index.js), and no tester has reported a flash of the page at the start; take it if one does."
+        },
+        {
+          "commits": ["e1a0777"],
+          "decision": "skipped",
+          "why": "Turns off the scroll anchoring of the page (pull request #197), for the scrolling of its new host and game grids. Moonlight Plus has its own grids and scrolling, and no jump of a page is reported."
+        },
+        {
+          "commits": ["c5c7325"],
+          "decision": "skipped",
+          "why": "The focus of its dialog views (pull request #197): each view starts at a fixed button, and the focus moves without the delay of 100 ms. Moonlight Plus sets the start of its own dialogs (pushConfirmationView() in index.js starts a confirmation on No or Cancel on purpose), and removing the delay would change the timing of every dialog for no reported problem."
+        },
+        {
+          "commits": ["e76969e", "dc749a8", "4d8e275"],
+          "decision": "skipped",
+          "why": "A setting for a dark mode with its theme colors (pull request #198, 1 December). The interface of Moonlight Plus is dark already, and a switch for it would be a new setting."
+        },
+        {
+          "commits": ["be68dec"],
+          "decision": "skipped",
+          "why": "Picks the codec level of the video track from the resolution and the frame rate (3 December), as one MIME type without a fallback. Moonlight Plus already offers the level that the luma sample rate of the stream needs and falls back when the TV refuses it (HEVC and AV1 from 5.2 to 5.1, H.264 from 5.1 to 4.2, wasmplayer.cpp)."
+        },
+        {
+          "commits": ["4cc9d95", "50afe8e"],
+          "decision": "skipped",
+          "why": "Moves the h264bitstream of Moonlight Tizen from 34f3c58 to 223bfe6 (pull request #199). Moonlight Plus has no h264bitstream since 2.2.0."
+        },
+        {
+          "commits": ["7d04215", "0459647"],
+          "decision": "skipped",
+          "why": "Moves the Opus of Moonlight Tizen from ddbe483 (v1.5.2) to 22244de (v1.6.1) (pull request #200). Moonlight Plus has its own decision on v1.6.1 (the entry Opus)."
+        },
+        {
+          "commits": ["2e0f61e", "849daaa"],
+          "decision": "skipped",
+          "why": "Moves the moonlight-common-c of Moonlight Tizen from 8599b60 to f007641 in one step (pull request #201, 8 December), with the C11 atomics of upstream. Moonlight Plus ports the commits of moonlight-common-c one at a time and keeps its local patches (the entry moonlight-common-c)."
+        },
+        {
+          "commits": ["8f7f8da", "0e3422d"],
+          "decision": "skipped",
+          "why": "Documentation of Moonlight Tizen only: DEPENDENCIES.md with its vendored versions in place of submodulesVer.txt (9 December) and its CONTRIBUTING.md (10 December). Moonlight Plus keeps submodulesVer.txt, which its tests read, and its own .github/CONTRIBUTING.md."
+        },
+        {
+          "commits": ["55abf11"],
+          "decision": "skipped",
+          "why": "Refactoring and comments across the app (14 December, 24 files), with four fixes that Moonlight Plus already has or that change nothing here: the request of Wake-on-LAN rejected for a host whose MAC address is 00:00:00:00:00:00 (Moonlight Plus since 2.1.0, IsZeroMacAddress() in main.cpp), frame pacing on again after Restore Defaults (restoreDefaultsSettingsValues() in index.js applies the optimal settings, which turn it on), the polling of the controllers by the menus stopped during a stream (stopGamepadsOfLaunchScreen() in index.js), and the decode buffer of Opus resized before the decode instead of after it (auddec.cpp of Moonlight Plus sizes it once for the negotiated frame at each start)."
+        },
+        {
+          "commits": ["1cafe1c"],
+          "decision": "skipped",
+          "why": "Texts of its own interface in its seven languages (14 December). Moonlight Plus has its own texts in its five languages."
         }
       ]
     },
@@ -108,8 +168,8 @@
       "track": "branch",
       "branch": "master",
       "vendored": "8599b60 (2024-06-10, the version of Moonlight Tizen 1.19.0) with the commits taken below and the patches of this fork (moonlight-common-c/)",
-      "reviewed_through": "b4ee1cea3d19e13c0b37c26585e6b1ee174effcb",
-      "reviewed_on": "2026-11-26",
+      "reviewed_through": "268247a0165e806bfd842b4adb2442b269213e04",
+      "reviewed_on": "2026-12-14",
       "note": "The streaming library, with patches of this fork (stats, reference frame invalidation, a faster rs.c, ML_ERROR_RTSP_DECRYPT_FAILED for an RTSP answer that doesn't decrypt with the key of the start, tests/native/rtsp_decrypt_error_test.c; since 2.3.1 a limit of the IDR frame requests while an IDR frame is on its way, src/IdrRequestLimit.h with its use in ControlStream.c and VideoDepacketizer.c, PltWaitForEventTimeout() in Platform.c (declared in PlatformThreads.h), connectionReceivedIdrFrame() (declared in Limelight-internal.h) and the public LiGetIdrFrameRequestStats() in Limelight.h, which the app calls, tests/native/idr_request_limit_test.c; since 2.3.1 also disableAudioQos of STREAM_CONFIGURATION in Limelight.h, which SdpGenerator.c reads to ask the host for the audio of a local stream without QoS while the video keeps it, for the setting Prioritize sound on Wi-Fi, tests/native/sdp_audio_qos_test.c; since 2.3.1 also the termination reason of the host reported before the ENet peer is disconnected, and the termination callback claimed under a PLT_MUTEX, from host-termination.patch of the Nightjar client (GPL-3.0), tests/native/connection_termination_test.c; since 2.3.2 the microsecond clock and the microsecond times of a video frame from 82ee2d6, see its decision; since 2.3.2 also the arrival figures of a frame for the rate at which frames arrive, addFecBlockArrival() and its call with the clock read before reconstructFrame() in RtpvAddPacket() of RtpVideoQueue.c, the fields of RTP_VIDEO_QUEUE and RTPV_QUEUE_ENTRY in RtpVideoQueue.h, the two parameters and statics in VideoDepacketizer.c and arrivalTimeUs and arrivalBytes of DECODE_UNIT in Limelight.h, tests/native/frame_arrival_test.c; since 2.3.2 also the QoS line of each socket in the diagnostic log, logSocketQos() and the result of setSocketQos() in PlatformSockets.c and PlatformSockets.h, called from bindUdpSocket() and from startControlStream() in ControlStream.c, tests/native/socket_qos_test.c; since 2.3.7 also the FEC repair over the longest packet of a block, blockReceiveSize in reconstructFrame() of RtpVideoQueue.c, for a host that sends smaller packets than the app asked for (the packetsize option of Sunshine), tests/native/fec_host_packet_size_test.c; since 2.3.7 also disableVideoQos of STREAM_CONFIGURATION in Limelight.h, which SdpGenerator.c reads to ask the host for the video of a local stream without QoS while the audio keeps its own, for the setting Prioritize picture on Wi-Fi, tests/native/sdp_audio_qos_test.c). Port commits one at a time and keep the local patches; never replace the folder.",
       "decisions": [
         {
@@ -318,6 +378,150 @@
           "commits": ["b4ee1ce"],
           "decision": "skipped",
           "why": "MPEG-2 and H.263+ as Sunshine protocol extensions (#175, 22 November), with the choice of the codec in the RTSP handshake moved into chooseVideoFormat() of a new VideoFormats.c. The app asks only for H.264, HEVC and AV1, and the player of the TV has no use for the two old codecs. The new choice also takes HEVC Main and AV1 Main 8 only when the host lists them (or lists no codec), and ends the handshake when the host and the client share no codec, where this copy falls back to H.264; take it only with a native test of the codec choice and a check on a TV."
+        },
+        {
+          "commits": ["2cee504"],
+          "decision": "taken",
+          "in": "2.3.9",
+          "why": "Fix missing return on termination thread failure: ClInternalConnectionTerminated() in Connection.c returns when the thread of the termination callback can't be started, instead of detaching the handle of that thread, which still held an earlier thread and could detach another thread of the stream (the count of active threads then went one too low). Ported as it is; the claim of the callback under a PLT_MUTEX (local patch since 2.3.1) stays. tests/native/connection_termination_test.c makes the start of the termination thread fail and checks that no other thread is detached."
+        },
+        {
+          "commits": ["18a63ab"],
+          "decision": "taken",
+          "in": "2.3.9",
+          "why": "Validate RTSP message type and fix error-path leaks: unsealRtspMessage() in RtspConnection.c refuses a decrypted message that isn't a response (Rejecting non-response RTSP message), and performRtspHandshake() frees the response on each of its error paths. Adapted: the error ML_ERROR_RTSP_DECRYPT_FAILED of the local patch keeps its path without a second free, the hunk for the codec choice of b4ee1ce (skipped) has no code here, and the separate PLAY requests for hosts before 7.1.431, which this copy still has (cd0f2f6 skipped), free their responses as well. tests/native/rtsp_decrypt_error_test.c, under ASan and UBSan, answers a request with a request and fails the steps of the handshake."
+        },
+        {
+          "commits": ["73002da"],
+          "decision": "taken",
+          "in": "2.3.9",
+          "why": "Fix handling of partial sends in sendMtuSafe() of PlatformSockets.c: a send() that sends nothing or fails ends with -1, and a partial send moves on by the bytes that went out instead of the whole chunk. Ported as it is. tests/native/platform_test.c sends through a hook that sends part of a chunk, nothing or fails."
+        },
+        {
+          "commits": ["49c361a"],
+          "decision": "taken",
+          "in": "2.3.9",
+          "why": "Reject 0 byte audio packets: an audio packet of only its headers (12 bytes of RTP header, or the RTP and the FEC header) is refused like a shorter one in getFecBlockForRtpPacket() of RtpAudioQueue.c. It opened an FEC block with shards of 0 bytes, and the next packet of that block turned the FEC of the audio off for the rest of the stream (Audio block size mismatch). Only the two length checks are ported, not the atomic counters of upstream (no C11 atomics here). Sunshine never sends an empty audio packet, encrypted or not (every Opus packet has at least one byte): hardening. tests/native/rtp_audio_queue_test.c sends a packet of 12 bytes and then normal packets and checks that the FEC stays on."
+        },
+        {
+          "commits": ["b618ef2"],
+          "decision": "skipped",
+          "why": "Const correctness for the warnings of C23 compilers in Connection.c and RtspConnection.c (27 November). The app compiles without these warnings (C11, the native tests gnu99) and nothing changes at run time; the lines touch the RTSP code of the local patches."
+        },
+        {
+          "commits": ["ff76040"],
+          "decision": "skipped",
+          "why": "Moves the ENet submodule to dc2b340, whose only change is in win32.c (the entry ENet)."
+        },
+        {
+          "commits": ["f007641"],
+          "decision": "skipped",
+          "why": "Moves nanors, the Reed-Solomon code of upstream. This copy has its own rs.c instead (see the note)."
+        },
+        {
+          "commits": ["05e54a0"],
+          "decision": "skipped",
+          "why": "Format specifiers of five log lines of ControlStream.c (%zu for a size_t). On wasm32 both are 32 bits, so the lines print the same, and three of them are in the jumbo control packets, which this copy doesn't have."
+        },
+        {
+          "commits": ["ec96ea0"],
+          "decision": "skipped",
+          "why": "Moves the log callback out of the connection listener into LiSetLoggingCallback(), so that lines before LiStartConnection() can be logged, with stdout when none is set. Limelog() of this copy (Platform.h, LC_LOG) already sends the lines before the first start to the console, and the change would move the logMessage field that wasm/connectionlistener.cpp fills."
+        },
+        {
+          "commits": ["be02376", "81cdfa0"],
+          "decision": "skipped",
+          "why": "Crypto functions and APIs for pairing with a host in the library itself (PlatformCrypto.c and a new Pairing.c of 1316 lines, 8 and 9 December), which moonlight-embedded uses since its c59e5bc (the entry libgamestream). This app pairs with its own pairing.c (libgamestream) and utils.js; the new Pairing.c needs expat built for Emscripten 1.39 and a bridge for its HTTP requests. Watch it: if Sunshine changes its pairing, this API is where the Moonlight clients get the change, and then it is worth a port."
+        },
+        {
+          "commits": ["91a754b"],
+          "decision": "skipped",
+          "why": "A pairing PIN from the library (10 December), part of its pairing API. The app makes its PIN with crypto.getRandomValues() and rejection sampling (cryptoRand() in utils.js)."
+        },
+        {
+          "commits": ["cd0f2f6"],
+          "decision": "skipped",
+          "why": "Removes the support of hosts before GeForce Experience 7.1.431 (10 December). Nothing changes with Sunshine, which reports 7.1.431, but the commit rewrites ControlStream.c, InputStream.c and RtspConnection.c, which carry local patches of this copy, and later commits of upstream build on it; take it as one port with native tests when a later fix needs it."
+        },
+        {
+          "commits": ["7a4d01a"],
+          "decision": "skipped",
+          "why": "Reserves protocol values for PyroWave (#179); no code that runs."
+        },
+        {
+          "commits": ["7c77a2d"],
+          "decision": "skipped",
+          "why": "Checks the arguments of LiSendUtf8TextEvent() and LiSendKeyboardEvent2(). The app sends only KEY_ACTION_DOWN and KEY_ACTION_UP (wasm/input.cpp) and texts of at most 1024 bytes that are never NULL (kTextInputMaxBytes in wasm/text_input.hpp), so none of the checks can trigger."
+        },
+        {
+          "commits": ["32c0ada"],
+          "decision": "skipped",
+          "why": "Checks the buffer of LiStringifyPortFlags() and the result of snprintf(). The app passes a buffer of 128 bytes (kPortListLength in wasm/connection_ports.hpp), and the old check already stops at its end."
+        },
+        {
+          "commits": ["3195d34", "2876d8d"],
+          "decision": "skipped",
+          "why": "psa_cipher_abort() after a failed psa_cipher_finish() and a race-free psa_crypto_init(), both for MbedTLS. This copy builds with OpenSSL (see 518b244)."
+        },
+        {
+          "commits": ["cfcf9ff"],
+          "decision": "skipped",
+          "why": "Checks the stage of LiGetStageName() and a NULL pointer of LiGetHdrMetadata(). The app passes only the stages that the library reports and its own SS_HDR_METADATA."
+        },
+        {
+          "commits": ["4caba5a"],
+          "decision": "skipped",
+          "why": "Defensive checks of the payload length when an RTSP message is serialized (RtspParser.c). This copy serializes only the requests that it builds itself; the answers of the host are parsed."
+        },
+        {
+          "commits": ["7e101c2"],
+          "decision": "skipped",
+          "why": "Refuses a video packet whose FEC block would have more than 255 shards. The rs.c of this copy already refuses such a block (reed_solomon_new() returns NULL above DATA_SHARDS_MAX, so reconstructFrame() drops the frame), and the commit counts it with a C11 atomic."
+        },
+        {
+          "commits": ["e397ca7"],
+          "decision": "skipped",
+          "why": "An overflow of the length check of jumbo control packets on 32-bit platforms. This copy has no jumbo control packets."
+        },
+        {
+          "commits": ["4985dec"],
+          "decision": "skipped",
+          "why": "Asserts of frame numbers for fuzzing builds (LC_FUZZING; the release build has NDEBUG) and a reset of decodingFrame in notifyFrameLost() after a frame that never sent its end, which only a broken host sends. This copy recovers from such a frame at the next frame start (isValidVideoFramePacket() and discardCorruptFrame() in VideoDepacketizer.c)."
+        },
+        {
+          "commits": ["05c59a1"],
+          "decision": "skipped",
+          "why": "Refuses a packet size below the video headers plus 16 bytes in LiStartConnection(). The app always asks for 1392 bytes (wasm/main.cpp)."
+        },
+        {
+          "commits": ["cf08bb1"],
+          "decision": "skipped",
+          "why": "Passes on failures of PltGenerateRandomData(). In this copy its only caller is the transaction ID of the STUN request (SimpleStun.c); the Pairing.c of the library isn't in it."
+        },
+        {
+          "commits": ["a464bd2"],
+          "decision": "skipped",
+          "why": "Data races of the input batching on failure paths of LiSendControllerMotionEvent(). This copy doesn't have the rewrite of the batching (e59a5f5 and its series, skipped), and the app sends no motion events."
+        },
+        {
+          "commits": ["0b9e5cd"],
+          "decision": "skipped",
+          "why": "Removes lastGoodFrame, which upstream no longer used after cd0f2f6. This copy still sends it in the loss statistics of GeForce Experience (ControlStream.c), a path that only cd0f2f6 removes."
+        },
+        {
+          "commits": ["7cc5281", "6071963"],
+          "decision": "skipped",
+          "why": "C11 atomics: lastSeenFrame (7cc5281) and stopping and disconnectPending (6071963) of ControlStream.c. tests/unit/native-atomics.test.js rejects every C11 atomic of the native code (as for b0deb0a); take them with a PLT_MUTEX if a race shows."
+        },
+        {
+          "commits": ["e2ccfa6"],
+          "decision": "skipped",
+          "why": "Detaching PLT_THREADs on the stack on the Wii U (Platform.c, PlatformThreads.h); not built for Tizen."
+        },
+        {
+          "commits": ["268247a"],
+          "decision": "skipped",
+          "why": "Hands the termination thread its own copy of the callback and the error code (Connection.c, 11 December), so that a LiStartConnection() right after the end of a stream can't change what the thread of the old stream reports. The app registers the same callback for every stream, and this copy claims the callback under a PLT_MUTEX (local patch since 2.3.1); the commit rewrites the lines of 2cee504 and of that patch, so take it with a native test of a start right after an end if that is ever needed."
         }
       ]
     },
@@ -328,9 +532,9 @@
       "track": "submodule",
       "pinned_in": { "repo": "moonlight-stream/moonlight-common-c", "path": "enet" },
       "vendored": "bbf7185 (moonlight-common-c/enet)",
-      "reviewed_through": "98dbb897ac4a7208038e0782cddedf89dcf0723a",
-      "reviewed_on": "2026-11-16",
-      "note": "Watched through the version that upstream moonlight-common-c pins (98dbb89 at its 94c65fd).",
+      "reviewed_through": "dc2b340ad5014bdda041b331a118410569475e04",
+      "reviewed_on": "2026-12-14",
+      "note": "Watched through the version that upstream moonlight-common-c pins (dc2b340 at its 268247a, since its ff76040).",
       "decisions": [
         {
           "range": "bbf71856bb144729af4ed08af6bc2f5826a96db5..44c85e16279553d9c052e572bcbfcd745fb74abf",
@@ -341,6 +545,11 @@
           "range": "44c85e16279553d9c052e572bcbfcd745fb74abf..98dbb897ac4a7208038e0782cddedf89dcf0723a",
           "decision": "skipped",
           "why": "Platforms only (moonlight-common-c 1176ca6 to 703a069 and 30b928f): PS Vita, FreeBSD, the Windows headers in lower case, NXDK (Xbox) and the 3DS, and the local source address of a packet passed only by a host bound to any address (78cc9b4), which matters for a server with several addresses, not for the socket of the client. None of them changes the build for Tizen."
+        },
+        {
+          "range": "98dbb897ac4a7208038e0782cddedf89dcf0723a..dc2b340ad5014bdda041b331a118410569475e04",
+          "decision": "skipped",
+          "why": "Allows transient WSAENOBUFS errors of Windows in win32.c (dc2b340, 29 November; moonlight-common-c ff76040). The build for Tizen uses unix.c."
         }
       ]
     },
@@ -352,7 +561,7 @@
       "tag_pattern": "^v\\d+\\.\\d+(\\.\\d+)?$",
       "vendored": "v1.5.2 (ddbe483) with two local patches: OPUS_FAST_INT64 also for WebAssembly (opus/celt/arch.h), float2int() with one float addition in WebAssembly (opus/celt/float_cast.h)",
       "reviewed_through": "v1.6.1",
-      "reviewed_on": "2026-10-30",
+      "reviewed_on": "2026-12-14",
       "note": "Watched by its release tags. Keep the source list of CMakeLists.txt, which leaves out the deep-learning (DNN) code; the local patch of opus/celt/arch.h, which lets the WebAssembly build take the 64-bit multiplications of the integer code (all of it in the fixed-point build up to 2.3.5, the SILK decoder in the floating-point build since 2.3.6); and the local patch of opus/celt/float_cast.h, which rounds each sample with one float addition in WebAssembly instead of the library rintf() of Emscripten 1.39 fastcomp (tests/unit/vendored-opus-patch.test.js).",
       "decisions": [
         {
@@ -369,9 +578,9 @@
       "track": "branch",
       "path": "libgamestream",
       "vendored": "http.c, mkcert.c and pairing.c (from client.c) of Moonlight Tizen 1.19.0, with the changes of this fork; no exact upstream base",
-      "reviewed_through": "33142e58ebd576085a076f4ce24881d20b3c4ef5",
-      "reviewed_on": "2026-11-21",
-      "note": "Watched by the commits that touch libgamestream/. Reviewed once through 33142e5 (11 November 2026, a submodule update of moonlight-common-c that touches only libgamestream/CMakeLists.txt) for 2.3.3. The files of this fork come from client.c of moonlight-embedded through Moonlight Tizen, with their own changes (the launch, resume, quit, server info and app list requests are in utils.js here), so a commit is ported by hand or skipped. The older commits that touch the folder were looked through as well; those below are the ones worth a decision.",
+      "reviewed_through": "98676614ee2dc9ea0e83a05e278c229590f35fa9",
+      "reviewed_on": "2026-12-14",
+      "note": "Watched by the commits that touch libgamestream/. Reviewed through 33142e5 (11 November 2026, a submodule update of moonlight-common-c that touches only libgamestream/CMakeLists.txt) for 2.3.3, and through 9867661 (10 December 2026) for 2.3.9. The files of this fork come from client.c of moonlight-embedded through Moonlight Tizen, with their own changes (the launch, resume, quit, server info and app list requests are in utils.js here), so a commit is ported by hand or skipped. The older commits that touch the folder were looked through as well; those below are the ones worth a decision.",
       "decisions": [
         {
           "commits": ["000d9da"],
@@ -399,6 +608,22 @@
           "commits": ["28c3aad", "ab9999c", "040e389"],
           "decision": "skipped",
           "why": "OpenSSL 4.0 compatibility and the OpenSSL requirement of moonlight-embedded (mkcert.c, and ASN1_STRING_length()/ASN1_STRING_get0_data() instead of the fields of ASN1_BIT_STRING in gs_pair()). The module builds with the OpenSSL 1.1.1 of the Emscripten ports, where pairing.c reads the fields directly; take ab9999c with a move to OpenSSL 4."
+        },
+        {
+          "commits": ["87608c1"],
+          "decision": "taken",
+          "in": "2.3.9",
+          "why": "Clean up cert generation code: mkcert_generate() in mkcert.c checks each step and returns neither certificate nor key when one fails, instead of aborting, and frees what it made; the unused PKCS#12 goes from mkcert.c and mkcert.h. Adapted: the certificate stays as before (an RSA key of 2048 bits from RSA_generate_key(), not the EVP_PKEY_keygen() of upstream, serial 0, 10 years, the same subject and issuer, no extensions, SHA-256), mkcert_save() goes as well since nothing calls it (upstream keeps a checked one), MakeCert() in wasm/http.cpp rejects with the texts of load_cert() of upstream when no certificate comes or its PEM can't be written and frees it on every path, and the hunks of client.c and of CURLOPT_SSLENGINE_DEFAULT in http.c have nothing to change here (no client.c; the certificate of the client goes to curl through CURLOPT_SSL_CTX_FUNCTION). tests/native/mkcert_test.c checks the fields of the certificate and a generation that fails."
+        },
+        {
+          "commits": ["c59e5bc"],
+          "decision": "skipped",
+          "why": "Moves the pairing and the requests of moonlight-embedded to the pairing APIs of moonlight-common-c (client.c, http.c, http.h). This fork pairs with its own pairing.c and utils.js and doesn't take those APIs (moonlight-common-c be02376 and 81cdfa0, skipped); watch it with them."
+        },
+        {
+          "commits": ["9867661"],
+          "decision": "skipped",
+          "why": "The h264bitstream of moonlight-qt for the SPS fixes of moonlight-embedded (sps.c and sps.h of libgamestream, third_party/h264bitstream). This fork has neither sps.c nor h264bitstream (since 2.2.0)."
         }
       ]
     },
@@ -409,8 +634,8 @@
       "track": "releases",
       "vendored": "nothing (the host); the app uses its features",
       "reviewed_through": "v2026.914.233613",
-      "reviewed_on": "2026-11-26",
-      "note": "New host features that the app could ask for or explain. The repository moved from LizardByte/Sunshine (which redirects) to SunshineStream/Sunshine, and it deletes the tags of its pre-releases: v2026.1028.122642, reviewed through until 2.3.0, and v2026.1115.54751 and v2026.1115.163045 of 15 November were gone on 16 November. So reviewed_through stays at a stable release (v2026.914.233613, the release marked Latest on 16 November), and a pre-release that was read gets a decision by its tag; a release whose tag was deleted simply no longer comes up. Move reviewed_through only to a stable release. Sunshine publishes a stable release by turning a pre-release into a full release under the same tag, so a newer full release is reported even when its tag has a decision (check-upstream-dependencies.js); then move reviewed_through to it and update the guide lines that say a feature is only in a pre-release.",
+      "reviewed_on": "2026-12-14",
+      "note": "New host features that the app could ask for or explain. The repository moved from LizardByte/Sunshine (which redirects) to SunshineStream/Sunshine, and it deletes the tags of its pre-releases: v2026.1028.122642, reviewed through until 2.3.0, and v2026.1115.54751 and v2026.1115.163045 of 15 November were gone on 16 November; on 14 December only the two pre-releases of that day were left, and every earlier one that a review read, from v2026.1115.211404 to v2026.1210.14002, was gone. So reviewed_through stays at a stable release (v2026.914.233613, the release marked Latest on 16 November and still the stable release on 14 December), and a pre-release that was read gets a decision by its tag; a release whose tag was deleted simply no longer comes up. Move reviewed_through only to a stable release. Sunshine publishes a stable release by turning a pre-release into a full release under the same tag, so a newer full release is reported even when its tag has a decision (check-upstream-dependencies.js); then move reviewed_through to it and update the guide lines that say a feature is only in the pre-releases. The guide names no tag of a pre-release, only since when the pre-releases have a feature (2.3.9).",
       "decisions": [
         {
           "tags": ["v2026.516.143833"],
@@ -422,7 +647,7 @@
           "tags": ["v2026.1115.211404"],
           "decision": "taken",
           "in": "2.3.1",
-          "why": "Pre-release of 15 November; its tag may be deleted later like the earlier ones. First release with the separate audio and video receive endpoints (#6021), the 7.1 mapping rotated up to the channel count (#6019), fec_percentage 0 turning error correction off (#5454), the option dscp_tagging (#6067), max_stream_resolution (#5512), the pairing fixes #5737 and #5915, the 10-bit probe that has to succeed (#5690) and fp16_sdr_gamma_encoded (#5106), checked with git tag --contains. The guide of 2.3.1 names each of them where it matters for the TV. The app needs no change for them: its 7.1 correction touches only the wrong order of the older hosts, and Prioritize sound on Wi-Fi does for the sound on every host what dscp_tagging = disabled does on this one."
+          "why": "Pre-release of 15 November; its tag was gone by 12 December, like the earlier ones. First release with the separate audio and video receive endpoints (#6021), the 7.1 mapping rotated up to the channel count (#6019), fec_percentage 0 turning error correction off (#5454), the option dscp_tagging (#6067), max_stream_resolution (#5512), the pairing fixes #5737 and #5915, the 10-bit probe that has to succeed (#5690) and fp16_sdr_gamma_encoded (#5106), checked with git tag --contains. The guide of 2.3.1 names each of them where it matters for the TV. The app needs no change for them: its 7.1 correction touches only the wrong order of the older hosts, and Prioritize sound on Wi-Fi does for the sound on every host what dscp_tagging = disabled does on this one."
         },
         {
           "tags": ["v2026.1116.25010"],
@@ -432,7 +657,17 @@
         {
           "tags": ["v2026.1122.180652", "v2026.1123.40502", "v2026.1126.5025"],
           "decision": "skipped",
-          "why": "Tags of 22, 23 and 26 November, checked with git log (the tags of 21 November were gone on 26 November, and v2026.1122.180652, an ancestor of v2026.1123.40502, was gone later that day). Over v2026.1116.25010 they add dependency updates, fixes of the Linux build and packaging and of the Windows packaging (#6187), documentation, encoders for MPEG-2 and H.263+ (#5194, with moonlight-common-c b4ee1ce), and in v2026.1126.5025 the ENet control socket of a host set to both address families that has no IPv6 address, which could not be bound before (#6164); nothing that this app asks for or explains."
+          "why": "Tags of 22, 23 and 26 November (all three gone by 12 December), checked with git log (the tags of 21 November were gone on 26 November, and v2026.1122.180652, an ancestor of v2026.1123.40502, was gone later that day). Over v2026.1116.25010 they add dependency updates, fixes of the Linux build and packaging and of the Windows packaging (#6187), documentation, encoders for MPEG-2 and H.263+ (#5194, with moonlight-common-c b4ee1ce), and in v2026.1126.5025 the ENet control socket of a host set to both address families that has no IPv6 address, which could not be bound before (#6164); nothing that this app asks for or explains."
+        },
+        {
+          "tags": ["v2026.1209.32134", "v2026.1210.14002"],
+          "decision": "skipped",
+          "why": "Pre-releases of 9 and 10 December, read on 12 December; both tags were gone on 14 December. Over v2026.1126.5025 they add dependency updates, fixes for macOS and Linux (capture, sound, the menu bar, builds and packages), documentation, an answer 404 or 500 of /appasset instead of an empty 200 (#6231; the app already shows its placeholder for box art that fails), and in v2026.1210.14002 the mouse button X2 (#6232), which the app never sends (only left, middle and right); nothing that this app asks for or explains."
+        },
+        {
+          "tags": ["v2026.1214.917", "v2026.1214.135358"],
+          "decision": "skipped",
+          "why": "Pre-releases of 14 December (builds of its CI). Over v2026.1210.14002, v2026.1214.917 adds the model of a controller reported to the host (#6251, feature flag 0x04) and ping_timeout for the ENet peer of the control stream (#6136, the larger of the ENet default and the setting), which wait for a stable release before the app or the guide takes them; AV1 tiles for the av1_nvenc encoder of FFmpeg, which Sunshine uses on Linux and FreeBSD (#6137); HDR10 and fixes for macOS, fixes for Linux, comments for its code scanning and dependency updates; the fix of the app names in the notifications of the tray (#6253) came after both, on master. v2026.1214.135358 adds only dependency updates (#6267, #6272, #6273)."
         }
       ]
     },
@@ -443,9 +678,9 @@
       "track": "pull",
       "pull": 5917,
       "vendored": "nothing",
-      "reviewed_through": "f8cebd0ebff24a534ab0d35ed21901cd54210df4",
+      "reviewed_through": "b6ab4c03f3cbfdb8d75edbd778542868a7ce06a4",
       "reviewed_state": "open",
-      "reviewed_on": "2026-11-26",
+      "reviewed_on": "2026-12-14",
       "note": "The host side of Dolby passthrough to a soundbar. Vibeshine ships AC-3 and E-AC-3 in its stable releases since 2.0.2, with the same negotiation as fidoboy's fork; Moonlight Plus still waits for a check on a TV before it offers Dolby.",
       "decisions": [
         {
@@ -462,6 +697,11 @@
           "commits": ["f8cebd0"],
           "decision": "skipped",
           "why": "54 commits of 21 to 25 November over 31044d8: review feedback, a Dolby packet limit of 2560 bytes (one AC-3 frame at 640 kbit/s) that the encoder and the audio transport share, the quality of Dolby taken from the request of the client (its high quality flag of the ANNOUNCE) instead of a setting of the host, tests, and merges of master. GitHub still had a merge ref for the pull request on 26 November, so it was open. Dolby passthrough still waits for the surround check on a TV."
+        },
+        {
+          "commits": ["b6ab4c0"],
+          "decision": "skipped",
+          "why": "28 commits of 26 and 27 November over f8cebd0 and three merges of master (28 November, 3 and 13 December; b6ab4c0 merges master 7b0c4b3 of 12 December): the ciphertext size of the PKCS#7 padding (21a581e), the capacity checks of the encrypted audio shards (37a1dab), the negotiated Dolby audio quality reported in the answer to the ANNOUNCE (x-nv-audio.surround.AudioQuality, c21f417 and bf43a87), tests and refactoring. Its own diff over master is the same at fc769c1 and at b6ab4c0 (18 files). GitHub still had a merge ref for the pull request on 14 December, so it was open. For a later Dolby port, note the AudioQuality line of the answer and the PKCS#7 size. Dolby passthrough still waits for the surround check on a TV."
         }
       ]
     }

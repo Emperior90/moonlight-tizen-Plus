@@ -8,7 +8,10 @@
 //   16 November 2026 moved Moonlight Tizen to 8b3049a, moonlight-common-c to 94c65fd and ENet to 98dbb89 with a
 //   decision for every commit in between, and keeps Sunshine (now SunshineStream/Sunshine) at its stable release; the
 //   review of 26 November 2026 (2.3.5) moved Moonlight Tizen to 9033032, moonlight-common-c to b4ee1ce and pull request
-//   5917 to f8cebd0, and recorded the Sunshine tags of 22 to 26 November
+//   5917 to f8cebd0, and recorded the Sunshine tags of 22 to 26 November; the review of 14 December 2026 (2.3.9) moved
+//   Moonlight Tizen to 1cafe1c, moonlight-common-c to 268247a (four commits taken), ENet to dc2b340, libgamestream to
+//   9867661 (87608c1 taken) and pull request 5917 to b6ab4c0, and recorded the Sunshine tags of 9 to 14 December while
+//   Sunshine stays at its stable release
 // - the checker of the file finds a commit with two decisions, a decision without its reason or version, and states
 //   that the script can't compare
 // - the script against a simulated GitHub API: new commits on a branch, commits that touch a folder, a moved submodule,
@@ -150,15 +153,13 @@ const COMMON_C_COMMITS_TO_94C65FD = [
   '67996ec', '0d92c94', '94c65fd',
 ];
 
-test('the review of November 2026 moved each project to the upstream state it read, with a decision for every change in between', () => {
+test('the reviews of November 2026 recorded a decision for every change they read', () => {
   const byId = Object.fromEntries(readBaselines().dependencies.map((dep) => [dep.id, dep]));
   const decisionsOf = (dep, hash) => dep.decisions.filter((decision) => (decision.commits || []).indexOf(hash) >= 0);
   const expectOneDecision = (id, hashes) => hashes.forEach((hash) => assert.equal(decisionsOf(byId[id], hash).length, 1, `${id} ${hash}`));
-  assert.equal(byId['moonlight-tizen'].reviewed_through, '9033032463e6010b0e9b68d7d03397b864965fcf');
   expectOneDecision('moonlight-tizen', TIZEN_COMMITS_TO_9033032);
   assert.equal(decisionsOf(byId['moonlight-tizen'], '9033032')[0].decision, 'skipped');
   assert.match(decisionsOf(byId['moonlight-tizen'], '9033032')[0].why, /WMP\/moonlight-tizen50/);
-  assert.equal(byId['moonlight-common-c'].reviewed_through, 'b4ee1cea3d19e13c0b37c26585e6b1ee174effcb');
   assert.equal(COMMON_C_COMMITS_TO_94C65FD.length, 47);
   expectOneDecision('moonlight-common-c', COMMON_C_COMMITS_TO_94C65FD.concat(['b4ee1ce']));
   // The commits ported in 2.3.1 are taken, the C11 atomics and the protocol extensions skipped
@@ -210,16 +211,15 @@ test('the review of November 2026 moved each project to the upstream state it re
   byId['moonlight-common-c'].decisions.forEach((decision) => assert.doesNotMatch(decision.why, /not reviewed yet/));
   // The termination change of the Nightjar client is listed with the local patches
   assert.match(byId['moonlight-common-c'].note, /from host-termination\.patch of the Nightjar client \(GPL-3\.0\), tests\/native\/connection_termination_test\.c/);
-  // ENet up to the version that moonlight-common-c 94c65fd pins, the last range ending there
+  // ENet up to the version that moonlight-common-c 94c65fd pins, with a range ending there
   const enetRanges = byId.enet.decisions.map((decision) => decision.range);
-  assert.equal(byId.enet.reviewed_through, '98dbb897ac4a7208038e0782cddedf89dcf0723a');
-  assert.equal(enetRanges[enetRanges.length - 1], '44c85e16279553d9c052e572bcbfcd745fb74abf..98dbb897ac4a7208038e0782cddedf89dcf0723a');
+  assert.ok(enetRanges.indexOf('44c85e16279553d9c052e572bcbfcd745fb74abf..98dbb897ac4a7208038e0782cddedf89dcf0723a') >= 0);
   // Sunshine deletes the tags of its pre-releases, so it stays at its stable release, with the pre-releases it read
   // recorded by their tags; pull request 5917 only merged master since bf9ce40
   assert.equal(byId.sunshine.reviewed_through, 'v2026.914.233613');
   assert.match(byId.sunshine.note, /deletes the tags of its pre-releases/);
   assert.match(byId.sunshine.note, /a newer full release is reported even when its tag has a decision/);
-  assert.deepEqual(byId.sunshine.decisions.map((decision) => decision.tags[0]), ['v2026.516.143833', 'v2026.1115.211404', 'v2026.1116.25010', 'v2026.1122.180652']);
+  assert.deepEqual(byId.sunshine.decisions.slice(0, 4).map((decision) => decision.tags[0]), ['v2026.516.143833', 'v2026.1115.211404', 'v2026.1116.25010', 'v2026.1122.180652']);
   // The review of 26 November read the tags of 22, 23 and 26 November (the one of 22 November was gone later that day)
   assert.deepEqual(byId.sunshine.decisions[3].tags, ['v2026.1122.180652', 'v2026.1123.40502', 'v2026.1126.5025']);
   assert.equal(byId.sunshine.decisions[3].decision, 'skipped');
@@ -232,18 +232,88 @@ test('the review of November 2026 moved each project to the upstream state it re
   (guide.match(/\bv20\d\d\.\d+\.\d+\b/g) || []).forEach((tag) => assert.ok(stableReleases.indexOf(tag) >= 0, tag));
   byId.sunshine.decisions.forEach((decision) => decision.tags.filter((tag) => stableReleases.indexOf(tag) < 0)
     .forEach((tag) => assert.ok(guide.indexOf(tag) < 0, tag)));
-  assert.deepEqual([byId['sunshine-pr-5917'].reviewed_through, byId['sunshine-pr-5917'].reviewed_state], ['f8cebd0ebff24a534ab0d35ed21901cd54210df4', 'open']);
+  assert.equal(byId['sunshine-pr-5917'].decisions.filter((decision) => decision.commits.indexOf('f8cebd0') >= 0).length, 1);
   // The decisions name the sections of the guide by their heading, which have no numbers since 2.3.0
   Object.values(byId).forEach((dep) => dep.decisions.forEach((decision) => assert.doesNotMatch(decision.why, /guide, section \d/, dep.id)));
-  // libgamestream of moonlight-embedded, reviewed once for 2.3.3 through 33142e5: the length of the signature of the host
+  // libgamestream of moonlight-embedded, reviewed for 2.3.3 through 33142e5: the length of the signature of the host
   // (000d9da) and pairing while the PC is busy (f021439) taken, the rest skipped, each commit once
   const libgamestream = byId.libgamestream;
-  assert.equal(libgamestream.reviewed_through, '33142e58ebd576085a076f4ce24881d20b3c4ef5');
   ['000d9da', 'f021439'].forEach((hash) => assert.deepEqual([decisionsOf(libgamestream, hash).length, decisionsOf(libgamestream, hash)[0].decision,
     decisionsOf(libgamestream, hash)[0].in], [1, 'taken', '2.3.3'], hash));
   ['5f7f0ec', 'f32e415', '274d3db', '28c3aad', 'ab9999c', '040e389'].forEach((hash) => assert.deepEqual([decisionsOf(libgamestream, hash).length,
     decisionsOf(libgamestream, hash)[0].decision], [1, 'skipped'], hash));
   assert.match(fs.readFileSync(path.join(REPO_ROOT, 'libgamestream/pairing.c'), 'utf8'), /#define PAIRING_SIGNATURE_MAX_BYTES 512/);
+});
+
+// The upstream commits that the review of 14 December 2026 for 2.3.9 read, oldest first (git log of each project):
+// Moonlight Tizen after 9033032 up to 1cafe1c, moonlight-common-c after b4ee1ce up to 268247a
+const TIZEN_COMMITS_TO_1CAFE1C = [
+  'e7c4a60', 'a83ee54', '9db766d', 'e1cd11f', 'ca2bddd', '723960a', '7d5cafb', '740c103', 'fef8561', 'cdfc58e', 'e88d523',
+  'e9c3226', 'e02a43c', '61cc896', '19b8a0c', 'e1a0777', '2ad3dde', '5c8a658', '32efc3f', 'f5b037d', '298f412', 'c5c7325',
+  '5bbeb42', '886a6ae', '2d65810', '98a39f2', 'b06974c', 'bd9f501', 'b55a7d3', '5cf75e5', '28529d4', 'c9507a5', 'e6f468d',
+  'e76969e', 'dc749a8', '4d8e275', 'be68dec', '4cc9d95', '50afe8e', '7d04215', '0459647', '2e0f61e', '849daaa', '8f7f8da',
+  '0e3422d', '55abf11', '1cafe1c',
+];
+const COMMON_C_COMMITS_TO_268247A = [
+  'b618ef2', 'ff76040', 'f007641', '05e54a0', 'ec96ea0', 'be02376', '81cdfa0', '91a754b', 'cd0f2f6', '7a4d01a', '18a63ab',
+  '49c361a', '7c77a2d', '32c0ada', '3195d34', 'cfcf9ff', '2cee504', '4caba5a', '7e101c2', 'e397ca7', '4985dec', '05c59a1',
+  'cf08bb1', '73002da', 'a464bd2', '0b9e5cd', '7cc5281', '2876d8d', '6071963', 'e2ccfa6', '268247a',
+];
+
+test('the review of 14 December 2026 (2.3.9) moved each project to the upstream state it read, with a decision for every change in between', () => {
+  const byId = Object.fromEntries(readBaselines().dependencies.map((dep) => [dep.id, dep]));
+  const decisionsOf = (dep, hash) => dep.decisions.filter((decision) => (decision.commits || []).indexOf(hash) >= 0);
+  const expectOneDecision = (id, hashes) => hashes.forEach((hash) => assert.equal(decisionsOf(byId[id], hash).length, 1, `${id} ${hash}`));
+  Object.values(byId).forEach((dep) => assert.equal(dep.reviewed_on, '2026-12-14', dep.id));
+  // Moonlight Tizen: the redesign, the dark mode, the codec levels, the bumps of its dependencies, its documentation, the
+  // refactoring of 14 December and its texts, all skipped
+  assert.equal(byId['moonlight-tizen'].reviewed_through, '1cafe1c5d41ce07ab0420537ffda2668cf0e9986');
+  assert.equal(TIZEN_COMMITS_TO_1CAFE1C.length, 47);
+  expectOneDecision('moonlight-tizen', TIZEN_COMMITS_TO_1CAFE1C);
+  TIZEN_COMMITS_TO_1CAFE1C.forEach((hash) => assert.equal(decisionsOf(byId['moonlight-tizen'], hash)[0].decision, 'skipped', hash));
+  assert.match(byId['moonlight-tizen'].note, /Since 8 December \(pull request #201\) it vendors moonlight-common-c f007641 instead of 8599b60/);
+  // moonlight-common-c: the four fixes of 2.3.9 taken, each with its native test, the rest skipped
+  assert.equal(byId['moonlight-common-c'].reviewed_through, '268247a0165e806bfd842b4adb2442b269213e04');
+  assert.equal(COMMON_C_COMMITS_TO_268247A.length, 31);
+  expectOneDecision('moonlight-common-c', COMMON_C_COMMITS_TO_268247A);
+  const ported = {
+    '2cee504': 'tests/native/connection_termination_test.c', '18a63ab': 'tests/native/rtsp_decrypt_error_test.c',
+    '73002da': 'tests/native/platform_test.c', '49c361a': 'tests/native/rtp_audio_queue_test.c',
+  };
+  COMMON_C_COMMITS_TO_268247A.forEach((hash) => {
+    const decision = decisionsOf(byId['moonlight-common-c'], hash)[0];
+    if (ported[hash]) {
+      assert.deepEqual([decision.decision, decision.in], ['taken', '2.3.9'], hash);
+      assert.ok(decision.why.indexOf(ported[hash]) > 0 && fs.existsSync(path.join(REPO_ROOT, ported[hash])), hash);
+    } else {
+      assert.equal(decision.decision, 'skipped', hash);
+    }
+  });
+  // The pairing API of the library stays a watch item
+  assert.match(decisionsOf(byId['moonlight-common-c'], 'be02376')[0].why, /Watch it: if Sunshine changes its pairing, this API is where the Moonlight clients get the change/);
+  // ENet up to the version that moonlight-common-c 268247a pins, the last range ending there
+  const enetRanges = byId.enet.decisions.map((decision) => decision.range);
+  assert.equal(byId.enet.reviewed_through, 'dc2b340ad5014bdda041b331a118410569475e04');
+  assert.equal(enetRanges[enetRanges.length - 1], '98dbb897ac4a7208038e0782cddedf89dcf0723a..dc2b340ad5014bdda041b331a118410569475e04');
+  // libgamestream: the clean-up of the certificate code taken (adapted), the move to the pairing API of the library and
+  // the h264bitstream of moonlight-qt skipped
+  const libgamestream = byId.libgamestream;
+  assert.equal(libgamestream.reviewed_through, '98676614ee2dc9ea0e83a05e278c229590f35fa9');
+  assert.deepEqual([decisionsOf(libgamestream, '87608c1').length, decisionsOf(libgamestream, '87608c1')[0].decision, decisionsOf(libgamestream, '87608c1')[0].in],
+    [1, 'taken', '2.3.9']);
+  assert.match(decisionsOf(libgamestream, '87608c1')[0].why, /the certificate stays as before/);
+  ['c59e5bc', '9867661'].forEach((hash) => assert.deepEqual([decisionsOf(libgamestream, hash).length, decisionsOf(libgamestream, hash)[0].decision], [1, 'skipped'], hash));
+  // Sunshine stays at its stable release; the pre-releases of 9 to 14 December are recorded by their tags
+  assert.equal(byId.sunshine.reviewed_through, 'v2026.914.233613');
+  assert.deepEqual(byId.sunshine.decisions.slice(4).map((decision) => [decision.tags, decision.decision]),
+    [[['v2026.1209.32134', 'v2026.1210.14002'], 'skipped'], [['v2026.1214.917', 'v2026.1214.135358'], 'skipped']]);
+  assert.match(byId.sunshine.decisions[5].why, /#6251/);
+  assert.match(byId.sunshine.decisions[5].why, /#6136/);
+  // Pull request 5917 is still open; its own diff didn't change since fc769c1
+  assert.deepEqual([byId['sunshine-pr-5917'].reviewed_through, byId['sunshine-pr-5917'].reviewed_state], ['b6ab4c03f3cbfdb8d75edbd778542868a7ce06a4', 'open']);
+  assert.equal(decisionsOf(byId['sunshine-pr-5917'], 'b6ab4c0').length, 1);
+  // Opus has no newer release than v1.6.1
+  assert.equal(byId.opus.reviewed_through, 'v1.6.1');
 });
 
 test('every upstream commit that the changelog says was ported is recorded as taken', () => {
