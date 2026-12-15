@@ -2,6 +2,7 @@
 
 What changed in each version of Moonlight Plus, in short, newest first.
 
+- [2.3.9](#239): pre-release, four fixes of the Moonlight streaming library, an address field without autocorrect and a clearer log, with everything of 2.3.8
 - [2.3.8](#238): pre-release, full statistics that rewrite only what changed, one switch less, and the Video Settings in the guide
 - [2.3.7](#237): 2026-11-30, a lighter sound decoder, fewer clock readings, correct repairs of frames with Sunshine's packet size limit and two new switches
 - [2.3.6](#236): pre-release only, its changes come with 2.3.7
@@ -23,6 +24,30 @@ What changed in each version of Moonlight Plus, in short, newest first.
 **Which file?** `Moonlight-ForceGM.wgt` on Tizen 9 and newer, `Moonlight.wgt` on Tizen 5.5 to 8.
 
 **TV refuses an update?** If the author certificate doesn't match, uninstall the old app first; this loses its settings and pairing.
+
+## 2.3.9
+
+*Pre-release, in testing.* Four fixes of the Moonlight streaming library, an address field without autocorrect, a clearer log and dates for Sunshine in the guide.
+
+> **Install:** by hand over 2.3.8 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
+>
+> **Tested:** with simulated TVs and hosts only; whether the keyboard of the TV now leaves the address as typed needs a TV.
+
+### Changed
+
+- The address field of Add PC asks the keyboard of the TV not to correct, capitalize or spell-check the address
+- When the TV refuses the video of a stream, the diagnostic log now gives the error number of the TV
+- The guide gives the dates of the features of Sunshine's pre-releases, whose tags Sunshine deletes
+- The guide tells users of Vibepollo and Vibeshine to leave the Minimum FPS Target at its default of 20
+
+### Fixed
+
+- Four fixes of the Moonlight streaming library: the repair of lost sound, the start and the end of a stream
+- If the TV can't make its pairing certificate, the app says so instead of stopping or storing a broken one
+
+### Also in this version
+
+- Everything of the pre-release 2.3.8 below: the full statistics, one switch less, the Video Settings in the guide
 
 ## 2.3.8
 
