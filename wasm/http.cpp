@@ -16,12 +16,22 @@ EVP_PKEY* g_PrivateKey;
 char* g_UniqueId;
 char* g_CertHex;
 
+// The front end stores the certificate and the key that this resolves with as the pairing certificate of the TV. A
+// rejection stores nothing: it shows that the app couldn't create its pairing certificate, and the next start tries again
+// (loadHTTPCertsCb() in index.js).
 MessageResult MoonlightInstance::MakeCert() {
   CERT_KEY_PAIR certKeyPair = mkcert_generate();
+  if (certKeyPair.x509 == NULL || certKeyPair.pkey == NULL) {
+    mkcert_free(certKeyPair);
+    return MessageResult::Reject(emscripten::val(std::string("Can't generate certificate")));
+  }
 
   BIO* bio = BIO_new(BIO_s_mem());
-
-  PEM_write_bio_X509(bio, certKeyPair.x509);
+  if (bio == NULL || PEM_write_bio_X509(bio, certKeyPair.x509) != 1) {
+    BIO_free(bio);
+    mkcert_free(certKeyPair);
+    return MessageResult::Reject(emscripten::val(std::string("Can't save certificate")));
+  }
   BUF_MEM* mem = NULL;
   BIO_get_mem_ptr(bio, &mem);
 
@@ -30,12 +40,17 @@ MessageResult MoonlightInstance::MakeCert() {
   BIO_free(bio);
 
   BIO* biokey = BIO_new(BIO_s_mem());
-  PEM_write_bio_PrivateKey(biokey, certKeyPair.pkey, NULL, NULL, 0, NULL, NULL);
+  if (biokey == NULL || PEM_write_bio_PrivateKey(biokey, certKeyPair.pkey, NULL, NULL, 0, NULL, NULL) != 1) {
+    BIO_free(biokey);
+    mkcert_free(certKeyPair);
+    return MessageResult::Reject(emscripten::val(std::string("Can't save certificate")));
+  }
   BIO_get_mem_ptr(biokey, &mem);
 
   std::string pkey(mem->data, mem->length);
 
   BIO_free(biokey);
+  mkcert_free(certKeyPair);
 
   emscripten::val ret = emscripten::val::object();
   ret.set("cert", emscripten::val(cert));

@@ -7,7 +7,8 @@
 // of version 10 or later pairs with SHA-256 like one of version 7. The pairing dialog with a wrong PIN is in
 // browser/pairing-dialog.test.js. LoadCert() of wasm/http.cpp, which no native test builds, writes the hex text of the
 // client certificate through wasm/hex_text.hpp (native/hex_text_test.cpp runs it) and frees what it took on its two
-// error paths.
+// error paths. MakeCert() rejects a certificate that mkcert_generate() couldn't make (native/mkcert_test.c runs
+// libgamestream/mkcert.c) or that it can't write as PEM text, and frees the pair on each of its paths.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -105,4 +106,23 @@ test('LoadCert() writes the hex text of the certificate within its buffer and fr
   // The conversion goes through unsigned char, and the native test runs it
   assert.match(read('wasm/hex_text.hpp'), /const unsigned char byte = \(unsigned char\)bytes\[i\];/);
   assert.match(read('tests/native/hex_text_test.cpp'), /#include "hex_text\.hpp"/);
+});
+
+test('MakeCert() rejects a certificate that wasn\'t made or can\'t be written and frees the pair on each path', () => {
+  const http = read('wasm/http.cpp');
+  const make = functionBody(http, 'MessageResult MoonlightInstance::MakeCert(');
+  // mkcert_generate() gives neither the certificate nor the key when a step failed (since 2.3.9, after moonlight-embedded
+  // 87608c1); before, a half-made certificate went on to the PEM texts and was stored
+  assert.match(make, /CERT_KEY_PAIR certKeyPair = mkcert_generate\(\);\s+if \(certKeyPair\.x509 == NULL \|\| certKeyPair\.pkey == NULL\) \{\s+mkcert_free\(certKeyPair\);\s+return MessageResult::Reject\(/);
+  assert.match(make, /if \(bio == NULL \|\| PEM_write_bio_X509\(bio, certKeyPair\.x509\) != 1\) \{\s+BIO_free\(bio\);\s+mkcert_free\(certKeyPair\);\s+return MessageResult::Reject\(/);
+  assert.match(make, /if \(biokey == NULL \|\| PEM_write_bio_PrivateKey\(biokey, certKeyPair\.pkey, NULL, NULL, 0, NULL, NULL\) != 1\) \{\s+BIO_free\(biokey\);\s+mkcert_free\(certKeyPair\);\s+return MessageResult::Reject\(/);
+  // Three rejections and the result, and the pair is freed before each of the four returns
+  assert.equal(make.split('return MessageResult::').length - 1, 4);
+  assert.equal(make.split('mkcert_free(certKeyPair);').length - 1, 4);
+  assert.match(make, /BIO_free\(biokey\);\s+mkcert_free\(certKeyPair\);\s+emscripten::val ret = emscripten::val::object\(\);/);
+  // The certificate keeps its key, no PKCS#12 bundle is made, and the native test builds the real file
+  const mkcert = read('libgamestream/mkcert.c');
+  assert.match(mkcert, /RSA_generate_key\(bits, RSA_F4, NULL, NULL\)/);
+  assert.doesNotMatch(mkcert + read('libgamestream/mkcert.h'), /PKCS12|abort\(\)/);
+  assert.match(read('tests/native/mkcert_test.c'), /#include "\.\.\/\.\.\/libgamestream\/mkcert\.c"/);
 });
