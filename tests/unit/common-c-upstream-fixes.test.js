@@ -15,7 +15,8 @@
 // native/connection_termination_test.c); the other fixes sit in functions that need a network connection, so this
 // file checks their code. The fixes of 2.3.9 have native tests too: a termination thread that can't be started
 // (2cee504, native/connection_termination_test.c), an RTSP answer that is no response and the answer of a failed step
-// of the handshake (18a63ab, native/rtsp_decrypt_error_test.c).
+// of the handshake (18a63ab, native/rtsp_decrypt_error_test.c), and a partial send of an RTSP request (73002da,
+// native/platform_test.c).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -273,4 +274,12 @@ test('18a63ab: an RTSP answer that is no response is refused, and each failed st
   assert.match(handshake, /ret = response\.message\.response\.statusCode;\s+freeMessage\(&response\);\s+goto Exit;/);
   const native = fs.readFileSync(path.join(REPO_ROOT, 'tests/native/rtsp_decrypt_error_test.c'), 'utf8');
   assert.ok(native.includes('(upstream 18a63ab)'));
+});
+
+test('73002da: sendMtuSafe() goes on after a partial send and stops at a send that takes nothing', () => {
+  const body = functionBody(read('PlatformSockets.c'), 'int sendMtuSafe(SOCKET s, char* buffer, int size) {');
+  assert.match(body, /SOCK_RET ret = send\(s, &buffer\[bytesSent\], bytesToSend, 0\);\s+if \(ret <= 0\) \{\s+return -1;\s+\}\s+bytesSent \+= \(int\)ret;/);
+  assert.doesNotMatch(body, /bytesSent \+= bytesToSend;/);
+  const native = fs.readFileSync(path.join(REPO_ROOT, 'tests/native/platform_test.c'), 'utf8');
+  assert.ok(native.includes('(upstream 73002da)'));
 });

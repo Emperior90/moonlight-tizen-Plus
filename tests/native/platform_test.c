@@ -19,13 +19,23 @@
 // And PltGetMicroseconds(), which Moonlight Plus ported from upstream 82ee2d6 in 2.3.2 for the frame times of the
 // statistics: the same clock with the same epoch as PltGetMillis(), in steps finer than a millisecond.
 
+// And sendMtuSafe() of PlatformSockets.c, which sends the RTSP requests in pieces of at most TCPv4_MSS bytes
+// (transactRtspMessageTcp() in RtspConnection.c), with the fix of upstream 73002da that Moonlight Plus took in 2.3.9: a
+// send() that takes fewer bytes than asked is followed by one for the rest, and a send() that takes none ends it with -1.
+// It used to count the whole piece as sent, so the host got a request with a gap. The test sends through a stand-in for
+// send() that hands at most a set number of bytes per call to a socket pair.
+
 // The socket code of moonlight-common-c needs the GNU extensions of the C library (in6_pktinfo)
 #define _GNU_SOURCE
 
 #include "test_support_c.h"
 
 #include "../../moonlight-common-c/src/Platform.c"
+// sendMtuSafe() sends through limitedSend(), which hands send() of the system no more than sendLimit bytes per call
+static ssize_t limitedSend(int s, const void* buffer, size_t length, int flags);
+#define send(s, buffer, length, flags) limitedSend(s, buffer, length, flags)
 #include "../../moonlight-common-c/src/PlatformSockets.c"
+#undef send
 #include "../../moonlight-common-c/enet/callbacks.c"
 #include "../../moonlight-common-c/enet/compress.c"
 #include "../../moonlight-common-c/enet/host.c"
@@ -255,6 +265,90 @@ static void Ipv4AddressesAreJudgedAsBefore(void) {
   expectPrivate("8.8.8.8", false);
 }
 
+// ---- 73002da: partial sends in sendMtuSafe() ----
+
+static size_t sendLimit;
+static int sendCalls;
+
+static ssize_t limitedSend(int s, const void* buffer, size_t length, int flags) {
+  sendCalls++;
+  if (sendLimit == 0) {
+    return 0;
+  }
+  return send(s, buffer, length < sendLimit ? length : sendLimit, flags);
+}
+
+// Sends size bytes of a counting pattern with sendMtuSafe() into one end of a socket pair, with at most limit bytes per
+// call of send(), and reads what arrived at the other end into received. Returns the result of sendMtuSafe().
+static int sendInPieces(int size, size_t limit, char* received, int* receivedLength) {
+  int pair[2];
+  char message[2000];
+  CHECK(size <= (int)sizeof(message));
+  for (int i = 0; i < size; i++) {
+    message[i] = (char)(i % 251);
+  }
+  CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+  sendLimit = limit;
+  sendCalls = 0;
+  const int result = sendMtuSafe(pair[0], message, size);
+  close(pair[0]);
+  *receivedLength = 0;
+  for (;;) {
+    ssize_t got = recv(pair[1], received + *receivedLength, (size_t)(size - *receivedLength) + 1, 0);
+    if (got <= 0) {
+      break;
+    }
+    *receivedLength += (int)got;
+  }
+  close(pair[1]);
+  return result;
+}
+
+// Whether the bytes that arrived are the whole counting pattern of size bytes, in order
+static bool isWholePattern(const char* received, int receivedLength, int size) {
+  if (receivedLength != size) {
+    return false;
+  }
+  for (int i = 0; i < size; i++) {
+    if (received[i] != (char)(i % 251)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static void APartialSendIsFollowedByOneForTheRest(void) {
+  char received[2001];
+  int receivedLength = 0;
+  // 1500 bytes are three pieces of TCPv4_MSS (536, 536, 428); send() takes 100 bytes of each call
+  const int result = sendInPieces(1500, 100, received, &receivedLength);
+  CHECK_EQ_INT(result, 1500);
+  CHECK_EQ_INT(receivedLength, 1500);
+  CHECK(isWholePattern(received, receivedLength, 1500));
+  // 15 calls of 100 bytes; no piece is larger than TCPv4_MSS
+  CHECK_EQ_INT(sendCalls, 15);
+}
+
+static void ASendThatTakesNothingEndsIt(void) {
+  char received[2001];
+  int receivedLength = 0;
+  const int result = sendInPieces(1500, 0, received, &receivedLength);
+  CHECK_EQ_INT(result, -1);
+  CHECK_EQ_INT(sendCalls, 1);
+  CHECK_EQ_INT(receivedLength, 0);
+}
+
+static void AFullSendWorksAsBefore(void) {
+  char received[2001];
+  int receivedLength = 0;
+  // send() takes each piece whole: three calls of at most TCPv4_MSS bytes
+  const int result = sendInPieces(1500, 2000, received, &receivedLength);
+  CHECK_EQ_INT(result, 1500);
+  CHECK_EQ_INT(receivedLength, 1500);
+  CHECK_EQ_INT(sendCalls, 3);
+  CHECK(isWholePattern(received, receivedLength, 1500));
+}
+
 int main(void) {
   RUN_TEST("a clear of an event waits for the mutex of the event (upstream a84a69a)", AClearWaitsForTheMutexOfTheEvent);
   RUN_TEST("set, wait and clear of an event work as before", SetWaitAndClearWorkAsBefore);
@@ -266,5 +360,8 @@ int main(void) {
   RUN_TEST("unique local IPv6 addresses (fc00::/7, fd00::/8) are local (upstream dc09c9f)", UniqueLocalAddressesAreLocal);
   RUN_TEST("global, reserved and multicast IPv6 addresses are remote (upstream dc09c9f)", GlobalAndOtherAddressesAreRemote);
   RUN_TEST("IPv4 addresses are judged as before", Ipv4AddressesAreJudgedAsBefore);
+  RUN_TEST("a partial send is followed by one for the rest (upstream 73002da)", APartialSendIsFollowedByOneForTheRest);
+  RUN_TEST("a send that takes no byte ends the request with -1 (upstream 73002da)", ASendThatTakesNothingEndsIt);
+  RUN_TEST("a request that send() takes whole goes in pieces of TCPv4_MSS as before", AFullSendWorksAsBefore);
   return test_summary();
 }
