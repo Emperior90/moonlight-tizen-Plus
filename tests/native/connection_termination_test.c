@@ -51,7 +51,11 @@ static void HookedUnlockMutex(PLT_MUTEX* mutex);
 #include "../../moonlight-common-c/src/ControlStream.c"
 #undef PltUnlockMutex
 
+// The shim starts the termination thread through a hook, which can make that start fail (upstream 2cee504)
+static int HookedCreateThread(const char* name, ThreadEntry entry, void* context, PLT_THREAD* thread);
+#define PltCreateThread(name, entry, context, thread) HookedCreateThread(name, entry, context, thread)
 #include "../../moonlight-common-c/src/Connection.c"
+#undef PltCreateThread
 #include "../../moonlight-common-c/src/ByteBuffer.c"
 #include "../../moonlight-common-c/src/FakeCallbacks.c"
 #include "../../moonlight-common-c/src/LinkedBlockingQueue.c"
@@ -378,6 +382,20 @@ static void HookedUnlockMutex(PLT_MUTEX* mutex) {
   }
 }
 
+// ---- The start of the termination thread ----
+
+// Once armed, the next start of the termination thread of the shim ("AsyncTerm") fails as PltCreateThread() fails:
+// with an error and the handle left as it was. Every other thread starts as before.
+static bool failTerminationThread;
+
+static int HookedCreateThread(const char* name, ThreadEntry entry, void* context, PLT_THREAD* thread) {
+  if (failTerminationThread && strcmp(name, "AsyncTerm") == 0) {
+    failTerminationThread = false;
+    return -1;
+  }
+  return PltCreateThread(name, entry, context, thread);
+}
+
 // ---- The stream ----
 
 static SERVER_INFORMATION serverInfo;
@@ -430,6 +448,7 @@ static void stopStream(void) {
   LiStopConnection();
   CHECK(!terminationMutexCreated);
   CHECK_EQ_INT(activeMutexes, 0);
+  CHECK_EQ_INT(activeThreads, 0);
 }
 
 // The callbacks of the app that came within the next `ms` milliseconds
@@ -627,6 +646,59 @@ static void OfThreadsThatFailTogetherOnlyOneIsReported(void) {
   CHECK_EQ_INT(rounds, 20);
 }
 
+// The termination thread can't be started (e.g. no thread of the pool of Emscripten is free, PTHREAD_POOL_SIZE in
+// CMakeLists.txt): then nothing can run the callback, and the shim returns (upstream 2cee504). Before, it went on and
+// detached the handle of the termination thread anyway, which a failed pthread_create() leaves as it was: the handle of
+// the termination thread of an earlier stream, which ended long ago and whose pthread_t the C library may have given
+// to a later thread, so the shim could detach a thread of this stream that LiStopConnection() joins later, and the
+// count of active threads of Platform.c went one too low. Here the handle is that of another thread of the stream.
+static bool otherThreadRelease;
+static int otherThreadEnded;
+
+static void otherThreadFunc(void* context) {
+  (void)context;
+  pthread_mutex_lock(&testMutex);
+  while (!otherThreadRelease) {
+    pthread_cond_wait(&testCond, &testMutex);
+  }
+  otherThreadEnded++;
+  pthread_cond_broadcast(&testCond);
+  pthread_mutex_unlock(&testMutex);
+}
+
+static void AFailedStartOfTheTerminationThreadDetachesNoOtherThread(void) {
+  PLT_THREAD other;
+  startPc();
+  CHECK_EQ_INT(startStream(), 0);
+  pthread_mutex_lock(&testMutex);
+  otherThreadRelease = false;
+  otherThreadEnded = 0;
+  pthread_mutex_unlock(&testMutex);
+  CHECK_EQ_INT(PltCreateThread("Other", otherThreadFunc, NULL, &other), 0);
+  // The handle that the shim kept from the termination thread of an earlier stream is now that of a thread of this one
+  terminationCallbackThread = other;
+  const int threads = activeThreads;
+
+  failTerminationThread = true;
+  LiTerminateConnectionAsync(ERROR_TEST_FIRST);
+  CHECK(!failTerminationThread);
+  // The other thread is still counted and can be joined; before, the shim had detached it
+  const bool detached = activeThreads != threads;
+  CHECK_EQ_INT(activeThreads, threads);
+  pthread_mutex_lock(&testMutex);
+  otherThreadRelease = true;
+  pthread_cond_broadcast(&testCond);
+  pthread_mutex_unlock(&testMutex);
+  if (!detached) {
+    PltJoinThread(&other);
+  }
+  CHECK(waitFor(&otherThreadEnded, 1, 2000));
+  // Nothing can run the callback, so the app gets none, as before; the stop thread of the app stops the stream
+  CHECK_EQ_INT(terminationsWithin(50), 0);
+  stopStream();
+  stopPc();
+}
+
 int main(void) {
   RUN_TEST("the reason of the host wins over an input thread that fails after the disconnect (host-termination.patch of Nightjar)",
            TheReasonOfTheHostWinsOverAnInputThreadThatFailsAfterTheDisconnect);
@@ -638,5 +710,7 @@ int main(void) {
   RUN_TEST("a thread that ends the connection waits for a claim in progress, and only the first is reported (terminationMutex)",
            AThreadThatEndsTheConnectionWaitsForAClaimInProgress);
   RUN_TEST("of four threads that fail together only one is reported, once", OfThreadsThatFailTogetherOnlyOneIsReported);
+  RUN_TEST("a termination thread that can't be started detaches no other thread (upstream 2cee504)",
+           AFailedStartOfTheTerminationThreadDetachesNoOtherThread);
   return test_summary();
 }

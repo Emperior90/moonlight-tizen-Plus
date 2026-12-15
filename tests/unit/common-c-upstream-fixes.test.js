@@ -13,7 +13,8 @@
 // native/control_stream_disconnect_test.c, native/audio_stream_start_test.c, native/video_depacketizer_test.c,
 // native/control_stream_state_test.c, native/rtsp_decrypt_error_test.c, native/platform_test.c, native/stun_test.c and
 // native/connection_termination_test.c); the other fixes sit in functions that need a network connection, so this
-// file checks their code.
+// file checks their code. The fixes of 2.3.9 have native tests too: a termination thread that can't be started
+// (2cee504, native/connection_termination_test.c).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -251,4 +252,12 @@ test('the host termination reason is taken before the ENet peer is disconnected,
   const native = fs.readFileSync(path.join(REPO_ROOT, 'tests/native/connection_termination_test.c'), 'utf8');
   assert.match(native, /#include "\.\.\/\.\.\/moonlight-common-c\/src\/Connection\.c"/);
   assert.match(native, /#include "\.\.\/\.\.\/moonlight-common-c\/src\/ControlStream\.c"/);
+});
+
+test('2cee504: a termination thread that can\'t be started isn\'t detached', () => {
+  const body = functionBody(read('Connection.c'), 'static void ClInternalConnectionTerminated(int errorCode)');
+  // The handle of the thread is the one of an earlier stream then, so the detach would hit another thread
+  assert.match(body, /Limelog\("Failed to create termination thread: %d\\n", err\);\s+LC_ASSERT\(err == 0\);\s+return;\s+\}\s+\/\/ Detach the thread since we never wait on it\s+PltDetachThread\(&terminationCallbackThread\);/);
+  const native = fs.readFileSync(path.join(REPO_ROOT, 'tests/native/connection_termination_test.c'), 'utf8');
+  assert.ok(native.includes('(upstream 2cee504)'));
 });
