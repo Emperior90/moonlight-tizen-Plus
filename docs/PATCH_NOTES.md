@@ -2,6 +2,7 @@
 
 What changed in each version of Moonlight Plus, in short, newest first.
 
+- [2.3.10](#2310): pre-release, everything of 2.3.9 and 2.3.8
 - [2.3.9](#239): pre-release, four fixes of the Moonlight streaming library, an address field without autocorrect and a clearer log, with everything of 2.3.8
 - [2.3.8](#238): pre-release, full statistics that rewrite only what changed, one switch less, and the Video Settings in the guide
 - [2.3.7](#237): 2026-11-30, a lighter sound decoder, fewer clock readings, correct repairs of frames with Sunshine's packet size limit and two new switches
@@ -24,6 +25,20 @@ What changed in each version of Moonlight Plus, in short, newest first.
 **Which file?** `Moonlight-ForceGM.wgt` on Tizen 9 and newer, `Moonlight.wgt` on Tizen 5.5 to 8.
 
 **TV refuses an update?** If the author certificate doesn't match, uninstall the old app first; this loses its settings and pairing.
+
+## 2.3.10
+
+*Pre-release, in testing.* The changes of the pre-releases 2.3.9 and 2.3.8, which are still in testing.
+
+> **Install:** by hand over 2.3.9 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
+>
+> **Tested:** with simulated TVs and hosts only.
+
+### Also in this version
+
+- Everything of the pre-release 2.3.9 below: four fixes of the Moonlight streaming library and a clearer log
+- The address field of Add PC without autocorrect, also from the pre-release 2.3.9
+- Everything of the pre-release 2.3.8 below: the full statistics, one switch less, the Video Settings in the guide
 
 ## 2.3.9
 

@@ -2,9 +2,9 @@
 
 All notable changes to Moonlight Plus, by version, newest first. Each version lists what is new since the version before it; the [patch notes](docs/PATCH_NOTES.md) sum them up for users.
 
-## 2.3.9 (unreleased)
+## 2.3.10 (unreleased)
 
-Includes the pre-release 2.3.8, which has no full release of its own.
+Includes the pre-releases 2.3.8 and 2.3.9, which have no full release of their own.
 
 ### Added
 - Added a test that pins the copy of the message in `PostToJsAsync()` of `wasm/main.cpp` (`strdup()`, freed with `_free()` by the block on the main thread after it read the text, also when `handleMessage()` throws; its stand-in of `UTF8ToString()` reads nothing from a freed copy), the use-after-free that fidoboy's fork moonlight-tizen-ac3 fixed in its 244acbda: `tests/unit/em-asm-guards.test.js`.
