@@ -1199,10 +1199,14 @@ test('the guide describes Shut down or restart the PC as menus.js does it, and t
   assert.equal(constant('PC_POWER_OFF_GRACE_MS'), 30000);
   assert.equal(constant('PC_POWER_STILL_ON_CHECK_MS'), 60000);
   assert.match(menus, /const seconds = Math\.round\(\(offAt - performance\.now\(\)\) \/ 5000\) \* 5;/);
+  // The seconds round to 0 when less than 2.5 seconds are left, and the message then says that the PC is shutting down
+  assert.match(menus, /if \(seconds < 5\) \{\n\s+if \(restart\) \{\n\s+snackbarLogLong\('%1\$s is restarting\.'/);
   ['Since 2.3.10 the command waits 90 seconds on the PC', 'Until the stream ends, the keys of the remote, the controllers and the mouse don\'t reach the PC',
     '1 second after Enter the TV ends the stream itself, whatever app or game it shows, and the PC list shows.',
     'Sunshine answers once it ran the undo commands of the app', 'the TV waits for the answer until 30 seconds after that',
-    'counted from Enter and rounded to 5 seconds', 'closing it cancels the shutdown or restart, also after Enter',
+    'in about how many seconds the PC goes off (90 seconds after Enter), rounded to 5 seconds',
+    'less than 2.5 seconds before the PC goes off (the seconds round to 0), or not in time',
+    'closing it cancels the shutdown or restart, also after Enter',
     'but a time above 0 implies `/f`', 'Windows asks on the PC itself', 'For about 2 minutes after Enter (until 30 seconds after the PC should have gone off)',
     'Its app list, *Wake PC*, its details, *Quit app on the PC* and the other PCs work as usual.', 'Moonlight Plus forgets it when it restarts',
     'About 2.5 minutes after Enter (60 seconds after the PC should have gone off)', 'Not after a restart',
@@ -1240,7 +1244,7 @@ test('the guide describes Shut down or restart the PC as menus.js does it, and t
   const table = guideSection('## Troubleshooting');
   ['| "… shuts down in about … seconds. To cancel, close the command prompt window on the PC." (or "restarts in about …") |',
     '| "The app on … couldn\'t be quit. The PC shuts down in about … seconds anyway." (or "restarts in about …") |',
-    '| "… is shutting down." or "… is restarting." | The quit of the app was answered less than 5 seconds before the PC goes off, or not in time',
+    '| "… is shutting down." or "… is restarting." | The quit of the app was answered less than 2.5 seconds before the PC goes off, or not in time',
     '| "… is about to shut down. Start a stream once it is back on." (or "is about to restart.") | For about 2 minutes after',
     '| "… hasn\'t shut down. If Windows asks about open apps, answer on the PC." | The PC still answers about 2.5 minutes after the shutdown command'].forEach((text) => {
     assert.ok(table.indexOf(text) > 0, text);
@@ -1250,8 +1254,8 @@ test('the guide describes Shut down or restart the PC as menus.js does it, and t
   assert.deepEqual([untilEnd(constant('PC_POWER_MENU_DELAY_MS')), untilEnd(constant('PC_POWER_LIST_DELAY_MS'))], [4, 9]);
   assert.ok(table.indexOf('From *Shut down or restart the PC* until the stream ends about 4 seconds later (from the PC list about 9, counted from the picture)') > 0);
   // The controllers wait as long (CONTROLLERS.md)
-  assert.ok(read('docs/CONTROLLERS.md').indexOf('the PC gets no controller input either until the stream ends, which the TV does 1 second after the command ' +
-    '(about 4 seconds; from the PC list about 9, counted from the picture)') > 0);
+  assert.ok(read('docs/CONTROLLERS.md').indexOf('the PC gets no controller input either until the stream ends, which the TV does 1 second after ' +
+    'it presses Enter to run the typed command on the PC (about 4 seconds; from the PC list about 9, counted from the picture)') > 0);
   // Since 2.3.10 each command waits 90 s in a window of the command prompt, and the TV ends the stream 1 s after Enter
   assert.ok(menus.indexOf('const PC_POWER_DELAY_S = 90;') > 0);
   assert.ok(menus.indexOf("shutdown: 'cmd /c timeout /t ' + PC_POWER_DELAY_S + ' /nobreak >nul & shutdown /s /t 0',") > 0);

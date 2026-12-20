@@ -6,6 +6,9 @@
 //   1.5 seconds and 50 ms per character from 5 to 15 seconds (getSnackbarLongTimeout(), which
 //   tests/unit/snackbar-time.test.js pins), snackbarLogFor() the time of its caller; and dismissSnackbar() still ends a
 //   long message at once, so that the next one shows after the fade of 250 ms;
+// - a message of snackbarLogUntilAnswer() (since 2.3.10 the quit of the app on the PC after Shut down or restart the PC,
+//   which can wait 2 minutes for its answer) gives way to the next message at once, also while it waits in the queue,
+//   and endSnackbarMessage() ends only it, while it shows or out of the queue, so that no message of that time is lost;
 // - a message shows above the dimmed overlay of a dialog and above the overlay menus, e.g. Failed to connect after Add PC
 //   (the dialog stays open for a correction, and the message below it) and the messages of the button mapping panel: the
 //   snackbar kept the z-index 3 of MDL before, under .dialog-overlay (999) and .overlay-menu-backdrop (1000). The button
@@ -223,6 +226,69 @@ test('a message shows for the time of its kind, a long one as long as its text t
     });
     assert.ok(next && next.after < 400, JSON.stringify(next));
     assert.equal(next.timeout, 2500);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.context.close();
+  }
+});
+
+test('a message until an answer gives way to the next one at once, also while it waits, and its end ends only it', async () => {
+  const app = await openApp(harness, { tv: TV });
+  try {
+    const steps = await app.page.evaluate(async () => {
+      const element = document.getElementById('snackbar');
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      // The text that shows (none between two messages) and the texts that wait in the queue of MDL
+      const now = () => [element.classList.contains('mdl-snackbar--active') ? element.querySelector('.mdl-snackbar__text').textContent : '',
+        element.MaterialSnackbar.queuedNotifications_.map((data) => data.message)];
+      const result = [];
+      dismissSnackbar();
+      await wait(400);
+      // It shows for the time of its caller, and the next message takes its place after the fade of 250 ms instead of
+      // waiting behind it: its end later leaves that message alone
+      const quitting = snackbarLogUntilAnswer(60000, 'Quitting the app on %1$s...', 'GAMING-PC');
+      await wait(100);
+      result.push(now(), element.MaterialSnackbar.timeout_);
+      snackbarLog('No app is currently running.');
+      await wait(400);
+      result.push(now());
+      endSnackbarMessage(quitting);
+      await wait(400);
+      result.push(now());
+      // It waits behind another message: a message that comes meanwhile takes its place in the queue, and its end
+      // while it waits takes it out of the queue, leaving the others
+      dismissSnackbar();
+      await wait(400);
+      snackbarLog('Text sent to the PC');
+      snackbarLogUntilAnswer(60000, 'Quitting the app on %1$s...', 'GAMING-PC');
+      result.push(now());
+      snackbarLog('No app is currently running.');
+      result.push(now());
+      const waiting = snackbarLogUntilAnswer(60000, 'Quitting the app on %1$s...', 'OFFICE-PC');
+      result.push(now());
+      endSnackbarMessage(waiting);
+      result.push(now());
+      // It shows alone: its end when the answer comes ends it at once, and the answer shows after the fade
+      dismissSnackbar();
+      await wait(400);
+      const alone = snackbarLogUntilAnswer(60000, 'Quitting the app on %1$s...', 'GAMING-PC');
+      await wait(100);
+      endSnackbarMessage(alone);
+      snackbarLogLong('%1$s shuts down in about %2$s seconds. To cancel, close the command prompt window on the PC.', 'GAMING-PC', 85);
+      await wait(400);
+      result.push(now());
+      return result;
+    });
+    assert.deepEqual(steps, [
+      ['Quitting the app on GAMING-PC...', []], 60000,
+      ['No app is currently running.', []],
+      ['No app is currently running.', []],
+      ['Text sent to the PC', ['Quitting the app on GAMING-PC...']],
+      ['Text sent to the PC', ['No app is currently running.']],
+      ['Text sent to the PC', ['No app is currently running.', 'Quitting the app on OFFICE-PC...']],
+      ['Text sent to the PC', ['No app is currently running.']],
+      ['GAMING-PC shuts down in about 85 seconds. To cancel, close the command prompt window on the PC.', []],
+    ]);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.context.close();

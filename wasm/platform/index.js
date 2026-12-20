@@ -897,11 +897,49 @@ function snackbarLogFor(timeoutMs, ...args) {
   showSnackbarMessage(translatedMessage, timeoutMs);
 }
 
-// Show a message in the snackbar of MDL, after the one that shows and those that wait (its queue)
-function showSnackbarMessage(message, timeoutMs) {
+// Show a message that is true until an answer comes, for at most timeoutMs: the quit of the app on the PC after 'Shut
+// down or restart the PC' can wait 2 minutes for Sunshine (quitAppForPcPower() in menus.js). The next message takes its
+// place at once instead of waiting behind it, e.g. the refusal of a start that the user asked for meanwhile, and
+// endSnackbarMessage() ends it when the answer comes. Returns the message for that.
+function snackbarLogUntilAnswer(timeoutMs, ...args) {
+  const translatedMessage = t(...args);
+  console.log('%c[index.js, snackbarLogUntilAnswer]', 'color: green;', ...args);
+  return showSnackbarMessage(translatedMessage, timeoutMs, true);
+}
+
+// The message of snackbarLogUntilAnswer() that shows or waits in the queue, which gives way to the next one, or null
+var snackbarMessageUntilAnswer = null;
+
+// Show a message in the snackbar of MDL, after the one that shows and those that wait (its queue), but in place of a
+// message of snackbarLogUntilAnswer() (untilAnswer: this is one). Returns the message, for endSnackbarMessage().
+function showSnackbarMessage(message, timeoutMs, untilAnswer) {
   var snackbar = document.querySelector('#snackbar').MaterialSnackbar;
   guardSnackbarTimers(snackbar);
-  snackbar.showSnackbar({ message: message, timeout: timeoutMs });
+  endSnackbarMessage(snackbarMessageUntilAnswer);
+  var data = { message: message, timeout: timeoutMs };
+  snackbarMessageUntilAnswer = untilAnswer ? data : null;
+  snackbar.showSnackbar(data);
+  return data;
+}
+
+// End one message of showSnackbarMessage() that is no longer true, and only that one: at once while it shows (the next
+// one then shows after the fade of 250 ms), and out of the queue while it waits. Unlike dismissSnackbar(), the messages
+// that came meanwhile stay, e.g. the refusal of a start while the app on the PC is quit (menus.js).
+function endSnackbarMessage(data) {
+  var element = document.querySelector('#snackbar');
+  var snackbar = element && element.MaterialSnackbar;
+  if (!data || !snackbar || !guardSnackbarTimers(snackbar)) {
+    return;
+  }
+  if (snackbarMessageUntilAnswer === data) {
+    snackbarMessageUntilAnswer = null;
+  }
+  var waiting = snackbar.queuedNotifications_.indexOf(data);
+  if (waiting >= 0) {
+    snackbar.queuedNotifications_.splice(waiting, 1);
+  } else {
+    snackbar.endShownMessage_(data);
+  }
 }
 
 // End the message of the snackbar that shows, and drop the ones that wait behind it, for a message that is no longer
@@ -919,9 +957,9 @@ function dismissSnackbar() {
   snackbar.endShownMessage_();
 }
 
-// Wrap the timers of the snackbar of MDL once (dismissSnackbar()): each shown message gets a cleanup of its own, which
-// does nothing once the message ended otherwise, and a message ends once; and place each message when it shows
-// (placeSnackbar()). Returns whether the snackbar is wrapped.
+// Wrap the timers of the snackbar of MDL once (dismissSnackbar(), endSnackbarMessage()): each shown message gets a
+// cleanup of its own, which does nothing once the message ended otherwise, and a message ends once; note which message
+// shows; and place each message when it shows (placeSnackbar()). Returns whether the snackbar is wrapped.
 function guardSnackbarTimers(snackbar) {
   if (!snackbar) {
     return false;
@@ -930,13 +968,17 @@ function guardSnackbarTimers(snackbar) {
     return true;
   }
   if (typeof snackbar.displaySnackbar_ !== 'function' || typeof snackbar.cleanup_ !== 'function' ||
-    !Array.isArray(snackbar.queuedNotifications_)) {
+    typeof snackbar.showSnackbar !== 'function' || !Array.isArray(snackbar.queuedNotifications_)) {
     return false;
   }
   var display = snackbar.displaySnackbar_;
   var cleanup = snackbar.cleanup_;
-  // The message that shows: its number, and whether it ends (fades out) already
-  var shown = { id: 0, ending: true };
+  var show = snackbar.showSnackbar;
+  // The message that shows: its number, its data (of showSnackbarMessage()), and whether it ends (fades out) already
+  var shown = { id: 0, data: null, ending: true };
+  // The data that showSnackbar() of MDL gets: it shows a message at once while none shows, the first time or when it
+  // takes the message from its queue, and else puts it into the queue
+  var next = null;
   var end = function(id) {
     if (id !== shown.id || shown.ending || !snackbar.active) {
       return;
@@ -944,9 +986,17 @@ function guardSnackbarTimers(snackbar) {
     shown.ending = true;
     cleanup.call(snackbar);
   };
+  snackbar.showSnackbar = function(data) {
+    next = data;
+    try {
+      return show.apply(this, arguments);
+    } finally {
+      next = null;
+    }
+  };
   snackbar.displaySnackbar_ = function() {
     var id = shown.id + 1;
-    shown = { id: id, ending: false };
+    shown = { id: id, data: next, ending: false };
     // displaySnackbar_() of MDL binds this.cleanup_ to its timer
     this.cleanup_ = function() {
       end(id);
@@ -954,8 +1004,11 @@ function guardSnackbarTimers(snackbar) {
     placeSnackbar(this.element_);
     display.call(this);
   };
-  snackbar.endShownMessage_ = function() {
-    end(shown.id);
+  // End the message that shows, or with data only while that message shows
+  snackbar.endShownMessage_ = function(data) {
+    if (data === undefined || data === shown.data) {
+      end(shown.id);
+    }
   };
   return true;
 }
@@ -9156,7 +9209,10 @@ function endStreamInBackground(reason) {
     return;
   }
   console.log('%c[index.js, endStreamInBackground]', 'color: green;', 'Ending the stream, since Moonlight is in the background (' + reason + ').');
-  isStreamStoppedInBackground = true;
+  // Moonlight says when it shows again that the game can be resumed, but not after 'Shut down or restart the PC' sent
+  // its command: the end then goes to the PC list, which quits the app and says when the PC goes off, as at the end by
+  // the TV a moment later, and a start to the PC is refused until then (menus.js)
+  isStreamStoppedInBackground = !(typeof isPcPowerCommandSent === 'function' && isPcPowerCommandSent());
   try {
     if (wasmSessionStarted) {
       // A power command that is being typed stops, and closes the Run dialog of the PC; one that was sent stays, and the

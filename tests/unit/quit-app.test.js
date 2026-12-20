@@ -114,8 +114,8 @@ test('quitApp() fails when the refresh after /cancel fails', async () => {
 test('quitApp() waits for /cancel as long as its caller asks, and 30 seconds without a valid limit', async () => {
   const utils = loadUtils();
   const host = makeHost(utils, { currentGameAfterRefresh: 0 });
-  // The quit before a power command of the PC (quitAppForPcPower() in menus.js) waits until the PC should have gone off,
-  // since Sunshine answers /cancel only once the undo commands of the app ran
+  // The quit after a power command of the PC (quitAppForPcPower() in menus.js) waits until 30 seconds after the PC should
+  // have gone off, since Sunshine answers /cancel only once the undo commands of the app ran
   host.quitApp(119000);
   host.quitApp(0);
   host.quitApp(-5);

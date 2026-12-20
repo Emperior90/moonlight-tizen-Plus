@@ -1213,8 +1213,8 @@ function checkPcStillOn(key, entry) {
 // so that Sunshine runs the undo commands of the app before the PC goes off. Sunshine answers once they ran, which can
 // take until the PC goes off, so the quit waits for its answer until PC_POWER_OFF_GRACE_MS after that, and
 // QUIT_APP_TIMEOUT_MS at least. Then the message says in about how many seconds the PC goes off, rounded to 5 seconds,
-// and how to cancel it, or that the app couldn't be quit and the PC goes off anyway; within 5 seconds of going off, or
-// without an answer in time, it says that the PC is shutting down or restarting.
+// and how to cancel it, or that the app couldn't be quit and the PC goes off anyway; when that rounds to 0 (less than
+// 2.5 seconds are left), or without an answer in time, it says that the PC is shutting down or restarting.
 function quitAppForPcPower(end, host) {
   const target = end.host || host;
   if (!target || typeof target.quitApp !== 'function') {
@@ -1224,11 +1224,14 @@ function quitAppForPcPower(end, host) {
   const limitMs = Math.max(QUIT_APP_TIMEOUT_MS, offAt + PC_POWER_OFF_GRACE_MS - performance.now());
   console.log('%c[menus.js, quitAppForPcPower]', 'color: teal;', 'PC power (' + end.kind + '): quitting the app on ' + target.hostname +
     ', with up to ' + Math.round(limitMs / 1000) + ' s for the answer.');
-  // Until the answer, after the message of the command that may still show
-  snackbarLogFor(limitMs, 'Quitting the app on %1$s...', target.hostname);
+  // Until the answer, after the message of the command that may still show. A message that comes meanwhile takes its
+  // place at once instead of waiting up to 2 minutes behind it, e.g. the refusal of a start to the PC
+  // (refuseStreamBeforePcPowerOff()), which the user asked for (snackbarLogUntilAnswer() in index.js).
+  const quitMessage = snackbarLogUntilAnswer(limitMs, 'Quitting the app on %1$s...', target.hostname);
   const answered = (quit) => {
-    if (typeof dismissSnackbar === 'function') {
-      dismissSnackbar();
+    // The message of the quit ends at once, but not those that came meanwhile, which dismissSnackbar() would drop
+    if (typeof endSnackbarMessage === 'function') {
+      endSnackbarMessage(quitMessage);
     }
     const seconds = Math.round((offAt - performance.now()) / 5000) * 5;
     console.log('%c[menus.js, quitAppForPcPower]', 'color: teal;', 'PC power (' + end.kind + '): the app on ' + target.hostname + ' is ' +

@@ -242,7 +242,8 @@ test('the panels of the Stream Menu and the power command: the no-break space of
   countdowns.forEach((key) => {
     assert.ok(spanish[key].endsWith('Para cancelar (p. ej., en la pantalla de bloqueo): RETURN o botón rojo'), key);
     assert.ok(french[key].endsWith('Pour annuler (par exemple sur l’écran de verrouillage) : RETURN ou touche rouge'), key);
-    // The app is quit first: "cerrar la aplicación" and "fermer l’application", as for 'Quit app on the PC'
+    // The app is quit first: "cerrar la aplicación" as for 'Quit app on the PC' (Cerrar la aplicación en el PC), and
+    // "fermer l’application" as for 'Quitting the app on %1$s...' (Fermeture de l’application sur %1$s…)
     assert.ok(spanish[key].indexOf('cerrará la aplicación y se ') > 0, 'es: ' + spanish[key]);
     assert.ok(french[key].indexOf('fermera l’application et ') > 0, 'fr: ' + french[key]);
   });

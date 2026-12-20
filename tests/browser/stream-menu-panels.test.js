@@ -7,11 +7,13 @@
 // presses nothing), the exact key events of the shortcuts and the F keys, the power question (Cancel first) and the power
 // sequence in the page with its key events and waits, what the keys and the menu do meanwhile and after Enter, RETURN and
 // RED, the end of the stream 1 s after Enter (since 2.3.10: the PC list, the app on the PC quit once, and when the PC
-// goes off), the end of the stream with a panel open, and the layout of every panel in
-// every language, also with text 10 % wider (tests/browser/text-stress.js). The timing of the sequence on a clock of the
-// test and how its end is read are pinned by tests/unit/pc-power.test.js; the menu of a PC by pc-power.test.js. Since
-// 2.3.5 'Quit app on the PC' asks first in a panel of its own (streamQuitPanel), which goes back, ends with the stream
-// and fits like the others; its answers are checked by stream-menu.test.js.
+// goes off; a start to the PC that is refused during the quit says so at once, and no message of that time is lost; no
+// word about resuming the game when Moonlight shows again after the background ended it), the end of the stream with
+// a panel open, and the layout of every panel in every language, also with text 10 % wider (tests/browser/text-stress.js).
+// The timing of the sequence on a clock of the test and how its end is read are pinned by tests/unit/pc-power.test.js;
+// the menu of a PC by pc-power.test.js. Since 2.3.5 'Quit app on the PC' asks first in a panel of its own
+// (streamQuitPanel), which goes back, ends with the stream and fits like the others; its answers are checked by
+// stream-menu.test.js.
 
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -831,6 +833,74 @@ test('the snackbar shows the countdown only while it is true, then the command s
   }
 });
 
+test('while the app on the PC is quit after Enter, a refused start to the PC shows at once in place of the quit, and every message of that time shows', async () => {
+  const app = await openStreaming({ realSnackbar: true, holdQuit: true });
+  const quitting = 'Quitting the app on GAMING-PC...';
+  const refused = 'GAMING-PC is about to shut down. Start a stream once it is back on.';
+  try {
+    // What the snackbar shows on the screen, and each message that slid in, in turn: a message that only waited in the
+    // queue of the snackbar and was dropped from it never shows (2.3.10 in testing dropped every message that came during
+    // the quit when Sunshine answered). An observer of the snackbar notes them, since the quit shows only for a moment
+    // here, which a poll could miss.
+    const shown = () => app.page.evaluate(() => {
+      const snackbar = document.getElementById('snackbar');
+      return snackbar.classList.contains('mdl-snackbar--active') ? snackbar.querySelector('.mdl-snackbar__text').textContent : '';
+    });
+    await app.page.evaluate(() => {
+      PC_POWER_MENU_DELAY_MS = 10;
+      PC_POWER_TYPE_DELAY_MS = 10;
+      PC_POWER_ENTER_DELAY_MS = 10;
+      window.__slidIn = [];
+      const snackbar = document.getElementById('snackbar');
+      let last = '';
+      new MutationObserver(() => {
+        const text = snackbar.classList.contains('mdl-snackbar--active') ? snackbar.querySelector('.mdl-snackbar__text').textContent : '';
+        if (text && text !== last) {
+          window.__slidIn.push(text);
+        }
+        last = text;
+      }).observe(snackbar, { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true });
+    });
+    await openMenuAt(app.page, 'streamMenuPower');
+    await remoteKey(app.page, ...ENTER);
+    await remoteKey(app.page, ...DOWN);
+    await remoteKey(app.page, ...DOWN);
+    await remoteKey(app.page, ...ENTER);
+    await app.page.waitForFunction(() => window.__wasmCalls.some((call) => call.name === 'stopStream'), null, { timeout: 3000 });
+    await app.page.evaluate(() => handleMessage('streamTerminated: 0'));
+    // The quit waits for Sunshine, which runs the undo commands of the app meanwhile (3 to 60 seconds on a real PC)
+    await app.page.waitForFunction((text) => document.getElementById('snackbar').classList.contains('mdl-snackbar--active') &&
+      document.querySelector('#snackbar .mdl-snackbar__text').textContent === text, quitting, { timeout: 5000 });
+    // OK on a game of the PC, whose app list opens at once from the copy in memory: the start guard refuses it, and its
+    // message takes the place of the quit at once instead of waiting for the answer of Sunshine
+    assert.equal(await app.page.evaluate(() => {
+      const calls = window.__hostCalls.length;
+      startGame(window.__host, 8);
+      return window.__hostCalls.length === calls && isInGame === false;
+    }), true, 'the start is refused');
+    await app.page.waitForTimeout(400);
+    assert.equal(await shown(), refused);
+    // A new Shut down or restart the PC… of the PC is refused as well, and its message waits behind the first one, as
+    // every message does
+    await app.page.evaluate(() => startPcPowerSession(window.__host, 'restart'));
+    assert.deepEqual(await app.page.evaluate(() => [isInGame, pcPowerSessionStart]), [false, null]);
+    // Sunshine answers while the first refusal shows: it shows for its whole time, then the second one, then when the PC
+    // goes off
+    await app.page.evaluate(() => window.__quit.resolve());
+    await app.page.waitForTimeout(1000);
+    assert.equal(await shown(), refused);
+    await app.page.waitForFunction(() => window.__slidIn.some((text) => /shuts down in about/.test(text)), null, { timeout: 15000 });
+    const slidIn = await app.page.evaluate(() => window.__slidIn.slice());
+    const sinceQuit = slidIn.slice(slidIn.indexOf(quitting));
+    assert.deepEqual(sinceQuit.slice(0, -1), [quitting, refused, refused], JSON.stringify(slidIn));
+    assert.match(sinceQuit[sinceQuit.length - 1], /^GAMING-PC shuts down in about (80|85|90) seconds\. To cancel, close the command prompt window on the PC\.$/);
+    assert.ok(app.logs.some((line) => line.indexOf('Not starting a stream to GAMING-PC, which shuts down in a moment.') >= 0));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.context.close();
+  }
+});
+
 test('the end of the stream after Enter goes to the PC list and quits the app once, whoever ends it, and says when the PC goes off', async () => {
   const restarts = 'GAMING-PC restarts in about 90 seconds. To cancel, close the command prompt window on the PC.';
   // [how it ends, ms by which Enter came earlier, kind, how the quit answers, the message after the quit]
@@ -892,11 +962,15 @@ test('the end of the stream after Enter goes to the PC list and quits the app on
         await remoteKey(app.page, ...RED);
         await app.page.evaluate(() => handleMessage('streamTerminated: 0'));
       } else if (end === 'background') {
+        // Moonlight goes to the background and is stopped there before the TV ends the stream (e.g. since the TV took
+        // its video away), and shows again: it doesn't say that the game can be resumed, since the PC goes off
         await app.page.evaluate(() => {
           Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+          document.dispatchEvent(new Event('visibilitychange'));
           endStreamInBackground('test');
           handleMessage('streamTerminated: 0');
           Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+          document.dispatchEvent(new Event('visibilitychange'));
         });
       } else if (end === 'dialog') {
         await app.page.evaluate(() => {

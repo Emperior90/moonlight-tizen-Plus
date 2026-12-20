@@ -169,7 +169,8 @@ test('docs/TRANSLATING.md names every call and attribute whose texts i18n-sync.j
   const patterns = sync.match(/const \w+Pattern = \//g) || [];
   assert.equal(patterns.length, 9, patterns.join(' '));
   [['\\bt\\(', "`t('Text')`"], ['\\b_n\\(', '`_n('], ['snackbarLog(?:Long)?\\(', "`snackbarLog('Text')`"], ['snackbarLog(?:Long)?\\(', "`snackbarLogLong('Text')`"],
-    ['snackbarLogFor\\(', "`snackbarLogFor(timeoutMs, 'Text')`"], ['warningDialog\\(', "`warningDialog('Title', 'Text')`"],
+    ['snackbarLog(?:For|UntilAnswer)\\(', "`snackbarLogFor(timeoutMs, 'Text')`"],
+    ['snackbarLog(?:For|UntilAnswer)\\(', "`snackbarLogUntilAnswer(timeoutMs, 'Text')`"], ['warningDialog\\(', "`warningDialog('Title', 'Text')`"],
     ['data-i18n\\s*=', '`data-i18n="Text"`'], ['data-i18n-placeholder', '`data-i18n-placeholder="Text"`'], ['data-i18n-aria-label', '`data-i18n-aria-label="Text"`'],
   ].forEach(([pattern, named]) => {
     assert.ok(sync.indexOf(pattern) > 0, pattern);

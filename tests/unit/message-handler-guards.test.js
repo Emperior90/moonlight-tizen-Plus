@@ -41,7 +41,12 @@ function loadMessages(throwing) {
       t: (key) => key,
       snackbarLogLong: (key) => steps.push('message: ' + key),
       snackbarLogFor: (timeoutMs, key) => steps.push('message for ' + Math.round(timeoutMs / 1000) + ' s: ' + key),
+      snackbarLogUntilAnswer: (timeoutMs, key) => {
+        steps.push('message until the answer, at most ' + Math.round(timeoutMs / 1000) + ' s: ' + key);
+        return { key };
+      },
       dismissSnackbar: () => steps.push('dismissSnackbar'),
+      endSnackbarMessage: (message) => steps.push('endSnackbarMessage: ' + message.key),
       QUIT_APP_TIMEOUT_MS: 30000,
       $: jquery,
       Rumble: { stopAll: step('Rumble.stopAll'), play: step('Rumble.play') },
@@ -168,7 +173,7 @@ test('the end of a stream after the power command of the PC goes to the PC list,
     const name = code + (quitAppAfterStream ? ' after Quit app' : '');
     assert.deepEqual(app.steps, ['closeStreamMenu', 'endPcPowerCommand ' + code, 'Rumble.stopAll', 'setTvScreenSaver', 'stopAudioScheduler',
       '#connection-warnings, #performance-stats display none', '#loadingSpinner display none', '#wasm_module display none', 'showHosts',
-      'message for 120 s: Quitting the app on %1$s...', 'quitApp 120 s'], name);
+      'message until the answer, at most 120 s: Quitting the app on %1$s...', 'quitApp 120 s'], name);
     assert.equal(context.pendingStreamRestart, null, name);
     assert.equal(context.quitAppAfterStream, false, name);
     assert.deepEqual(app.errors(), [], name);
@@ -183,7 +188,8 @@ test('the PC list says when the PC goes off once the app on it was quit, and a d
   context.showHosts = () => app.steps.push('showHosts');
   app.platform.get('handleMessage')('streamTerminated: 0');
   await tick();
-  assert.deepEqual(app.steps.slice(-4), ['message for 120 s: Quitting the app on %1$s...', 'quitApp 120 s', 'dismissSnackbar',
+  assert.deepEqual(app.steps.slice(-4), ['message until the answer, at most 120 s: Quitting the app on %1$s...', 'quitApp 120 s',
+    'endSnackbarMessage: Quitting the app on %1$s...',
     'message: %1$s restarts in about %2$s seconds. To cancel, close the command prompt window on the PC.']);
   assert.deepEqual(app.errors(), []);
 
@@ -207,8 +213,8 @@ test('the PC list says when the PC goes off once the app on it was quit, and a d
   assert.ok(!dialog.steps.includes('showHosts') && !dialog.steps.includes('stopGame'), dialog.steps.join('\n'));
   assert.deepEqual(dialog.steps.filter((entry) => /^(refreshServerInfo|showApps)/.test(entry)), ['refreshServerInfo', 'showApps']);
   // The app wasn't quit (599: it still runs): the PC goes off all the same
-  assert.deepEqual(dialog.steps.filter((entry) => /^(quitApp|message|dismissSnackbar)/.test(entry)), [
-    'message for 120 s: Quitting the app on %1$s...', 'quitApp 120 s', 'dismissSnackbar',
+  assert.deepEqual(dialog.steps.filter((entry) => /^(quitApp|message|dismissSnackbar|endSnackbarMessage)/.test(entry)), [
+    'message until the answer, at most 120 s: Quitting the app on %1$s...', 'quitApp 120 s', 'endSnackbarMessage: Quitting the app on %1$s...',
     'message: The app on %1$s couldn\'t be quit. The PC shuts down in about %2$s seconds anyway.']);
 });
 

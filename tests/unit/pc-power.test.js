@@ -71,15 +71,17 @@ const COUNTDOWN = {
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 // Load menus.js and remote_controller.js with a running stream (launch 5 of GAMING-PC), the clock, a module stub that
-// records its calls with their times, the snackbar messages (with the timeout of snackbarLogFor()), and the times at which
-// the message that shows was ended (dismissSnackbar() of index.js). options.video is the video element of the page,
-// options.host the host of the stream. hosts holds the PCs that getHostByUid() of index.js finds, by unique ID.
+// records its calls with their times, the snackbar messages (with the timeout of snackbarLogFor() and
+// snackbarLogUntilAnswer(), which marks its own), the times at which the message that shows was ended (dismissSnackbar()
+// of index.js), and the messages that endSnackbarMessage() ended alone (ended). options.video is the video element of
+// the page, options.host the host of the stream. hosts holds the PCs that getHostByUid() of index.js finds, by unique ID.
 function loadPower(options) {
   const opts = options || {};
   const clock = createClock();
   const calls = [];
   const messages = [];
   const dismissals = [];
+  const ended = [];
   const state = { textAnswer: 0 };
   const hosts = {};
   const record = (text) => calls.push({ at: clock.now(), text });
@@ -119,7 +121,13 @@ function loadPower(options) {
       snackbarLog: (key, ...args) => messages.push({ at: clock.now(), text: translate(key, args) }),
       snackbarLogLong: (key, ...args) => messages.push({ at: clock.now(), long: true, text: translate(key, args) }),
       snackbarLogFor: (timeout, key, ...args) => messages.push({ at: clock.now(), timeout, text: translate(key, args) }),
+      snackbarLogUntilAnswer: (timeout, key, ...args) => {
+        const message = { at: clock.now(), timeout, untilAnswer: true, text: translate(key, args) };
+        messages.push(message);
+        return message;
+      },
       dismissSnackbar: () => dismissals.push(clock.now()),
+      endSnackbarMessage: (message) => ended.push({ at: clock.now(), text: message.text }),
       cancelStreamLaunch: () => record('cancelStreamLaunch'),
       QUIT_APP_TIMEOUT_MS: 30000,
       getHostByUid: (uid) => hosts[uid],
@@ -127,7 +135,7 @@ function loadPower(options) {
   });
   const ctx = platform.context;
   return {
-    platform, ctx, clock, calls, messages, dismissals, state, doc, hosts,
+    platform, ctx, clock, calls, messages, dismissals, ended, state, doc, hosts,
     // The calls without their times, and those since a time
     sent: (since) => calls.filter((call) => call.at >= (since || 0)).map((call) => call.text),
     keysAndText: () => calls.filter((call) => /^(key|text) /.test(call.text)).map((call) => call.text),
@@ -696,13 +704,17 @@ test('the end after Enter quits the app once, waiting until 30 s after the PC sh
     power.ctx.quitAppForPcPower(Object.assign({}, end, { host }), null);
     // One /cancel, which may take until 30 s after the PC should have gone off (Enter at 2.8 s + 90 s + 30 s - 3.8 s)
     assert.deepEqual(host.quits.map((quit) => quit.limitMs), [119000], kind);
-    // Its message shows for as long, after the message of the command that may still show
-    assert.deepEqual(power.messages.slice(-1), [{ at: 3800, timeout: 119000, text: 'Quitting the app on GAMING-PC...' }], kind);
+    // Its message shows for as long, after the message of the command that may still show, and gives way to a message
+    // that comes meanwhile (snackbarLogUntilAnswer() of index.js), e.g. the refusal of a start to the PC
+    assert.deepEqual(power.messages.slice(-1), [{ at: 3800, timeout: 119000, untilAnswer: true, text: 'Quitting the app on GAMING-PC...' }], kind);
+    const dismissals = power.dismissals.length;
     // Sunshine answers once the undo commands of the app ran, here 21 s later: the PC goes off in about 70 s
     power.clock.advance(21000);
     host.quits[0].resolve(true);
     await tick();
-    assert.deepEqual(power.dismissals.slice(-1), [24800], kind + ': the message of the quit ends at once');
+    // The message of the quit ends at once, and only it: dismissSnackbar() would drop the messages that came meanwhile
+    assert.deepEqual(power.ended, [{ at: 24800, text: 'Quitting the app on GAMING-PC...' }], kind + ': the message of the quit ends at once');
+    assert.equal(power.dismissals.length, dismissals, kind + ': nothing else ends');
     assert.deepEqual(power.messages.slice(-1), [{ at: 24800, long: true, text: kind === 'restart' ?
       'GAMING-PC restarts in about 70 seconds. To cancel, close the command prompt window on the PC.' :
       'GAMING-PC shuts down in about 70 seconds. To cancel, close the command prompt window on the PC.' }], kind);
