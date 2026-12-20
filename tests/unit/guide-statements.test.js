@@ -1160,9 +1160,9 @@ test('the guide describes the keys of a stream as the code handles them', () => 
     'A USB mouse gets the stream with its first click, and its wheel also scrolls sideways'].forEach((text) => {
     assert.ok(section.indexOf(text) > 0, text);
   });
-  // After a command of Shut down or restart the PC from the PC list, the stream has no lock yet
-  assert.ok(GUIDE.indexOf('If the first key does nothing on the PC, it gave the stream the keys (see [Stream Menu and app menu](#stream-menu-and-app-menu)): press it again. ' +
-    'Avoid RETURN there: it sends Esc, which can cancel the question.') > 0);
+  // Since 2.3.10 no key goes to the PC after a command of Shut down or restart the PC, whose stream ends 1 s later: the
+  // guide no longer says how to answer Windows in that stream
+  assert.equal(GUIDE.indexOf('If the first key does nothing on the PC, it gave the stream the keys'), -1);
   // Esc and the modifier keys leave the lock to the next key (their keydown is no user gesture), and a held S or Q of
   // Ctrl + Alt + Shift acts once
   const index = read('wasm/platform/index.js');
@@ -1186,10 +1186,72 @@ test('the guide describes Shut down or restart the PC as menus.js does it, and t
   assert.ok(start > GUIDE.indexOf('## Stream Menu and app menu') && start < GUIDE.indexOf('## Finding your bitrate'), 'the section is part of the Stream Menu chapter');
   const section = GUIDE.slice(start, GUIDE.indexOf('## Finding your bitrate'));
   // The commands, the way they are typed, the waits and the cases where it can't work
-  ['`shutdown /s /t 0`', '`shutdown /r /t 0`', 'Windows key + R', '2 seconds later', 'half a second later it presses Enter', 'lock screen',
-    'Without `/f`', 'its app named *Desktop*', 'the countdown runs for 5 seconds', 'RETURN cancels', 'closes *Run* with Esc'].forEach((text) => {
+  ['`cmd /c timeout /t 90 /nobreak >nul & shutdown /s /t 0`', '`cmd /c timeout /t 90 /nobreak >nul & shutdown /r /t 0`', 'Windows key + R',
+    '2 seconds later', 'half a second later it presses Enter', 'lock screen', 'Without `/f`', 'its app named *Desktop*',
+    'the countdown runs for 5 seconds', 'Until Enter RETURN cancels', 'closes *Run* with Esc'].forEach((text) => {
     assert.ok(section.indexOf(text) > 0, text);
   });
+  // Since 2.3.10: the wait on the PC, the end of the stream, the quit of the app and why, how to cancel after Enter, the
+  // start guard and the check whether the PC is still on, with the waits of menus.js
+  const constant = (name) => Number(new RegExp('(?:var|const) ' + name + ' = (\\d+);').exec(menus)[1]);
+  assert.equal(constant('PC_POWER_DELAY_S'), 90);
+  assert.equal(constant('PC_POWER_QUIT_DELAY_MS'), 1000);
+  assert.equal(constant('PC_POWER_OFF_GRACE_MS'), 30000);
+  assert.equal(constant('PC_POWER_STILL_ON_CHECK_MS'), 60000);
+  assert.match(menus, /const seconds = Math\.round\(\(offAt - performance\.now\(\)\) \/ 5000\) \* 5;/);
+  ['Since 2.3.10 the command waits 90 seconds on the PC', 'Until the stream ends, the keys of the remote, the controllers and the mouse don\'t reach the PC',
+    '1 second after Enter the TV ends the stream itself, whatever app or game it shows, and the PC list shows.',
+    'Sunshine answers once it ran the undo commands of the app', 'the TV waits for the answer until 30 seconds after that',
+    'counted from Enter and rounded to 5 seconds', 'closing it cancels the shutdown or restart, also after Enter',
+    'but a time above 0 implies `/f`', 'Windows asks on the PC itself', 'For about 2 minutes after Enter (until 30 seconds after the PC should have gone off)',
+    'Its app list, *Wake PC*, its details, *Quit app on the PC* and the other PCs work as usual.', 'Moonlight Plus forgets it when it restarts',
+    'About 2.5 minutes after Enter (60 seconds after the PC should have gone off)', 'Not after a restart',
+    'After Enter it goes on as from the Stream Menu: the TV ends the stream 1 second later'].forEach((text) => {
+    assert.ok(section.indexOf(text) > 0, text);
+  });
+  // The messages as the app shows them (en-US.json), with the example name and the seconds of the guide
+  const english = JSON.parse(read('wasm/static/locales/en-US.json'));
+  const shown = (key, ...values) => {
+    assert.equal(english[key], key, key);
+    return values.reduce((text, value, i) => text.replace('%' + (i + 1) + '$s', value), key);
+  };
+  [shown('%1$s quits the app and shuts down in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED', 'GAMING-PC', 90),
+    shown('Quitting the app on %1$s...', 'GAMING-PC'),
+    shown('%1$s shuts down in about %2$s seconds. To cancel, close the command prompt window on the PC.', 'GAMING-PC', 85),
+    shown('The app on %1$s couldn\'t be quit. The PC shuts down in about %2$s seconds anyway.', 'GAMING-PC', 85),
+    shown('%1$s is shutting down.', 'GAMING-PC'),
+    shown('%1$s is about to shut down. Start a stream once it is back on.', 'GAMING-PC'),
+    shown('%1$s hasn\'t shut down. If Windows asks about open apps, answer on the PC.', 'GAMING-PC')].forEach((text) => {
+    assert.ok(section.indexOf('*' + text + '*') > 0, text);
+  });
+  // The restart variants that the guide names in brackets
+  ['%1$s quits the app and restarts in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    '%1$s restarts in about %2$s seconds. To cancel, close the command prompt window on the PC.',
+    'The app on %1$s couldn\'t be quit. The PC restarts in about %2$s seconds anyway.', '%1$s is restarting.',
+    '%1$s is about to restart. Start a stream once it is back on.'].forEach((key) => {
+    assert.equal(english[key], key, key);
+  });
+  ['(or *restarts in about …*)', '(or *is restarting.*)', '(or *is about to restart.*)'].forEach((text) => {
+    assert.ok(section.indexOf(text) > 0, text);
+  });
+  // The troubleshooting rows quote the beginnings of the messages, and the time in which the Stream Menu doesn't open
+  // is the sum of the waits until the end of the stream: 0.3 + 2 + 0.5 + 1 s from the Stream Menu, 5 + 2 + 0.5 + 1 s
+  // from the PC list
+  const table = guideSection('## Troubleshooting');
+  ['| "… shuts down in about … seconds. To cancel, close the command prompt window on the PC." (or "restarts in about …") |',
+    '| "The app on … couldn\'t be quit. The PC shuts down in about … seconds anyway." (or "restarts in about …") |',
+    '| "… is shutting down." or "… is restarting." | The quit of the app was answered less than 5 seconds before the PC goes off, or not in time',
+    '| "… is about to shut down. Start a stream once it is back on." (or "is about to restart.") | For about 2 minutes after',
+    '| "… hasn\'t shut down. If Windows asks about open apps, answer on the PC." | The PC still answers about 2.5 minutes after the shutdown command'].forEach((text) => {
+    assert.ok(table.indexOf(text) > 0, text);
+  });
+  assert.equal(GUIDE.indexOf('The stream still runs 30 seconds after the command.'), -1, 'the hint of 2.3.9 is gone');
+  const untilEnd = (first) => Math.round((first + constant('PC_POWER_TYPE_DELAY_MS') + constant('PC_POWER_ENTER_DELAY_MS') + constant('PC_POWER_QUIT_DELAY_MS')) / 1000);
+  assert.deepEqual([untilEnd(constant('PC_POWER_MENU_DELAY_MS')), untilEnd(constant('PC_POWER_LIST_DELAY_MS'))], [4, 9]);
+  assert.ok(table.indexOf('From *Shut down or restart the PC* until the stream ends about 4 seconds later (from the PC list about 9, counted from the picture)') > 0);
+  // The controllers wait as long (CONTROLLERS.md)
+  assert.ok(read('docs/CONTROLLERS.md').indexOf('the PC gets no controller input either until the stream ends, which the TV does 1 second after the command ' +
+    '(about 4 seconds; from the PC list about 9, counted from the picture)') > 0);
   // Since 2.3.10 each command waits 90 s in a window of the command prompt, and the TV ends the stream 1 s after Enter
   assert.ok(menus.indexOf('const PC_POWER_DELAY_S = 90;') > 0);
   assert.ok(menus.indexOf("shutdown: 'cmd /c timeout /t ' + PC_POWER_DELAY_S + ' /nobreak >nul & shutdown /s /t 0',") > 0);
