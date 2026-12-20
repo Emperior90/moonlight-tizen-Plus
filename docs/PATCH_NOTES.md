@@ -2,7 +2,7 @@
 
 What changed in each version of Moonlight Plus, in short, newest first.
 
-- [2.3.10](#2310): pre-release, everything of 2.3.9 and 2.3.8
+- [2.3.10](#2310): pre-release, a shutdown or restart of the PC that quits the app first, with everything of 2.3.9 and 2.3.8
 - [2.3.9](#239): pre-release, four fixes of the Moonlight streaming library, an address field without autocorrect and a clearer log, with everything of 2.3.8
 - [2.3.8](#238): pre-release, full statistics that rewrite only what changed, one switch less, and the Video Settings in the guide
 - [2.3.7](#237): 2026-11-30, a lighter sound decoder, fewer clock readings, correct repairs of frames with Sunshine's packet size limit and two new switches
@@ -28,11 +28,25 @@ What changed in each version of Moonlight Plus, in short, newest first.
 
 ## 2.3.10
 
-*Pre-release, in testing.* The changes of the pre-releases 2.3.9 and 2.3.8, which are still in testing.
+*Pre-release, in testing.* Shutting down or restarting the PC now quits the app on it first and waits 90 seconds, with the changes of 2.3.9 and 2.3.8.
 
 > **Install:** by hand over 2.3.9 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
 >
-> **Tested:** with simulated TVs and hosts only.
+> **Tested:** with simulated TVs and hosts only; the wait and the window of the command prompt need a Windows PC.
+
+### Changed
+
+- *Shut down or restart the PC* types a command that waits 90 seconds on the PC before it goes off
+- Right after it the TV ends the stream and quits the app on the PC, so that Sunshine undoes its changes first
+- This avoids a black screen at the next start, e.g. on a PC that streams on a virtual display
+- A window of the command prompt shows on the PC meanwhile: closing it cancels the shutdown or restart
+- A message then says in about how many seconds the PC goes off, or that the app couldn't be quit
+- For about 2 minutes after the command no stream starts to that PC: it would redo what the quit undid
+- If a PC that should have shut down still answers after 2.5 minutes, a message says so
+
+### Removed
+
+- The hint 30 seconds after the command, and answering Windows in the stream: Windows now asks on the PC
 
 ### Also in this version
 
