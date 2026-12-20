@@ -894,13 +894,16 @@ function removeStreamView() {
 // wait for it. The polling of the PC list shows the PC offline once it is down, and online again after a restart. The
 // app on the PC is quit once, here and nowhere else (also after 'Quit app on the PC'), and its messages say when the PC
 // goes off and how to cancel it (quitAppForPcPower() in menus.js). With a dialog over the stream, the app list shows as
-// usual.
+// usual. The view and the quit each on its own (runGuarded()): the quit lets the host run the undo commands of the app
+// before the PC goes off, so an error in the view must not keep it from going out.
 function leaveStreamViewToHosts(host, end) {
   if (window.isDialogOpen) {
-    leaveStreamView(host, false);
+    runGuarded('leaveStreamView', function() { leaveStreamView(host, false); });
   } else {
-    removeStreamView();
-    showHosts();
+    runGuarded('showHosts', function() {
+      removeStreamView();
+      showHosts();
+    });
   }
   if (typeof quitAppForPcPower === 'function') {
     runGuarded('quitAppForPcPower', function() { quitAppForPcPower(end, host); });

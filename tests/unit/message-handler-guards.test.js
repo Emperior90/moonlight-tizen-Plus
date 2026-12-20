@@ -3,7 +3,8 @@
 // Checks the JavaScript side of the handlers that the native code reaches (wasm/platform/messages.js): a handler that
 // throws is logged and the app goes on. handleMessage() catches what a branch throws, and the end of a stream runs each
 // of its steps on its own, so that an error in closeStreamMenu() or in one of the steps of leaveStreamView() no longer
-// leaves the app in the stream view without a message. handlePromiseMessage() takes the callback of a request off the
+// leaves the app in the stream view without a message, and since 2.3.10 an error in the view after the power command of
+// the PC doesn't keep the app on the PC from being quit. handlePromiseMessage() takes the callback of a request off the
 // list before it calls it, and only logs an answer that no request waits for any more. The native side wraps the
 // calls themselves (unit/em-asm-guards.test.js).
 
@@ -216,6 +217,39 @@ test('the PC list says when the PC goes off once the app on it was quit, and a d
   assert.deepEqual(dialog.steps.filter((entry) => /^(quitApp|message|dismissSnackbar|endSnackbarMessage)/.test(entry)), [
     'message until the answer, at most 120 s: Quitting the app on %1$s...', 'quitApp 120 s', 'endSnackbarMessage: Quitting the app on %1$s...',
     'message: The app on %1$s couldn\'t be quit. The PC shuts down in about %2$s seconds anyway.']);
+});
+
+test('an error while the PC list or the app list shows after the power command still quits the app on the PC, which then says so', async () => {
+  // The quit runs the undo commands of the app before the PC goes off, so the view of the end can't keep it from
+  // running: without a dialog the PC list (showHosts()), with one the app list (leaveStreamView(), whose refresh of the
+  // server info throws here)
+  for (const dialogOpen of [false, true]) {
+    const app = loadMessages([]);
+    const context = app.platform.context;
+    const host = makeQuitHost(app.steps, Promise.resolve(true));
+    host.refreshServerInfo = () => {
+      app.steps.push('refreshServerInfo');
+      throw new Error('refreshServerInfo is broken');
+    };
+    context.isDialogOpen = dialogOpen;
+    context.streamLaunchHost = host;
+    context.endPcPowerCommand = () => ({ ending: 'off', kind: 'shutdown', host, sentAt: context.performance.now() });
+    context.showHosts = () => {
+      app.steps.push('showHosts');
+      throw new Error('showHosts is broken');
+    };
+    context.stopGame = () => app.steps.push('stopGame');
+    const name = dialogOpen ? 'with a dialog' : 'without a dialog';
+    assert.doesNotThrow(() => app.platform.get('handleMessage')('streamTerminated: 0'), name);
+    await tick();
+    assert.deepEqual(app.steps.filter((entry) => /^(showHosts|refreshServerInfo|stopGame|quitApp|message|endSnackbarMessage)/.test(entry)), [
+      dialogOpen ? 'refreshServerInfo' : 'showHosts', 'message until the answer, at most 120 s: Quitting the app on %1$s...', 'quitApp 120 s',
+      'endSnackbarMessage: Quitting the app on %1$s...',
+      'message: %1$s shuts down in about %2$s seconds. To cancel, close the command prompt window on the PC.'], name);
+    assert.equal(app.errors().length, 1, name);
+    assert.match(app.errors()[0], dialogOpen ? /Error: leaveStreamView failed: Error: refreshServerInfo is broken/ :
+      /Error: showHosts failed: Error: showHosts is broken/, name);
+  }
 });
 
 test('a session of the PC list that launched its app quits it at an end before the command, unless the stream starts once more', () => {

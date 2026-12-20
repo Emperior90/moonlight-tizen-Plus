@@ -839,9 +839,9 @@ test('while the app on the PC is quit after Enter, a refused start to the PC sho
   const refused = 'GAMING-PC is about to shut down. Start a stream once it is back on.';
   try {
     // What the snackbar shows on the screen, and each message that slid in, in turn: a message that only waited in the
-    // queue of the snackbar and was dropped from it never shows (2.3.10 in testing dropped every message that came during
-    // the quit when Sunshine answered). An observer of the snackbar notes them, since the quit shows only for a moment
-    // here, which a poll could miss.
+    // queue of the snackbar and was dropped from it never shows (the first draft of the quit, which ended its message with
+    // dismissSnackbar(), dropped every message that came during the quit when Sunshine answered). An observer of the
+    // snackbar notes them, since the quit shows only for a moment here, which a poll could miss.
     const shown = () => app.page.evaluate(() => {
       const snackbar = document.getElementById('snackbar');
       return snackbar.classList.contains('mdl-snackbar--active') ? snackbar.querySelector('.mdl-snackbar__text').textContent : '';
