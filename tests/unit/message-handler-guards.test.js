@@ -40,6 +40,9 @@ function loadMessages(throwing) {
     globals: {
       t: (key) => key,
       snackbarLogLong: (key) => steps.push('message: ' + key),
+      snackbarLogFor: (timeoutMs, key) => steps.push('message for ' + Math.round(timeoutMs / 1000) + ' s: ' + key),
+      dismissSnackbar: () => steps.push('dismissSnackbar'),
+      QUIT_APP_TIMEOUT_MS: 30000,
       $: jquery,
       Rumble: { stopAll: step('Rumble.stopAll'), play: step('Rumble.play') },
       setTvScreenSaver: step('setTvScreenSaver'),
@@ -125,41 +128,88 @@ test('an error in endPcPowerCommand() at the end of a stream still leaves the st
   assert.match(app.errors()[0], /Error: endPcPowerCommand failed: Error: endPcPowerCommand is broken/);
 });
 
-test('the end of a stream after the power command of the PC goes to the PC list without the error, the retry or the reconnect', () => {
-  for (const [ending, code, message] of [['pc', -100, 'message: %1$s is shutting down.'], ['pc', 0, 'message: %1$s is restarting.'], ['tv', -1, null]]) {
+// A PC of the test whose quitApp() (/cancel) records its limit and answers as the test says
+function makeQuitHost(steps, answer) {
+  return {
+    hostname: 'GAMING-PC',
+    quitApp: (limitMs) => {
+      steps.push('quitApp ' + Math.round(limitMs / 1000) + ' s');
+      return answer || new Promise(() => {});
+    },
+    refreshServerInfo: () => {
+      steps.push('refreshServerInfo');
+      return Promise.resolve(true);
+    },
+  };
+}
+
+// Settle the pending promise callbacks
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('the end of a stream after the power command of the PC goes to the PC list, quits the app once and has no error, retry or reconnect', () => {
+  // Any end after Enter: also one with the code of a start once more (-100), of the video player of the TV (-200), or
+  // after 'Quit app on the PC', whose /cancel of stopGame() would be a second one
+  for (const [code, quitAppAfterStream] of [[-100, false], [0, false], [-1, false], [-200, false], [0, true]]) {
     const app = loadMessages([]);
     const context = app.platform.context;
+    const host = makeQuitHost(app.steps);
     context.endPcPowerCommand = (errorCode) => {
       app.steps.push('endPcPowerCommand ' + errorCode);
-      return { ending, kind: message && message.indexOf('restarting') >= 0 ? 'restart' : 'shutdown', host: { hostname: 'GAMING-PC' } };
+      // Enter a moment ago: the quit may wait until 30 s after the PC should be off, 120 s from now
+      return { ending: 'off', kind: 'shutdown', host, sentAt: context.performance.now() };
     };
     context.showHosts = () => app.steps.push('showHosts');
     context.retryStreamStart = () => app.steps.push('retryStreamStart');
     context.resumeStreamAfterSettingsChange = () => app.steps.push('resumeStreamAfterSettingsChange');
+    context.stopGame = () => app.steps.push('stopGame');
     context.pendingStreamRestart = { bitrateMbps: 20 };
+    context.quitAppAfterStream = quitAppAfterStream;
     app.platform.get('handleMessage')('streamTerminated: ' + code);
+    const name = code + (quitAppAfterStream ? ' after Quit app' : '');
     assert.deepEqual(app.steps, ['closeStreamMenu', 'endPcPowerCommand ' + code, 'Rumble.stopAll', 'setTvScreenSaver', 'stopAudioScheduler',
-      '#connection-warnings, #performance-stats display none', '#loadingSpinner display none', '#wasm_module display none', 'showHosts']
-      .concat(message ? [message] : []), ending + ' ' + code);
-    assert.equal(context.pendingStreamRestart, null);
-    assert.deepEqual(app.errors(), []);
+      '#connection-warnings, #performance-stats display none', '#loadingSpinner display none', '#wasm_module display none', 'showHosts',
+      'message for 120 s: Quitting the app on %1$s...', 'quitApp 120 s'], name);
+    assert.equal(context.pendingStreamRestart, null, name);
+    assert.equal(context.quitAppAfterStream, false, name);
+    assert.deepEqual(app.errors(), [], name);
   }
 });
 
-test('the PC list says at once that the PC shuts down or restarts, in a sentence of its own for a PC without a name', () => {
-  for (const [hostname, kind, message] of [['GAMING-PC', 'shutdown', 'message: %1$s is shutting down.'], ['', 'shutdown', 'message: The PC is shutting down.'],
-    ['', 'restart', 'message: The PC is restarting.']]) {
-    const app = loadMessages([]);
-    const context = app.platform.context;
-    context.streamLaunchHost = { hostname: '' };
-    context.endPcPowerCommand = () => ({ ending: 'pc', kind, host: { hostname } });
-    context.showHosts = () => app.steps.push('showHosts');
-    // The message that still shows (the command sent, the hint) ends first
-    context.dismissSnackbar = () => app.steps.push('dismissSnackbar');
-    app.platform.get('handleMessage')('streamTerminated: 0');
-    assert.deepEqual(app.steps.slice(-3), ['showHosts', 'dismissSnackbar', message], hostname + ' ' + kind);
-    assert.deepEqual(app.errors(), []);
-  }
+test('the PC list says when the PC goes off once the app on it was quit, and a dialog over the stream gets the app list', async () => {
+  const app = loadMessages([]);
+  const context = app.platform.context;
+  const host = makeQuitHost(app.steps, Promise.resolve(true));
+  context.endPcPowerCommand = () => ({ ending: 'off', kind: 'restart', host, sentAt: context.performance.now() });
+  context.showHosts = () => app.steps.push('showHosts');
+  app.platform.get('handleMessage')('streamTerminated: 0');
+  await tick();
+  assert.deepEqual(app.steps.slice(-4), ['message for 120 s: Quitting the app on %1$s...', 'quitApp 120 s', 'dismissSnackbar',
+    'message: %1$s restarts in about %2$s seconds. To cancel, close the command prompt window on the PC.']);
+  assert.deepEqual(app.errors(), []);
+
+  // A dialog shows over the stream: the app list of the PC, as at another end, with the one quit of the command
+  const dialog = loadMessages([]);
+  const dialogContext = dialog.platform.context;
+  const dialogHost = makeQuitHost(dialog.steps, Promise.reject(599));
+  dialogContext.isDialogOpen = true;
+  dialogContext.streamLaunchHost = dialogHost;
+  dialogContext.endPcPowerCommand = () => ({ ending: 'off', kind: 'shutdown', host: dialogHost, sentAt: dialogContext.performance.now() });
+  dialogContext.showHosts = () => dialog.steps.push('showHosts');
+  dialogContext.stopGame = () => dialog.steps.push('stopGame');
+  dialogContext.showApps = () => {
+    dialog.steps.push('showApps');
+    return Promise.resolve();
+  };
+  dialogContext.Navigation = { switch() {}, change() {} };
+  dialogContext.Views = { Apps: {} };
+  dialog.platform.get('handleMessage')('streamTerminated: 0');
+  await tick();
+  assert.ok(!dialog.steps.includes('showHosts') && !dialog.steps.includes('stopGame'), dialog.steps.join('\n'));
+  assert.deepEqual(dialog.steps.filter((entry) => /^(refreshServerInfo|showApps)/.test(entry)), ['refreshServerInfo', 'showApps']);
+  // The app wasn't quit (599: it still runs): the PC goes off all the same
+  assert.deepEqual(dialog.steps.filter((entry) => /^(quitApp|message|dismissSnackbar)/.test(entry)), [
+    'message for 120 s: Quitting the app on %1$s...', 'quitApp 120 s', 'dismissSnackbar',
+    'message: The app on %1$s couldn\'t be quit. The PC shuts down in about %2$s seconds anyway.']);
 });
 
 test('a session of the PC list that launched its app quits it at an end before the command, unless the stream starts once more', () => {

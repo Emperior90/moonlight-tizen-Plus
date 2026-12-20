@@ -127,16 +127,45 @@ test('the panels of the Stream Menu and the power command use the German names, 
   assert.equal(german['Shut down or restart the PC…'], 'PC herunterfahren oder neu starten …');
   // Two verbs, not a verb and a noun
   assert.equal(german['Shut down or restart the PC?'], 'Herunterfahren oder neu starten?');
-  ['%1$s shuts down in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED',
-    '%1$s restarts in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED',
-    'The PC shuts down in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED',
-    'The PC restarts in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED'].forEach((key) => {
-    assert.ok(german[key].endsWith('Abbrechen (z. B. beim Sperrbildschirm): RETURN oder rote Taste'), key);
+  // The countdowns since 2.3.10, whose seconds come from PC_POWER_DELAY_S of menus.js
+  assert.deepEqual([
+    '%1$s quits the app and shuts down in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    'The PC quits the app and shuts down in %1$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    '%1$s quits the app and restarts in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    'The PC quits the app and restarts in %1$s seconds. To cancel (e.g. on the lock screen): RETURN or RED'].map((key) => german[key]), [
+    '%1$s beendet die App und fährt in %2$s Sekunden herunter. Abbrechen (z. B. beim Sperrbildschirm): RETURN oder rote Taste',
+    'Der PC beendet die App und fährt in %1$s Sekunden herunter. Abbrechen (z. B. beim Sperrbildschirm): RETURN oder rote Taste',
+    '%1$s beendet die App und startet in %2$s Sekunden neu. Abbrechen (z. B. beim Sperrbildschirm): RETURN oder rote Taste',
+    'Der PC beendet die App und startet in %1$s Sekunden neu. Abbrechen (z. B. beim Sperrbildschirm): RETURN oder rote Taste',
+  ]);
+  // After the end of the stream: when the PC goes off and how to cancel it, the app that couldn't be quit, no stream
+  // meanwhile, and a PC that is still on; the command prompt is the "Eingabeaufforderung" of a German Windows
+  assert.deepEqual([
+    '%1$s shuts down in about %2$s seconds. To cancel, close the command prompt window on the PC.',
+    '%1$s restarts in about %2$s seconds. To cancel, close the command prompt window on the PC.',
+    'The app on %1$s couldn\'t be quit. The PC shuts down in about %2$s seconds anyway.',
+    'The app on %1$s couldn\'t be quit. The PC restarts in about %2$s seconds anyway.',
+    '%1$s is about to shut down. Start a stream once it is back on.',
+    '%1$s is about to restart. Start a stream once it is back on.',
+    '%1$s hasn\'t shut down. If Windows asks about open apps, answer on the PC.',
+    '%1$s is shutting down.',
+    '%1$s is restarting.'].map((key) => german[key]), [
+    '%1$s fährt in etwa %2$s Sekunden herunter. Zum Abbrechen schließe am PC das Fenster der Eingabeaufforderung.',
+    '%1$s startet in etwa %2$s Sekunden neu. Zum Abbrechen schließe am PC das Fenster der Eingabeaufforderung.',
+    'Die App auf %1$s konnte nicht beendet werden. Der PC fährt trotzdem in etwa %2$s Sekunden herunter.',
+    'Die App auf %1$s konnte nicht beendet werden. Der PC startet trotzdem in etwa %2$s Sekunden neu.',
+    '%1$s fährt gleich herunter. Starte einen Stream erst, wenn er wieder an ist.',
+    '%1$s startet gleich neu. Starte einen Stream erst, wenn er wieder an ist.',
+    '%1$s ist nicht heruntergefahren. Wenn Windows nach offenen Apps fragt, antworte am PC.',
+    '%1$s wird heruntergefahren.',
+    '%1$s wird neu gestartet.',
+  ]);
+  // The texts of 2.3.9 and before are gone: the countdown "in a few seconds", the hint after 30 s, and the sentences of a
+  // PC without a name at the end of the stream, which no path reaches any more
+  ['%1$s shuts down in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED', 'The PC is shutting down.', 'The PC is restarting.',
+    'The PC hasn\'t shut down. If Windows asks about open apps, answer on the PC. If nothing happened, switch to the desktop and try again.'].forEach((key) => {
+    assert.equal(german[key], undefined, key);
   });
-  // A host without a name: a sentence of its own with the PC as its subject, not the dative of 'the PC'
-  assert.equal(german['The PC shuts down in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED'].indexOf('Der PC wird gleich heruntergefahren.'), 0);
-  assert.equal(german['The PC is shutting down.'], 'Der PC wird heruntergefahren.');
-  assert.equal(german['The PC is restarting.'], 'Der PC wird neu gestartet.');
   // The menu entry of the app list in its German name, quoted
   const notListed = german['%1$s runs an app that isn\'t in its app list. Quit it first with "Quit app on the PC", then try again.'];
   assert.ok(notListed.indexOf('„' + german['Quit app on the PC'] + '“') > 0 && /Beende /.test(notListed), notListed);

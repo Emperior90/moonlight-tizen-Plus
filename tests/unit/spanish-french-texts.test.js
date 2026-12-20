@@ -232,24 +232,46 @@ test('a line without an entry says "none" in the gender of its noun, as a text o
 
 test('the panels of the Stream Menu and the power command: the no-break space of French, the colour key in a sentence, comando in Spanish', () => {
   const k11 = 'Only for a Windows PC that shows its desktop or a game, not the lock screen. Moonlight Plus opens Run (Windows key + R) and types the command. If an app has unsaved work, Windows asks first. Some games block the Windows key: switch to the desktop first (Alt + Tab).';
-  const countdowns = ['%1$s shuts down in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED',
-    '%1$s restarts in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED',
-    'The PC shuts down in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED',
-    'The PC restarts in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED'];
+  const countdowns = ['%1$s quits the app and shuts down in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    '%1$s quits the app and restarts in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    'The PC quits the app and shuts down in %1$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    'The PC quits the app and restarts in %1$s seconds. To cancel (e.g. on the lock screen): RETURN or RED'];
   ['RETURN or B: back to the Stream Menu', 'Shut down or restart the PC?', k11].concat(countdowns).forEach((key) => {
     assert.ok(!/[^ ][:?]/.test(french[key]) && / [:?]/.test(french[key]), 'fr: ' + french[key]);
   });
   countdowns.forEach((key) => {
     assert.ok(spanish[key].endsWith('Para cancelar (p. ej., en la pantalla de bloqueo): RETURN o botón rojo'), key);
     assert.ok(french[key].endsWith('Pour annuler (par exemple sur l’écran de verrouillage) : RETURN ou touche rouge'), key);
+    // The app is quit first: "cerrar la aplicación" and "fermer l’application", as for 'Quit app on the PC'
+    assert.ok(spanish[key].indexOf('cerrará la aplicación y se ') > 0, 'es: ' + spanish[key]);
+    assert.ok(french[key].indexOf('fermera l’application et ') > 0, 'fr: ' + french[key]);
+  });
+  // After the end of the stream: tú and vous, the command prompt of Windows by its name in each language, and no
+  // punctuation that would need the no-break space of French
+  const afterEnd = ['%1$s shuts down in about %2$s seconds. To cancel, close the command prompt window on the PC.',
+    '%1$s restarts in about %2$s seconds. To cancel, close the command prompt window on the PC.',
+    'The app on %1$s couldn\'t be quit. The PC shuts down in about %2$s seconds anyway.',
+    'The app on %1$s couldn\'t be quit. The PC restarts in about %2$s seconds anyway.',
+    '%1$s is about to shut down. Start a stream once it is back on.',
+    '%1$s is about to restart. Start a stream once it is back on.',
+    '%1$s hasn\'t shut down. If Windows asks about open apps, answer on the PC.'];
+  assert.equal(spanish[afterEnd[0]], '%1$s se apagará en unos %2$s segundos. Para cancelarlo, cierra en el PC la ventana del símbolo del sistema.');
+  assert.equal(french[afterEnd[0]], '%1$s s’éteindra dans environ %2$s secondes. Pour annuler, fermez la fenêtre de l’invite de commandes sur le PC.');
+  assert.equal(spanish[afterEnd[4]], '%1$s está a punto de apagarse. Inicia una transmisión cuando vuelva a estar encendido.');
+  assert.equal(french[afterEnd[4]], '%1$s va bientôt s’éteindre. Lancez un streaming une fois qu’il sera de nouveau allumé.');
+  assert.equal(spanish[afterEnd[6]], '%1$s no se ha apagado. Si Windows pregunta por aplicaciones abiertas, responde en el PC.');
+  assert.equal(french[afterEnd[6]], '%1$s ne s’est pas éteint. Si Windows pose une question sur les applications ouvertes, répondez sur le PC.');
+  afterEnd.forEach((key) => {
+    assert.ok(!/'/.test(french[key]) && !/[:;!?]/.test(french[key]), 'fr: ' + french[key]);
+    assert.ok(!/\busted\b/i.test(spanish[key]), 'es: ' + spanish[key]);
   });
   assert.equal(spanish['Shut down or restart the PC?'], '¿Apagar o reiniciar el PC?');
   // Unsaved work comes first, so that the sentence can't be read as 'Windows asks whether …'
   assert.ok(spanish[k11].indexOf('Si una aplicación tiene cambios sin guardar, Windows pregunta antes.') > 0, spanish[k11]);
   assert.ok(french[k11].indexOf('Si une application a des modifications non enregistrées, Windows demande d’abord confirmation.') > 0, french[k11]);
   // A host without a name: a sentence of its own that starts with a capital letter
-  assert.equal(spanish['The PC is shutting down.'], 'El PC se está apagando.');
-  assert.equal(french['The PC is shutting down.'], 'Le PC s’éteint.');
+  assert.ok(spanish[countdowns[2]].indexOf('El PC cerrará') === 0, spanish[countdowns[2]]);
+  assert.ok(french[countdowns[2]].indexOf('Le PC fermera') === 0, french[countdowns[2]]);
   // The menu entry of the app list in its name of each language, quoted as the language does
   const notListed = '%1$s runs an app that isn\'t in its app list. Quit it first with "Quit app on the PC", then try again.';
   assert.ok(spanish[notListed].indexOf('«' + spanish['Quit app on the PC'] + '»') > 0, spanish[notListed]);

@@ -147,3 +147,25 @@ test('texts that name a setting or a menu entry use its Portuguese name', () => 
     assert.ok(portuguese[text].indexOf(translatedName) >= 0, translatedName + ' in ' + portuguese[text]);
   });
 });
+
+test('the power command of the PC: the countdowns end in the key names of the remote, and the PC encerra o app first', () => {
+  const countdowns = ['%1$s quits the app and shuts down in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    '%1$s quits the app and restarts in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    'The PC quits the app and shuts down in %1$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+    'The PC quits the app and restarts in %1$s seconds. To cancel (e.g. on the lock screen): RETURN or RED'];
+  countdowns.forEach((key) => {
+    assert.ok(portuguese[key].endsWith('Para cancelar (por exemplo, na tela de bloqueio): RETURN ou botão VERMELHO'), key);
+    assert.ok(portuguese[key].indexOf('vai encerrar o app e ') > 0, portuguese[key]);
+  });
+  // A PC without a name: a sentence of its own with the PC as its subject
+  assert.ok(portuguese[countdowns[2]].indexOf('O PC vai encerrar o app e desligar em %1$s segundos.') === 0, portuguese[countdowns[2]]);
+  // After the end of the stream, with the command prompt of Windows by its Portuguese name
+  assert.equal(portuguese['%1$s shuts down in about %2$s seconds. To cancel, close the command prompt window on the PC.'],
+    '%1$s vai desligar em cerca de %2$s segundos. Para cancelar, feche a janela do Prompt de Comando no PC.');
+  assert.equal(portuguese['The app on %1$s couldn\'t be quit. The PC restarts in about %2$s seconds anyway.'],
+    'Não foi possível encerrar o app em %1$s. O PC vai reiniciar mesmo assim em cerca de %2$s segundos.');
+  assert.equal(portuguese['%1$s is about to shut down. Start a stream once it is back on.'],
+    '%1$s vai desligar em instantes. Inicie uma transmissão só quando ele estiver ligado de novo.');
+  assert.equal(portuguese['%1$s hasn\'t shut down. If Windows asks about open apps, answer on the PC.'],
+    '%1$s não desligou. Se o Windows perguntar sobre apps abertos, responda no PC.');
+});

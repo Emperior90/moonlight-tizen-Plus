@@ -5,8 +5,9 @@
 // 'Shortcuts…' and 'Function keys…' and 'Shut down or restart the PC…' as its last entry, each panel with the remote and
 // a gamepad (RETURN and B go back one level, to the entry that opened the panel, Play/Pause closes everything, a double OK
 // presses nothing), the exact key events of the shortcuts and the F keys, the power question (Cancel first) and the power
-// sequence in the page with its key events and waits, what the keys and the menu do meanwhile, RETURN and RED, the end of
-// the stream after the command (the PC list), the end of the stream with a panel open, and the layout of every panel in
+// sequence in the page with its key events and waits, what the keys and the menu do meanwhile and after Enter, RETURN and
+// RED, the end of the stream 1 s after Enter (since 2.3.10: the PC list, the app on the PC quit once, and when the PC
+// goes off), the end of the stream with a panel open, and the layout of every panel in
 // every language, also with text 10 % wider (tests/browser/text-stress.js). The timing of the sequence on a clock of the
 // test and how its end is read are pinned by tests/unit/pc-power.test.js; the menu of a PC by pc-power.test.js. Since
 // 2.3.5 'Quit app on the PC' asks first in a panel of its own (streamQuitPanel), which goes back, ends with the stream
@@ -58,8 +59,8 @@ function simulatedGamepads() {
   };
 }
 
-// Open the app with a simulated host (fake-host.js, whose launch and resume wait for the test) and a stream of app 8 that
-// reached 'Connection Established', like stream-menu.test.js. window.__startStream() starts the next stream the same way. The module calls get their time
+// Open the app with a simulated host (fake-host.js, whose launch and resume wait for the test, and with options.holdQuit
+// its quit as well) and a stream of app 8 that reached 'Connection Established', like stream-menu.test.js. window.__startStream() starts the next stream the same way. The module calls get their time
 // (performance.now()) in `at`, the views that Navigation pushes, pops and changes go to window.__navigation, showApps()
 // and showHosts() are counted, and the keys that would reach the keyboard handler of the stream go to window.__videoKeys.
 // The snackbar messages go to window.__snackbarMessages; with options.realSnackbar the snackbar shows them as well.
@@ -69,10 +70,10 @@ async function openStreaming(options) {
   if (opts.gamepad) {
     await app.page.evaluate((id) => window.__connectPad(0, id), XBOX_ID);
   }
-  await app.page.evaluate(async (realSnackbar) => {
+  await app.page.evaluate(async ({ realSnackbar, holdQuit }) => {
     window.__showApps = 0;
     window.__showHosts = 0;
-    const host = window.__createFakeHost({ holdLaunch: true });
+    const host = window.__createFakeHost({ holdLaunch: true, holdQuit });
     api = host;
     showApps = () => {
       window.__showApps++;
@@ -131,7 +132,7 @@ async function openStreaming(options) {
       window.__videoKeys.length = 0;
     };
     await window.__startStream();
-  }, !!opts.realSnackbar);
+  }, { realSnackbar: !!opts.realSnackbar, holdQuit: !!opts.holdQuit });
   return app;
 }
 
@@ -236,7 +237,19 @@ async function openMenuAt(page, id) {
 const WIN_R = ['sendKeyboardEvent 32859,3,8', 'sendKeyboardEvent 32850,3,8', 'sendKeyboardEvent 32850,4,8', 'sendKeyboardEvent 32859,4,0'];
 const ENTER_KEY = ['sendKeyboardEvent 32781,3,0', 'sendKeyboardEvent 32781,4,0'];
 const ESC_KEY = ['sendKeyboardEvent 32795,3,0', 'sendKeyboardEvent 32795,4,0'];
-const COUNTDOWN = 'GAMING-PC shuts down in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED';
+const COUNTDOWN = 'GAMING-PC quits the app and shuts down in 90 seconds. To cancel (e.g. on the lock screen): RETURN or RED';
+// The commands as the module gets them, which wait 90 s on the PC before it goes off
+const SHUTDOWN_TEXT = 'sendText cmd /c timeout /t 90 /nobreak >nul & shutdown /s /t 0';
+// The message once the app on the PC was quit, right after the end of the stream
+const OFF_MESSAGE = 'GAMING-PC shuts down in about 90 seconds. To cancel, close the command prompt window on the PC.';
+
+// Let the PCs that a command of an earlier case of a test turns off stream again (pcPowerOffHosts of menus.js)
+const forgetPcPowerOff = (page) => page.evaluate(() => {
+  Object.keys(pcPowerOffHosts).forEach((key) => {
+    clearTimeout(pcPowerOffHosts[key].checkTimer);
+    delete pcPowerOffHosts[key];
+  });
+});
 
 test('the first level groups the keys for the PC into two panels and ends with Shut down or restart the PC, with arrows only on the panels of keys', async () => {
   for (const config of [{ gamepad: false, stored: {}, count: 10 }, { gamepad: true, stored: { audioConfig: '51Surround' }, count: 12 }]) {
@@ -536,7 +549,7 @@ test('the power question opens on Cancel, ignores an OK right after it opened, s
   }
 });
 
-test('Shut down the PC: the menu closes, Windows key + R, the command and Enter go out with their waits, and the keys and the menu stay away meanwhile', async () => {
+test('Shut down the PC: the menu closes, the command goes out with its waits, the keys and the menu stay away, and the stream ends 1 s after Enter', async () => {
   const app = await openStreaming({ gamepad: true });
   try {
     // The mouse button presses on the video, with which the page asks the module for the pointer lock
@@ -568,30 +581,44 @@ test('Shut down the PC: the menu closes, Windows key + R, the command and Enter 
     assert.equal(await app.page.evaluate(() => window.__videoMouseDowns), 0, 'no key asks for the pointer lock meanwhile');
     await app.page.waitForFunction(() => window.__wasmCalls.some((call) => call.name === 'sendKeyboardEvent' && call.args[0] === 32781), null, { timeout: 5000 });
     await app.page.waitForTimeout(100);
-    const calls = await app.page.evaluate(() => window.__wasmCalls.map((call) => ({ text: call.name + (call.args.length ? ' ' + call.args.join(',') : ''), at: call.at })));
-    // The input of the module stays paused from the menu until Enter: no 'setStreamMenuOpen false' at the confirmation,
-    // which pauses it once more for the sequence
-    assert.deepEqual(calls.map((call) => call.text), ['setStreamMenuOpen true', 'setStreamMenuOpen true', 'toggleStats', ...WIN_R,
-      'sendText shutdown /s /t 0', ...ENTER_KEY, 'setStreamMenuOpen false']);
-    const at = (text) => calls.find((call) => call.text === text).at - confirmedAt;
-    // 300 ms, 2 s and 0.5 s, give or take the time the page needs
-    assert.ok(at(WIN_R[0]) >= 290 && at(WIN_R[0]) < 900, 'Windows key + R at ' + at(WIN_R[0]));
-    assert.ok(at('sendText shutdown /s /t 0') - at(WIN_R[3]) >= 1990 && at('sendText shutdown /s /t 0') - at(WIN_R[3]) < 2600, 'text');
-    assert.ok(at(ENTER_KEY[0]) - at('sendText shutdown /s /t 0') >= 490 && at(ENTER_KEY[0]) - at('sendText shutdown /s /t 0') < 1100, 'Enter');
     assert.deepEqual(await app.page.evaluate(() => window.__snackbarMessages.slice(-1)), ['Shutdown command sent to the PC']);
-    // The command never goes to the log
-    assert.ok(!app.logs.some((line) => line.indexOf('shutdown /') >= 0), 'the log has no command');
-    assert.ok(app.logs.some((line) => line.indexOf('PC power (shutdown, from the Stream Menu): Enter sent') >= 0));
-    // After Enter the stream goes on: the keys reach the PC again, and the menu opens. The menu found the pointer
-    // unlocked, so the first key asks for the lock (since 2.3.3), which gives the stream the keys
-    assert.equal(await app.page.evaluate(() => document.activeElement.id), 'wasm_module');
-    assert.equal(await app.page.evaluate(() => window.__videoMouseDowns), 0);
+    // After Enter the keys, the controllers and the mouse stay away from the PC until the stream ends (a key could close
+    // the window of the command prompt that waits there), RETURN cancels nothing, and the menu doesn't open
     await remoteKey(app.page, ...ENTER);
-    assert.deepEqual(await app.page.evaluate(() => window.__videoKeys.slice()), ['keydown 13', 'keyup 13']);
-    assert.equal(await app.page.evaluate(() => window.__videoMouseDowns), 1, 'the first key after Enter asks for the pointer lock');
+    await remoteKey(app.page, ...DOWN);
+    await remoteKey(app.page, ...RETURN);
     await remoteKey(app.page, ...PLAY_PAUSE);
+    await app.page.evaluate(() => handleMessage('streamMenuRequested'));
     now = await state(app.page);
-    assert.deepEqual([now.open, now.focused], [true, 'streamMenuResume']);
+    assert.equal(now.open, false);
+    assert.deepEqual(await app.page.evaluate(() => [window.__videoKeys.slice(), window.__videoMouseDowns, isPcPowerCommandSent()]), [[], 0, true]);
+    // 1 s after Enter the TV ends the stream as RED does
+    await app.page.waitForFunction(() => window.__wasmCalls.some((call) => call.name === 'stopStream'), null, { timeout: 5000 });
+    const calls = await app.page.evaluate(() => window.__wasmCalls.map((call) => ({ text: call.name + (call.args.length ? ' ' + call.args.join(',') : ''), at: call.at })));
+    // The input of the module stays paused from the menu until the end: no 'setStreamMenuOpen false' at the
+    // confirmation, which pauses it once more for the sequence, nor at Enter
+    assert.deepEqual(calls.map((call) => call.text), ['setStreamMenuOpen true', 'setStreamMenuOpen true', 'toggleStats', ...WIN_R,
+      SHUTDOWN_TEXT, ...ENTER_KEY, 'stopStream']);
+    const at = (text) => calls.find((call) => call.text === text).at - confirmedAt;
+    // 300 ms, 2 s, 0.5 s and 1 s, give or take the time the page needs
+    assert.ok(at(WIN_R[0]) >= 290 && at(WIN_R[0]) < 900, 'Windows key + R at ' + at(WIN_R[0]));
+    assert.ok(at(SHUTDOWN_TEXT) - at(WIN_R[3]) >= 1990 && at(SHUTDOWN_TEXT) - at(WIN_R[3]) < 2600, 'text');
+    assert.ok(at(ENTER_KEY[0]) - at(SHUTDOWN_TEXT) >= 490 && at(ENTER_KEY[0]) - at(SHUTDOWN_TEXT) < 1100, 'Enter');
+    assert.ok(at('stopStream') - at(ENTER_KEY[0]) >= 990 && at('stopStream') - at(ENTER_KEY[0]) < 1600, 'the end at ' + (at('stopStream') - at(ENTER_KEY[0])));
+    // The command never goes to the log
+    assert.ok(!app.logs.some((line) => line.indexOf('shutdown /') >= 0 || line.indexOf('timeout /t') >= 0), 'the log has no command');
+    assert.ok(app.logs.some((line) => line.indexOf('PC power (shutdown, from the Stream Menu): Enter sent') >= 0));
+    assert.ok(app.logs.some((line) => line.indexOf('PC power (shutdown, from the Stream Menu): ending the stream, so that the app on the PC is quit') >= 0));
+    // The module reports the end: the PC list, the app on the PC quit once with the long limit, and when the PC goes off
+    await app.page.evaluate(() => handleMessage('streamTerminated: 0'));
+    await app.page.waitForTimeout(300);
+    const end = await app.page.evaluate(() => ({ views: [window.__showHosts, window.__showApps], quits: window.__hostCalls.filter((call) => call === 'quit').length,
+      limits: window.__quitLimits.slice(), messages: window.__snackbarMessages.slice(-2), inGame: isInGame, command: pcPowerCommand }));
+    assert.deepEqual([end.views, end.quits, end.messages, end.inGame, end.command], [[1, 0], 1, ['Quitting the app on GAMING-PC...', OFF_MESSAGE], false, null]);
+    // Until 30 s after the PC should have gone off: Enter + 90 s + 30 s, a little more than 118 s after the end
+    assert.ok(end.limits.length === 1 && end.limits[0] > 118000 && end.limits[0] <= 119000, 'the limit of the quit: ' + end.limits);
+    const afterEnd = await moduleCalls(app.page);
+    assert.ok(afterEnd.slice(afterEnd.indexOf('stopStream')).includes('setStreamMenuOpen false'), 'the input comes back with the end');
     assert.deepEqual(app.errors, []);
   } finally {
     await app.context.close();
@@ -611,7 +638,7 @@ test('RETURN cancels the command and closes Run with Esc, the stream goes on; RE
     await app.page.waitForTimeout(3000);
     assert.deepEqual(await sentToPc(app.page), [...WIN_R, ...ESC_KEY]);
     assert.deepEqual(await app.page.evaluate(() => window.__snackbarMessages.slice(-2)),
-      ['GAMING-PC restarts in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED', 'Cancelled']);
+      ['GAMING-PC quits the app and restarts in 90 seconds. To cancel (e.g. on the lock screen): RETURN or RED', 'Cancelled']);
     assert.deepEqual(await app.page.evaluate(() => [isInGame, isPcPowerSequenceRunning(), pcPowerCommand, document.activeElement.id]), [true, false, null, 'wasm_module']);
     assert.ok(!(await moduleCalls(app.page)).includes('stopStream'));
     assert.deepEqual(await app.page.evaluate(() => window.__videoKeys.slice()), []);
@@ -627,7 +654,7 @@ test('RETURN cancels the command and closes Run with Esc, the stream goes on; RE
     await remoteKey(app.page, ...RED);
     await app.page.evaluate(() => handleMessage('streamTerminated: 0'));
     await app.page.waitForTimeout(1500);
-    assert.deepEqual(await moduleCalls(app.page), ['setStreamMenuOpen true', 'setStreamMenuOpen true', ...WIN_R, 'sendText shutdown /s /t 0', ...ESC_KEY,
+    assert.deepEqual(await moduleCalls(app.page), ['setStreamMenuOpen true', 'setStreamMenuOpen true', ...WIN_R, SHUTDOWN_TEXT, ...ESC_KEY,
       'setStreamMenuOpen false', 'stopStream']);
     // An ordinary end: the app list
     assert.equal(await app.page.evaluate(() => window.__showApps), 1);
@@ -732,7 +759,7 @@ test('the background and a refused command stop the sequence: Run is closed with
       null, { timeout: 5000 });
     await app.page.waitForTimeout(200);
     calls = await moduleCalls(app.page);
-    assert.deepEqual(calls.slice(calls.indexOf(WIN_R[3]) + 1), ['sendText shutdown /s /t 0', ...ESC_KEY, 'setStreamMenuOpen false']);
+    assert.deepEqual(calls.slice(calls.indexOf(WIN_R[3]) + 1), [SHUTDOWN_TEXT, ...ESC_KEY, 'setStreamMenuOpen false']);
     assert.ok(!calls.includes(ENTER_KEY[0]), 'no Enter');
     assert.deepEqual(await app.page.evaluate(() => window.__snackbarMessages.slice(-1)), ['The command couldn\'t be sent to the PC. Try again.']);
     assert.deepEqual(await app.page.evaluate(() => [isInGame, document.activeElement.id]), [true, 'wasm_module']);
@@ -744,8 +771,8 @@ test('the background and a refused command stop the sequence: Run is closed with
   }
 });
 
-test('the snackbar shows the countdown only while it is true: Cancelled and the command sent show in its place at once', async () => {
-  const app = await openStreaming({ realSnackbar: true });
+test('the snackbar shows the countdown only while it is true, then the command sent, the quit of the app and when the PC goes off', async () => {
+  const app = await openStreaming({ realSnackbar: true, holdQuit: true });
   try {
     // What the snackbar shows on the screen
     const shown = () => app.page.evaluate(() => {
@@ -782,38 +809,57 @@ test('the snackbar shows the countdown only while it is true: Cancelled and the 
       document.getElementById('snackbar').classList.contains('mdl-snackbar--active'), null, { timeout: 3000 });
     const showsAfter = (await app.page.evaluate(() => performance.now())) - sentAt;
     assert.ok(showsAfter < 1000, 'the message shows ' + Math.round(showsAfter) + ' ms after Enter');
-    // The end of the stream: the PC list says so at once
+    // The TV ends the stream 1 s after Enter, and the module reports it: the quit of the app shows after the message of
+    // the command, for as long as the PC takes to answer
+    await app.page.waitForFunction(() => window.__wasmCalls.some((call) => call.name === 'stopStream'), null, { timeout: 3000 });
     await app.page.evaluate(() => handleMessage('streamTerminated: 0'));
+    await app.page.waitForFunction(() => document.querySelector('#snackbar .mdl-snackbar__text').textContent === 'Quitting the app on GAMING-PC...' &&
+      document.getElementById('snackbar').classList.contains('mdl-snackbar--active'), null, { timeout: 5000 });
+    await app.page.waitForTimeout(3000);
+    assert.equal(await shown(), 'Quitting the app on GAMING-PC...');
+    // Sunshine answers once the undo commands of the app ran: when the PC goes off shows at once, rounded to 5 seconds
+    await app.page.evaluate(() => window.__quit.resolve());
     await app.page.waitForTimeout(400);
-    assert.equal(await shown(), 'GAMING-PC is shutting down.');
-    assert.deepEqual(await app.page.evaluate(() => window.__snackbarMessages.slice()), ['Text sent to the PC', COUNTDOWN, 'Cancelled', COUNTDOWN,
-      'Shutdown command sent to the PC', 'GAMING-PC is shutting down.']);
+    assert.match(await shown(), /^GAMING-PC shuts down in about (80|85|90) seconds\. To cancel, close the command prompt window on the PC\.$/);
+    const messages = await app.page.evaluate(() => window.__snackbarMessages.slice());
+    assert.deepEqual(messages.slice(0, -1), ['Text sent to the PC', COUNTDOWN, 'Cancelled', COUNTDOWN, 'Shutdown command sent to the PC',
+      'Quitting the app on GAMING-PC...']);
+    assert.equal(messages[messages.length - 1], await shown());
     assert.deepEqual(app.errors, []);
   } finally {
     await app.context.close();
   }
 });
 
-test('the end of the stream after Enter: the PC list with "is shutting down." when the PC ends it, without a message when the TV does', async () => {
-  // [how it ends, seconds after Enter, kind, what shows]
+test('the end of the stream after Enter goes to the PC list and quits the app once, whoever ends it, and says when the PC goes off', async () => {
+  const restarts = 'GAMING-PC restarts in about 90 seconds. To cancel, close the command prompt window on the PC.';
+  // [how it ends, ms by which Enter came earlier, kind, how the quit answers, the message after the quit]
   const cases = [
-    ['streamTerminated: 0', 5, 'shutdown', 'hosts', 'GAMING-PC is shutting down.'],
-    ['streamTerminated: -1', 60, 'shutdown', 'hosts', 'GAMING-PC is shutting down.'],
-    ['streamTerminated: 0', 60, 'shutdown', 'apps', null],
-    ['streamTerminated: 0', 5, 'restart', 'hosts', 'GAMING-PC is restarting.'],
-    ['RED', 10, 'shutdown', 'hosts', null],
-    ['Disconnect', 40, 'shutdown', 'apps', null],
+    ['by itself', 0, 'shutdown', 'quit', OFF_MESSAGE],
+    ['by itself', 0, 'restart', 'quit', restarts],
+    ['the PC', 0, 'shutdown', 'quit', OFF_MESSAGE],
+    ['RED', 0, 'restart', 'quit', restarts],
+    ['background', 0, 'shutdown', 'quit', OFF_MESSAGE],
+    // An answer 60 s or 89 s after Enter: 30 s are left, or none
+    ['the PC', 60000, 'shutdown', 'quit', 'GAMING-PC shuts down in about 30 seconds. To cancel, close the command prompt window on the PC.'],
+    ['the PC', 89000, 'restart', 'quit', 'GAMING-PC is restarting.'],
+    // The app still runs, or Sunshine refused: the PC goes off all the same
+    ['RED', 0, 'shutdown', 'refused', 'The app on GAMING-PC couldn\'t be quit. The PC shuts down in about 90 seconds anyway.'],
+    // A dialog over the stream: the app list, with the same quit
+    ['dialog', 0, 'restart', 'quit', restarts],
   ];
   const app = await openStreaming();
   try {
-    for (const [end, seconds, kind, view, message] of cases) {
-      const name = [end, seconds + ' s', kind].join(', ');
-      await app.page.evaluate(() => {
-        // Short waits for this test; the unit test pins the real ones
+    for (const [end, earlier, kind, answer, message] of cases) {
+      const name = [end, earlier + ' ms', kind, answer].join(', ');
+      await app.page.evaluate((byItself) => {
+        // Short waits for this test, and for an end of another kind the TV ends the stream only later; the unit test pins
+        // the real waits
         PC_POWER_MENU_DELAY_MS = 10;
         PC_POWER_TYPE_DELAY_MS = 10;
         PC_POWER_ENTER_DELAY_MS = 10;
-      });
+        PC_POWER_QUIT_DELAY_MS = byItself ? 300 : 10000;
+      }, end === 'by itself');
       await openMenuAt(app.page, 'streamMenuPower');
       await remoteKey(app.page, ...ENTER);
       await remoteKey(app.page, ...DOWN);
@@ -822,37 +868,67 @@ test('the end of the stream after Enter: the PC list with "is shutting down." wh
       }
       await remoteKey(app.page, ...ENTER);
       await app.page.waitForFunction(() => pcPowerCommand && pcPowerCommand.sentAt > 0, null, { timeout: 3000 });
-      await app.page.evaluate((s) => {
-        pcPowerCommand.sentAt -= s * 1000;
+      await app.page.evaluate(({ shift, refused }) => {
+        pcPowerCommand.sentAt -= shift;
         window.__snackbarMessages.length = 0;
         window.__showApps = 0;
         window.__showHosts = 0;
         window.__hostCalls.length = 0;
-      }, seconds);
-      if (end === 'RED') {
+        window.__quitLimits.length = 0;
+        window.__wasmCalls.length = 0;
+        window.__realQuitApp = window.__host.quitApp;
+        if (refused) {
+          window.__host.quitApp = (timeoutMs) => {
+            window.__hostCalls.push('quit');
+            window.__quitLimits.push(timeoutMs);
+            return Promise.reject(599);
+          };
+        }
+      }, { shift: earlier, refused: answer === 'refused' });
+      if (end === 'by itself') {
+        await app.page.waitForFunction(() => window.__wasmCalls.some((call) => call.name === 'stopStream'), null, { timeout: 3000 });
+        await app.page.evaluate(() => handleMessage('streamTerminated: 0'));
+      } else if (end === 'RED') {
         await remoteKey(app.page, ...RED);
         await app.page.evaluate(() => handleMessage('streamTerminated: 0'));
-      } else if (end === 'Disconnect') {
-        await remoteKey(app.page, ...PLAY_PAUSE);
-        await app.page.evaluate(() => $('#streamMenuDisconnect').click());
-        await app.page.evaluate(() => handleMessage('streamTerminated: 0'));
+      } else if (end === 'background') {
+        await app.page.evaluate(() => {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+          endStreamInBackground('test');
+          handleMessage('streamTerminated: 0');
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+        });
+      } else if (end === 'dialog') {
+        await app.page.evaluate(() => {
+          isDialogOpen = true;
+          handleMessage('streamTerminated: 0');
+        });
       } else {
-        await app.page.evaluate((msg) => handleMessage(msg), end);
+        await app.page.evaluate(() => handleMessage('streamTerminated: -1'));
       }
       await app.page.waitForTimeout(400);
       const result = await app.page.evaluate(() => ({
-        showHosts: window.__showHosts, showApps: window.__showApps, messages: window.__snackbarMessages.slice(), hostCalls: window.__hostCalls.slice(),
-        hostGrid: $('#host-grid').is(':visible'), command: pcPowerCommand, inGame: isInGame,
+        views: [window.__showHosts, window.__showApps], hostGrid: $('#host-grid').is(':visible'), messages: window.__snackbarMessages.slice(),
+        quits: window.__hostCalls.filter((call) => call === 'quit').length, limits: window.__quitLimits.slice(), stops: window.__wasmCalls.filter((call) => call.name === 'stopStream').length,
+        command: pcPowerCommand, inGame: isInGame, restart: pendingStreamRestart,
       }));
-      if (view === 'hosts') {
-        assert.deepEqual([result.showHosts, result.showApps, result.hostGrid, result.hostCalls], [1, 0, true, []], name);
+      if (end === 'dialog') {
+        assert.deepEqual(result.views, [0, 1], name);
       } else {
-        assert.deepEqual([result.showHosts, result.showApps], [0, 1], name);
+        assert.deepEqual([result.views, result.hostGrid], [[1, 0], true], name);
       }
-      // No error message and no retry
-      assert.deepEqual(result.messages, message ? [message] : [], name);
-      assert.equal(result.command, null, name);
-      assert.equal(result.inGame, false, name);
+      // One quit, whose answer may take until 30 s after the PC should have gone off (QUIT_APP_TIMEOUT_MS at least), and
+      // no error message, retry or reconnect
+      assert.equal(result.quits, 1, name);
+      assert.ok(result.limits[0] >= Math.max(30000, 118000 - earlier) && result.limits[0] <= Math.max(30000, 120000 - earlier), name + ': ' + result.limits);
+      assert.deepEqual(result.messages, ['Quitting the app on GAMING-PC...', message], name);
+      assert.equal(result.stops, end === 'the PC' || end === 'dialog' ? 0 : 1, name + ': the stream stops once');
+      assert.deepEqual([result.command, result.inGame, result.restart], [null, false, null], name);
+      await app.page.evaluate(() => {
+        isDialogOpen = false;
+        window.__host.quitApp = window.__realQuitApp;
+      });
+      await forgetPcPowerOff(app.page);
       await app.page.evaluate(() => window.__startStream());
     }
     assert.deepEqual(app.errors, []);
@@ -861,13 +937,14 @@ test('the end of the stream after Enter: the PC list with "is shutting down." wh
   }
 });
 
-test('a new bitrate after Enter reconnects the stream, since the command is dropped, instead of going to the PC list', async () => {
+test('no reconnect for a new bitrate comes after Enter: the Stream Menu stays closed, and a reconnect all the same goes to the PC list', async () => {
   const app = await openStreaming();
   try {
     await app.page.evaluate(() => {
       PC_POWER_MENU_DELAY_MS = 10;
       PC_POWER_TYPE_DELAY_MS = 10;
       PC_POWER_ENTER_DELAY_MS = 10;
+      PC_POWER_QUIT_DELAY_MS = 10000;
       SETTINGS_RESTART_DELAY_MS = 100;
     });
     await openMenuAt(app.page, 'streamMenuPower');
@@ -876,22 +953,19 @@ test('a new bitrate after Enter reconnects the stream, since the command is drop
     await remoteKey(app.page, ...DOWN);
     await remoteKey(app.page, ...ENTER);
     await app.page.waitForFunction(() => pcPowerCommand && pcPowerCommand.sentAt > 0, null, { timeout: 3000 });
-    // 10 s later: Bitrate, LEFT, OK
-    await app.page.evaluate(() => {
-      pcPowerCommand.sentAt -= 10000;
-    });
-    await openMenuAt(app.page, 'streamMenuBitrate');
-    await remoteKey(app.page, ...LEFT);
-    await remoteKey(app.page, ...ENTER);
-    assert.equal(await app.page.evaluate(() => pcPowerCommand), null);
+    // The Stream Menu, with its bitrate entry, doesn't open after Enter
+    await remoteKey(app.page, ...PLAY_PAUSE);
+    assert.equal((await state(app.page)).open, false);
+    // The reconnect of the bitrate entry (restartStreamWithSettings()) keeps the command that was sent, whose end goes to
+    // the PC list instead: the PC goes off all the same
+    await app.page.evaluate(() => restartStreamWithSettings({ bitrateMbps: 15 }));
+    assert.equal(await app.page.evaluate(() => pcPowerCommand !== null && pcPowerCommand.sentAt > 0), true);
     await app.page.evaluate(() => handleMessage('streamTerminated: 0'));
-    await app.page.waitForTimeout(400);
-    const result = await app.page.evaluate(() => ({ showHosts: window.__showHosts, inGame: isInGame, message: $('#loadingSpinnerMessage').text(),
-      starts: window.__hostCalls.filter((call) => call === 'refresh').length }));
-    assert.equal(result.showHosts, 0);
-    assert.equal(result.inGame, true);
-    assert.match(result.message, /^Reconnecting with \d+ Mbps\.\.\.$|^Starting Game 8\.\.\.$/);
-    assert.ok(result.starts >= 1, 'startGame() refreshed the server info for the reconnect');
+    await app.page.waitForTimeout(600);
+    const result = await app.page.evaluate(() => ({ showHosts: window.__showHosts, inGame: isInGame, restart: pendingStreamRestart,
+      quits: window.__hostCalls.filter((call) => call === 'quit').length, message: $('#loadingSpinnerMessage').text() }));
+    assert.deepEqual(result, { showHosts: 1, inGame: false, restart: null, quits: 1, message: '' });
+    assert.ok(app.logs.some((line) => line.indexOf('kept, since it was sent (dropped for a reconnect with new settings)') >= 0));
     assert.deepEqual(app.errors, []);
   } finally {
     await app.context.close();

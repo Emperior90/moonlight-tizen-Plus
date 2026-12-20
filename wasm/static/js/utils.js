@@ -1797,10 +1797,12 @@ NvHTTP.prototype = {
 
   // Quit the running app. A host may answer /cancel with success without quitting an app that another client started,
   // so the server info is refreshed once /cancel completed, and the quit fails with QUIT_APP_STILL_RUNNING_ERROR while
-  // the host still reports a running app. It also fails when /cancel or the refresh fails.
-  quitApp: function() {
+  // the host still reports a running app. It also fails when /cancel or the refresh fails. The answer to /cancel may
+  // take up to timeoutMs, QUIT_APP_TIMEOUT_MS without one: the quit before a power command of the PC waits longer,
+  // since Sunshine answers only once the undo commands of the app ran (quitAppForPcPower() in menus.js).
+  quitApp: function(timeoutMs) {
     return sendMessage('openUrl', [
-      this._baseUrlHttps + '/cancel?' + this._buildUidStr(), this.ppkstr, false, QUIT_APP_TIMEOUT_MS
+      this._baseUrlHttps + '/cancel?' + this._buildUidStr(), this.ppkstr, false, timeoutMs > 0 ? timeoutMs : QUIT_APP_TIMEOUT_MS
     ]).then(function() {
       return this.refreshServerInfo();
     }.bind(this)).then(function() {

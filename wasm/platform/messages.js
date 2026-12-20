@@ -889,10 +889,12 @@ function removeStreamView() {
   $('#wasm_module').css('display', 'none');
 }
 
-// Leave the stream view for the PC list after 'Shut down or restart the PC' (end, from endPcPowerCommand() in menus.js):
-// the app list of a PC that goes off would only wait for it. The polling of the PC list shows the PC offline once it is
-// down, and online again after a restart. The PC ended the stream ('pc'): say that it shuts down or restarts, instead
-// of an error. The TV ended it ('tv'): no message. With a dialog over the stream, the app list shows as usual.
+// Leave the stream view for the PC list after 'Shut down or restart the PC' sent its command (end, the ending 'off' of
+// endPcPowerCommand() in menus.js), whoever ended the stream: the app list of a PC that goes off in a moment would only
+// wait for it. The polling of the PC list shows the PC offline once it is down, and online again after a restart. The
+// app on the PC is quit once, here and nowhere else (also after 'Quit app on the PC'), and its messages say when the PC
+// goes off and how to cancel it (quitAppForPcPower() in menus.js). With a dialog over the stream, the app list shows as
+// usual.
 function leaveStreamViewToHosts(host, end) {
   if (window.isDialogOpen) {
     leaveStreamView(host, false);
@@ -900,23 +902,8 @@ function leaveStreamViewToHosts(host, end) {
     removeStreamView();
     showHosts();
   }
-  if (end.ending === 'pc') {
-    // At once, not after the message of the command or the hint of the stream that still shows
-    if (typeof dismissSnackbar === 'function') {
-      runGuarded('dismissSnackbar', function() { dismissSnackbar(); });
-    }
-    var name = end.host && end.host.hostname ? end.host.hostname : host && host.hostname ? host.hostname : '';
-    if (end.kind === 'restart') {
-      if (name) {
-        snackbarLogLong('%1$s is restarting.', name);
-      } else {
-        snackbarLogLong('The PC is restarting.');
-      }
-    } else if (name) {
-      snackbarLogLong('%1$s is shutting down.', name);
-    } else {
-      snackbarLogLong('The PC is shutting down.');
-    }
+  if (typeof quitAppForPcPower === 'function') {
+    runGuarded('quitAppForPcPower', function() { quitAppForPcPower(end, host); });
   }
 }
 
@@ -1290,12 +1277,14 @@ function dispatchMessage(msg) {
     // Each step on its own (runGuarded()), so that an error in one of them can't leave the app in the stream view.
     // The Stream Menu belongs to the stream, and 'Quit app on the PC' to this end of it (menus.js)
     runGuarded('closeStreamMenu', function() { closeStreamMenu(false); });
-    // 'Shut down or restart the PC' sent its command a moment ago: the PC went off (or the TV ended the stream), so the
-    // app goes to the PC list without an error, a retry or a reconnect. A session of the menu of a PC that launched its
-    // app and ended before the command quits that app again (endPcPowerCommand() in menus.js, which tests may leave out).
+    // 'Shut down or restart the PC' sent its command a moment ago, and the PC goes off once it waited: the TV ended the
+    // stream for it, or RED, the background or the PC came first. The app goes to the PC list without an error, a retry
+    // or a reconnect, and quits the app on the PC once, also after 'Quit app on the PC' (quitApp is left alone, so that
+    // stopGame() sends no second /cancel). A session of the menu of a PC that launched its app and ended before the
+    // command quits that app again (endPcPowerCommand() in menus.js, which tests may leave out).
     var pcPowerEnd = typeof endPcPowerCommand === 'function' ?
-      runGuarded('endPcPowerCommand', function() { return endPcPowerCommand(errorCode, quitApp); }) : null;
-    if (pcPowerEnd && (pcPowerEnd.ending === 'pc' || pcPowerEnd.ending === 'tv')) {
+      runGuarded('endPcPowerCommand', function() { return endPcPowerCommand(errorCode); }) : null;
+    if (pcPowerEnd && pcPowerEnd.ending === 'off') {
       pendingStreamRestart = null;
       runGuarded('leaveStreamViewToHosts', function() { leaveStreamViewToHosts(streamLaunchHost || api, pcPowerEnd); });
       return;

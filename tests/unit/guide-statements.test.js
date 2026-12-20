@@ -1190,9 +1190,12 @@ test('the guide describes Shut down or restart the PC as menus.js does it, and t
     'Without `/f`', 'its app named *Desktop*', 'the countdown runs for 5 seconds', 'RETURN cancels', 'closes *Run* with Esc'].forEach((text) => {
     assert.ok(section.indexOf(text) > 0, text);
   });
-  assert.ok(menus.indexOf("const PC_POWER_COMMANDS = { shutdown: 'shutdown /s /t 0', restart: 'shutdown /r /t 0' };") > 0);
+  // Since 2.3.10 each command waits 90 s in a window of the command prompt, and the TV ends the stream 1 s after Enter
+  assert.ok(menus.indexOf('const PC_POWER_DELAY_S = 90;') > 0);
+  assert.ok(menus.indexOf("shutdown: 'cmd /c timeout /t ' + PC_POWER_DELAY_S + ' /nobreak >nul & shutdown /s /t 0',") > 0);
+  assert.ok(menus.indexOf("restart: 'cmd /c timeout /t ' + PC_POWER_DELAY_S + ' /nobreak >nul & shutdown /r /t 0',") > 0);
   assert.ok(menus.indexOf('const PC_POWER_RUN_KEYS = [0x5B, 0x52];') > 0);
-  assert.match(menus, /var PC_POWER_TYPE_DELAY_MS = 2000;[\s\S]*var PC_POWER_ENTER_DELAY_MS = 500;[\s\S]*var PC_POWER_HINT_MS = 30000;/);
+  assert.match(menus, /var PC_POWER_TYPE_DELAY_MS = 2000;[\s\S]*var PC_POWER_ENTER_DELAY_MS = 500;[\s\S]*var PC_POWER_QUIT_DELAY_MS = 1000;/);
   assert.match(menus, /var PC_POWER_LIST_DELAY_MS = 5000;/);
   // The troubleshooting names what keeps it from working, and the Stream Menu table the panels
   assert.ok(GUIDE.indexOf('- **Shut down or restart the PC does nothing:** the game blocks the Windows key') > 0);

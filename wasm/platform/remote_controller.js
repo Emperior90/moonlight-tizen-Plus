@@ -46,7 +46,8 @@ let returnCancelledStart = false;
 // End the stream that starts or runs (RED, and RETURN on the launch screen and while the menu of a PC shuts it down): a
 // start whose start request the module hasn't got yet is cancelled (cancelStreamLaunch() in index.js), and the module
 // stops a connection that it sets up or runs, which it reports with 'streamTerminated: 0' (handleMessage() in
-// messages.js). A power command that is being typed stops first, and closes the Run dialog on the PC (menus.js).
+// messages.js). A power command that is being typed stops first, and closes the Run dialog on the PC; one that was sent
+// goes on, and the end of its stream quits the app on the PC all the same (menus.js).
 function endStartingOrRunningStream() {
   if (isInGame === true && !wasmSessionStarted) {
     // The stream is still starting, so cancel its start instead of stopping a session that doesn't exist yet
@@ -147,14 +148,19 @@ function remoteControllerHandler(e) {
         }
         break;
       }
-      // While 'Shut down or restart the PC' types its command (menus.js), whose keys stay away from the PC until Enter:
-      // from the menu of a PC RETURN ends the stream of the session as on its launch screen (and its auto-repeat goes no
-      // further in the app list), from the Stream Menu it cancels the command, and the stream goes on
+      // While 'Shut down or restart the PC' types its command (menus.js), whose keys stay away from the PC until its
+      // stream ends: from the menu of a PC RETURN ends the stream of the session as on its launch screen (and its
+      // auto-repeat goes no further in the app list), and from the Stream Menu it cancels only the command
       if (isInGame === true && typeof isPcPowerSequenceRunning === 'function' && isPcPowerSequenceRunning()) {
         if (!e.repeat) {
           returnCancelledStart = isPcPowerListSequenceRunning();
           cancelPcPowerSequenceWithReturn();
         }
+        break;
+      }
+      // After Enter RETURN has nothing left to cancel: the TV ends the stream a moment later by itself, and the PC goes
+      // off once the command waited, unless the window of the command prompt on the PC is closed (menus.js)
+      if (isInGame === true && typeof isPcPowerCommandSent === 'function' && isPcPowerCommandSent()) {
         break;
       }
       // RETURN goes back one level per press, in the Stream Menu and in every other menu: the views change at once, so

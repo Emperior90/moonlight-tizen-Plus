@@ -29,7 +29,9 @@
 // row). 'Shut down or restart the PC…' asks first, with the focus on Cancel, and then types the shutdown command of
 // Windows into its Run dialog (the power sequence below), which the menu of a PC in the PC list does as well
 // (pcPowerDialog() in index.js): Windows key + R, the command as text (independent of the keyboard layout of the PC),
-// and Enter. GameStream has no command for it. Since 2.3.5 'Quit app on the PC' asks first as well, with the focus on
+// and Enter. GameStream has no command for it. Since 2.3.10 the command waits PC_POWER_DELAY_S seconds on the PC, and
+// the TV ends the stream right after Enter and quits the app on the PC meanwhile, so that the host undoes what it
+// changed for the stream before the PC goes off. Since 2.3.5 'Quit app on the PC' asks first as well, with the focus on
 // Cancel, in the words of the same question of the app list (streamQuitPanel).
 
 // Whether the Stream Menu is open
@@ -83,11 +85,23 @@ const STREAM_FUNCTION_KEY_COLUMNS = 4;
 // The entries of the Stream Menu that open a panel in place of its entries, and the panel of each
 const STREAM_MENU_PANELS = { streamMenuShortcuts: 'streamShortcutsPanel', streamMenuFKeys: 'streamFKeysPanel', streamMenuPower: 'streamPowerPanel',
   streamMenuQuit: 'streamQuitPanel' };
-// The power commands of the PC that 'Shut down or restart the PC…' types into the Run dialog of Windows: a full shutdown
-// or a restart, without /f, so that Windows asks before it closes an app with unsaved work. They go to the PC as text
-// (sendText() of the module), the only input that doesn't depend on its keyboard layout: typed as keys, '/' would
-// arrive as '-' on a German layout, since every host types keys with the scan codes of a US keyboard.
-const PC_POWER_COMMANDS = { shutdown: 'shutdown /s /t 0', restart: 'shutdown /r /t 0' };
+// The power commands of the PC that 'Shut down or restart the PC…' types into the Run dialog of Windows: a full
+// shutdown or a restart, without /f, so that Windows asks before it closes an app with unsaved work. Each waits
+// PC_POWER_DELAY_S seconds first, in a window of the command prompt that shows on the PC meanwhile (closing it cancels
+// the shutdown or restart): the TV ends the stream right after Enter and quits the app on the PC (quitAppForPcPower()),
+// and Sunshine runs the undo commands of the app, e.g. those that give the PC its display settings back, only when the
+// app is quit. A PC that went off during the stream never ran them, and showed a black screen at the next start.
+// shutdown /t 90 would wait as well, but a time above 0 implies /f; /nobreak keeps a key pressed in the window from
+// ending the wait early, and >nul keeps the countdown of timeout out of it. They go to the PC as text (sendText() of
+// the module), the only input that doesn't depend on its keyboard layout: typed as keys, '/' would arrive as '-' on a
+// German layout, since every host types keys with the scan codes of a US keyboard. A command is 53 bytes of ASCII,
+// whose '&' and '>' pass the checks of a text (checkStreamText() below and CheckTextInput() of wasm/text_input.hpp),
+// which refuse only control characters, text that isn't well-formed and more than 1024 bytes; neither escapes anything.
+const PC_POWER_DELAY_S = 90;
+const PC_POWER_COMMANDS = {
+  shutdown: 'cmd /c timeout /t ' + PC_POWER_DELAY_S + ' /nobreak >nul & shutdown /s /t 0',
+  restart: 'cmd /c timeout /t ' + PC_POWER_DELAY_S + ' /nobreak >nul & shutdown /r /t 0',
+};
 const PC_POWER_RUN_KEYS = [0x5B, 0x52]; // Left Windows + R: the Run dialog of Windows
 const PC_POWER_ENTER_KEYS = [0x0D]; // Enter runs the command
 const PC_POWER_ESC_KEYS = [0x1B]; // Esc closes Run when the command stops before Enter
@@ -108,21 +122,30 @@ var PC_POWER_TYPE_DELAY_MS = 2000;
 var PC_POWER_ENTER_DELAY_MS = 500;
 // - after a text the module couldn't queue, before the Esc that closes Run;
 var PC_POWER_ESC_DELAY_MS = 500;
-// - still streaming this long after Enter: say once that the PC hasn't shut down or restarted;
-var PC_POWER_HINT_MS = 30000;
-// - an end of the stream with an error this long after Enter is still the PC going off.
-var PC_POWER_END_MS = 120000;
+// - after Enter, before the TV ends the stream as RED does (endPcPowerStreamAfterEnter()), so that Enter reaches the PC
+//   and Run starts the command first; the keys, the controllers and the mouse stay away from the PC until the end;
+var PC_POWER_QUIT_DELAY_MS = 1000;
+// - after the PC should have gone off (PC_POWER_DELAY_S after Enter), how much longer the quit of the app may wait for
+//   its answer and no stream starts to the PC (a PC takes a moment to go off), and when a PC that should have shut down
+//   is asked once whether it is still on (checkPcStillOn()).
+var PC_POWER_OFF_GRACE_MS = 30000;
+var PC_POWER_STILL_ON_CHECK_MS = 60000;
 // The power command that is being typed or was sent to the PC, or null: { kind ('shutdown' or 'restart'), origin
 // ('menu', the Stream Menu, or 'list', the menu of a PC), launchedApp (a PC-list session that launched its app), launchId
-// and host (of the stream), timer and hintTimer, runSentAt and sentAt (performance.now() of Windows key + R and of
-// Enter, or 0), stoppedByTv (the TV ended the stream), stopped (no step follows), escPending (the Esc after a refused
-// text waits), countdownShown (its countdown message shows), inputPaused and pointerWasLocked }
+// and host (of the stream), timer, runSentAt and sentAt (performance.now() of Windows key + R and of Enter, or 0),
+// stoppedByTv (the TV ended the stream), stopped (no step follows), escPending (the Esc after a refused text waits),
+// countdownShown (its countdown message shows), inputPaused and pointerWasLocked }. A command that was sent stays until
+// the end of its stream, which comes PC_POWER_QUIT_DELAY_MS after Enter at the latest.
 var pcPowerCommand = null;
 // The power request of the stream of a session that the menu of a PC started ({ kind, launchedApp }), which the stream
 // carries until Enter, also into a start once more (retryStreamStart() in index.js), or null
 var streamPcPower = null;
 // The power request for the start that is about to begin (startPcPowerSession() in index.js), which startGame() takes
 var pcPowerOfNextStart = null;
+// The PCs that a power command turns off in a moment, by pcPowerOffKey(): { kind, serverUid, until, checkTimer }, from
+// the end of the stream after Enter (notePcPowerOff()) until `until`, PC_POWER_OFF_GRACE_MS after the PC should have
+// gone off, and after a shutdown until the check whether it is still on. Only in memory, like the polling of the PCs.
+var pcPowerOffHosts = Object.create(null);
 // The modifier flag of each modifier key (MODIFIER_SHIFT, MODIFIER_CTRL, MODIFIER_ALT and MODIFIER_META of
 // moonlight-common-c), for the keys that are held while the next ones go down
 const KEYBOARD_MODIFIER_FLAGS = { 0xA0: 0x01, 0xA1: 0x01, 0xA2: 0x02, 0xA3: 0x02, 0xA4: 0x04, 0xA5: 0x04, 0x5B: 0x08, 0x5C: 0x08 };
@@ -430,8 +453,9 @@ function openStreamMenu() {
     console.log('%c[menus.js, openStreamMenu]', 'color: teal;', 'Not opening the Stream Menu without a running stream.');
     return;
   }
-  // The keys of the menu would go between the keys of the power command, which RETURN cancels
-  if (isPcPowerSequenceRunning()) {
+  // The keys of the menu would go between the keys of the power command, which RETURN cancels, and after Enter the
+  // stream ends in a moment
+  if (isPcPowerSequenceRunning() || isPcPowerCommandSent()) {
     console.log('%c[menus.js, openStreamMenu]', 'color: teal;', 'Not opening the Stream Menu while the power command is sent.');
     return;
   }
@@ -660,8 +684,12 @@ function confirmStreamMenuPower(kind) {
   closeStreamMenu(false, true);
   const cmd = startPcPowerCommand(kind, 'menu', false, pointerWasLocked);
   if (!cmd) {
-    setStreamMenuInputPaused(false);
-    resumeStreamFocus(pointerWasLocked);
+    // Not while a command is typed or was sent, which keeps the input away from the PC until its stream ends (the Stream
+    // Menu doesn't open meanwhile, so this is a guard only)
+    if (!isPcPowerSequenceRunning() && !isPcPowerCommandSent()) {
+      setStreamMenuInputPaused(false);
+      resumeStreamFocus(pointerWasLocked);
+    }
     return;
   }
   announcePcPowerCountdown(cmd, PC_POWER_MENU_DELAY_MS + PC_POWER_TYPE_DELAY_MS + PC_POWER_ENTER_DELAY_MS);
@@ -670,16 +698,24 @@ function confirmStreamMenuPower(kind) {
 
 // The power sequence: 'Shut down or restart the PC…' of the Stream Menu and of the menu of a PC (startPcPowerSession()
 // in index.js) open the Run dialog of Windows with Windows key + R, type the command into it as text and run it with
-// Enter, with the waits above in between. Each step first checks that its stream still runs (isPcPowerCommandCurrent()),
-// so that no key of it goes into another stream. Until Enter the keys of the remote stay in the UI (initSpecialKeys() in
-// index.js), where RETURN cancels, and the controllers and the mouse stay away from the PC (setStreamMenuOpen() of the
-// module), so that nothing takes the focus from Run. A sequence that stops after Windows key + R closes Run with Esc
-// while the stream still runs, since Run preselects the last command it ran: the next OK of a stream would run it.
-// Only step names go to the log, never the text.
+// Enter, with the waits above in between. Each step first checks that its stream still runs
+// (isPcPowerCommandCurrent()), so that no key of it goes into another stream. Until the end of the stream the keys of
+// the remote stay in the UI (initSpecialKeys() in index.js), where RETURN cancels until Enter, and the controllers and
+// the mouse stay away from the PC (setStreamMenuOpen() of the module), so that nothing takes the focus from Run. A
+// sequence that stops after Windows key + R closes Run with Esc while the stream still runs, since Run preselects the
+// last command it ran: the next OK of a stream would run it. PC_POWER_QUIT_DELAY_MS after Enter the TV ends the stream,
+// and its end quits the app on the PC while the command waits (endPcPowerCommand(), quitAppForPcPower()). Only step
+// names go to the log, never the text.
 
 // Whether a power command is being typed: from its start until Enter or a stop
 function isPcPowerSequenceRunning() {
   return pcPowerCommand !== null && pcPowerCommand.sentAt === 0 && !pcPowerCommand.stopped;
+}
+
+// Whether the power command was sent (Enter) in the stream that still runs, which ends in a moment: meanwhile the keys
+// stay in the UI and the Stream Menu doesn't open
+function isPcPowerCommandSent() {
+  return pcPowerCommand !== null && pcPowerCommand.sentAt !== 0;
 }
 
 // Whether the power command that is being typed comes from the menu of a PC, whose RETURN ends its stream
@@ -707,8 +743,6 @@ function logPcPower(cmd, text) {
 function clearPcPowerTimers(cmd) {
   clearTimeout(cmd.timer);
   cmd.timer = null;
-  clearTimeout(cmd.hintTimer);
-  cmd.hintTimer = null;
   stopWaitingForPcPowerPicture(cmd);
 }
 
@@ -732,7 +766,7 @@ function releasePcPowerInput(cmd, focus) {
     return;
   }
   cmd.inputPaused = false;
-  // The Stream Menu, which can open again after Enter, adds the listeners of its own
+  // The Stream Menu, which opens again once a command stopped before Enter, adds the listeners of its own
   if (!isStreamMenuOpen) {
     STREAM_MENU_POINTER_EVENTS.forEach((type) => window.removeEventListener(type, stopStreamMenuPointerInput, true));
   }
@@ -744,10 +778,11 @@ function releasePcPowerInput(cmd, focus) {
 
 // Start a power command in the running stream: kind 'shutdown' or 'restart', origin 'menu' (the Stream Menu, which
 // closed with the input kept paused) or 'list' (the menu of a PC, armPcPowerCommand()). Returns the command, or null
-// without a running stream or while another command is being typed. A command that was sent before (whose PC didn't
-// shut down) is replaced.
+// without a running stream, while another command is being typed, or after one was sent, whose end must quit the app.
+// A command that stopped before Enter (e.g. its text was refused) is replaced.
 function startPcPowerCommand(kind, origin, launchedApp, pointerWasLocked) {
-  if (!PC_POWER_COMMANDS[kind] || isInGame !== true || !wasmSessionStarted || !isStreamConnected || isPcPowerSequenceRunning()) {
+  if (!PC_POWER_COMMANDS[kind] || isInGame !== true || !wasmSessionStarted || !isStreamConnected || isPcPowerSequenceRunning() ||
+      isPcPowerCommandSent()) {
     console.log('%c[menus.js, startPcPowerCommand]', 'color: teal;', 'Not starting the ' + kind + ' command without a running stream or while one is sent.');
     return null;
   }
@@ -756,7 +791,7 @@ function startPcPowerCommand(kind, origin, launchedApp, pointerWasLocked) {
   }
   const cmd = {
     kind: kind, origin: origin, launchedApp: !!launchedApp, launchId: streamLaunchId, host: streamLaunchHost || api,
-    timer: null, hintTimer: null, runSentAt: 0, sentAt: 0, stoppedByTv: false, stopped: false, escPending: false,
+    timer: null, runSentAt: 0, sentAt: 0, stoppedByTv: false, stopped: false, escPending: false,
     countdownShown: false, inputPaused: false, pointerWasLocked: false, waitingForPicture: false, video: null, onPicture: null,
   };
   pcPowerCommand = cmd;
@@ -764,9 +799,10 @@ function startPcPowerCommand(kind, origin, launchedApp, pointerWasLocked) {
   return cmd;
 }
 
-// Say that the PC shuts down or restarts in a moment, and how to stop it, until Enter, which is untilEnterMs from now:
-// at once, in place of the message that shows (dismissSnackbar() in index.js). The message ends early when the command
-// stops or is sent (endPcPowerCountdownMessage()), so that it never says what is no longer true.
+// Say that the PC quits the app and shuts down or restarts PC_POWER_DELAY_S seconds after Enter, and how to stop it,
+// until Enter, which is untilEnterMs from now: at once, in place of the message that shows (dismissSnackbar() in
+// index.js). The message ends early when the command stops or is sent (endPcPowerCountdownMessage()), so that it never
+// says what is no longer true.
 function announcePcPowerCountdown(cmd, untilEnterMs) {
   const name = cmd.host && cmd.host.hostname ? cmd.host.hostname : '';
   if (typeof dismissSnackbar === 'function') {
@@ -775,14 +811,18 @@ function announcePcPowerCountdown(cmd, untilEnterMs) {
   cmd.countdownShown = true;
   if (cmd.kind === 'restart') {
     if (name) {
-      snackbarLogFor(untilEnterMs, '%1$s restarts in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED', name);
+      snackbarLogFor(untilEnterMs, '%1$s quits the app and restarts in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED', name,
+        PC_POWER_DELAY_S);
     } else {
-      snackbarLogFor(untilEnterMs, 'The PC restarts in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED');
+      snackbarLogFor(untilEnterMs, 'The PC quits the app and restarts in %1$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+        PC_POWER_DELAY_S);
     }
   } else if (name) {
-    snackbarLogFor(untilEnterMs, '%1$s shuts down in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED', name);
+    snackbarLogFor(untilEnterMs, '%1$s quits the app and shuts down in %2$s seconds. To cancel (e.g. on the lock screen): RETURN or RED', name,
+      PC_POWER_DELAY_S);
   } else {
-    snackbarLogFor(untilEnterMs, 'The PC shuts down in a few seconds. To cancel (e.g. on the lock screen): RETURN or RED');
+    snackbarLogFor(untilEnterMs, 'The PC quits the app and shuts down in %1$s seconds. To cancel (e.g. on the lock screen): RETURN or RED',
+      PC_POWER_DELAY_S);
   }
 }
 
@@ -852,16 +892,30 @@ function runPcPowerStep(cmd, step) {
     cmd.sentAt = performance.now();
     streamPcPower = null;
     logPcPower(cmd, 'Enter sent');
-    // The stream goes on, so that Windows can be answered if it asks about an app with unsaved work
-    releasePcPowerInput(cmd, true);
+    // The PC waits PC_POWER_DELAY_S seconds before it goes off, and the stream ends in a moment, which quits the app on
+    // the PC: until then the keys, the controllers and the mouse stay away from the PC, and the Stream Menu stays
+    // closed
     endPcPowerCountdownMessage(cmd);
     if (cmd.kind === 'restart') {
       snackbarLog('Restart command sent to the PC');
     } else {
       snackbarLog('Shutdown command sent to the PC');
     }
-    cmd.hintTimer = setTimeout(() => showPcPowerHint(cmd), PC_POWER_HINT_MS);
+    cmd.timer = setTimeout(() => endPcPowerStreamAfterEnter(cmd), PC_POWER_QUIT_DELAY_MS);
   }
+}
+
+// PC_POWER_QUIT_DELAY_MS after Enter: the TV ends the stream as RED does, whatever app it shows (one that the session
+// launched or resumed, or the game of the Stream Menu), so that its end quits that app on the PC while the command
+// waits (endPcPowerCommand(), quitAppForPcPower()). Not once the TV ends it already (RED, the background), or it ended.
+function endPcPowerStreamAfterEnter(cmd) {
+  cmd.timer = null;
+  if (pcPowerCommand !== cmd || cmd.stoppedByTv || !isPcPowerStreamRunning(cmd)) {
+    return;
+  }
+  logPcPower(cmd, 'ending the stream, so that the app on the PC is quit before the PC goes off');
+  stopPcPowerCommandForTvStop();
+  Module.stopStream();
 }
 
 // A step of a power command found its stream gone, another stream running or Moonlight in the background: nothing more is
@@ -885,25 +939,11 @@ function failPcPowerStep(cmd, step) {
   releasePcPowerInput(cmd, running);
 }
 
-// Still streaming PC_POWER_HINT_MS after Enter: the PC didn't shut down or restart, and the user may answer Windows or
-// try again
-function showPcPowerHint(cmd) {
-  cmd.hintTimer = null;
-  if (pcPowerCommand !== cmd || !isPcPowerStreamRunning(cmd)) {
-    return;
-  }
-  logPcPower(cmd, 'hint shown');
-  if (cmd.kind === 'restart') {
-    snackbarLogLong('The PC hasn\'t restarted. If Windows asks about open apps, answer on the PC. If nothing happened, switch to the desktop and try again.');
-  } else {
-    snackbarLogLong('The PC hasn\'t shut down. If Windows asks about open apps, answer on the PC. If nothing happened, switch to the desktop and try again.');
-  }
-}
-
-// The TV ends the stream (RED, RETURN of a PC-list session, Disconnect, Quit, the background), right before
-// Module.stopStream(): a command that is still being typed stops, and Run is closed with Esc, which the module still
-// sends before the connection closes (LiStopConnection() drains the queue of the input). The end of the stream knows
-// that the TV ended it (endPcPowerCommand()).
+// The TV ends the stream (RED, RETURN of a PC-list session, Disconnect, Quit, the background, and the end after Enter),
+// right before Module.stopStream(): a command that is still being typed stops, and Run is closed with Esc, which the
+// module still sends before the connection closes (LiStopConnection() drains the queue of the input). A command that
+// was sent stays as it is, and its end quits the app all the same; the log of the end says that the TV ended the stream
+// (endPcPowerCommand()).
 function stopPcPowerCommandForTvStop() {
   streamPcPower = null;
   const cmd = pcPowerCommand;
@@ -940,12 +980,18 @@ function stopPcPowerCommandForTvStop() {
 }
 
 // Drop the power command without ending the stream: RETURN while it is typed from the Stream Menu (Run is closed with
-// Esc), or a reconnect for new settings after Enter (restartStreamWithSettings() in index.js), which isn't the PC going
-// off. Returns whether there was one.
+// Esc), or a reconnect for new settings (restartStreamWithSettings() in index.js) after a command that stopped before
+// Enter, e.g. whose text the module refused. A command that was sent stays, so that the end of its stream still quits
+// the app and goes to the PC list instead of reconnecting: the PC goes off all the same (the Stream Menu doesn't open
+// after Enter, so this is a guard only). Returns whether there was one that is dropped.
 function cancelPcPowerCommand(reason) {
   const cmd = pcPowerCommand;
   streamPcPower = null;
   if (!cmd) {
+    return false;
+  }
+  if (cmd.sentAt !== 0) {
+    logPcPower(cmd, 'kept, since it was sent (' + reason + ')');
     return false;
   }
   clearPcPowerTimers(cmd);
@@ -1031,16 +1077,16 @@ function onPcPowerPicture(cmd, why) {
 }
 
 // The stream ended (handleMessage() in messages.js, before the reconnect and the retry): what its power command makes of
-// the end, and the command is over. Returns null for an ordinary end, or { ending, kind, host }:
-// - 'pc': the PC ended the stream after Enter, within PC_POWER_HINT_MS with any code, or within PC_POWER_END_MS with an
-//   error (an end with code 0 later is a game that closed, e.g. after the hint, not the PC going off). The app goes to
-//   the PC list and says that the PC shuts down or restarts, instead of an error. Codes of the player of the TV (-200
-//   and below) are no end by the PC.
-// - 'tv': the TV ended it (RED, Disconnect) within PC_POWER_HINT_MS after Enter: the PC list without a message.
+// the end, and the command is over. Returns null for an ordinary end, or { ending, kind, host, mayRetry or sentAt }:
+// - 'off': any end after Enter, whoever ended it and with whatever code (the TV ends it PC_POWER_QUIT_DELAY_MS after
+//   Enter, RED or the background may come first, the PC may end it itself): the PC goes off PC_POWER_DELAY_S seconds
+//   after Enter, at sentAt + PC_POWER_DELAY_S * 1000 (performance.now()). The app goes to the PC list without an error,
+//   a retry or a reconnect, quits the app on the PC once (quitAppForPcPower()), also after 'Quit app on the PC', and
+//   starts no stream to the PC meanwhile (notePcPowerOff()).
 // - 'quit': a PC-list session that launched its app (the Desktop app) ended before Enter: the app is quit again, so that
 //   the PC is as before. Not for an end without video at the start (-100) or with a held start (-300), whose start once
 //   more keeps the request (retry), and which quits it only if it doesn't start again.
-function endPcPowerCommand(errorCode, quitApp) {
+function endPcPowerCommand(errorCode) {
   const cmd = pcPowerCommand;
   pcPowerCommand = null;
   const mayRetry = errorCode === -100 || errorCode === -300;
@@ -1063,15 +1109,154 @@ function endPcPowerCommand(errorCode, quitApp) {
     return null;
   }
   const since = performance.now() - cmd.sentAt;
-  let ending = null;
-  if (since < PC_POWER_END_MS && !cmd.stoppedByTv && errorCode > -200 && (since < PC_POWER_HINT_MS || errorCode !== 0)) {
-    ending = 'pc';
-  } else if (since < PC_POWER_HINT_MS && cmd.stoppedByTv && !quitApp) {
-    ending = 'tv';
-  }
   logPcPower(cmd, 'the stream ended ' + Math.round(since / 1000) + ' s after the command (code ' + errorCode + ', ended by the ' +
-    (cmd.stoppedByTv ? 'TV' : 'PC') + '): ' + (ending ? 'back to the PC list' : 'as usual'));
-  return ending ? { ending: ending, kind: cmd.kind, host: cmd.host } : null;
+    (cmd.stoppedByTv ? 'TV' : 'PC') + '): back to the PC list, the app on the PC is quit');
+  notePcPowerOff(cmd);
+  return { ending: 'off', kind: cmd.kind, host: cmd.host, sentAt: cmd.sentAt };
+}
+
+// The key of a PC in pcPowerOffHosts: its unique ID, which stays when the PC gets another address or name, or else its
+// address or its name; '' for none
+function pcPowerOffKey(host) {
+  if (!host) {
+    return '';
+  }
+  if (host.serverUid) {
+    return 'uid:' + host.serverUid;
+  }
+  if (host.address) {
+    return 'address:' + host.address;
+  }
+  return host.hostname ? 'name:' + host.hostname : '';
+}
+
+// The PC of a command that was sent goes off PC_POWER_DELAY_S seconds after Enter (endPcPowerCommand()): no stream
+// starts to it until PC_POWER_OFF_GRACE_MS after that (refuseStreamBeforePcPowerOff()), since the stream would end when
+// the PC goes off, and the app that it started would stay as the PC left it. After a shutdown the PC is asked once,
+// PC_POWER_STILL_ON_CHECK_MS after it should have gone off, whether it is still on (checkPcStillOn()). A newer command
+// for the same PC replaces the earlier one.
+function notePcPowerOff(cmd) {
+  const key = pcPowerOffKey(cmd.host);
+  if (!key) {
+    return;
+  }
+  const earlier = pcPowerOffHosts[key];
+  if (earlier) {
+    clearTimeout(earlier.checkTimer);
+  }
+  const offAt = cmd.sentAt + PC_POWER_DELAY_S * 1000;
+  const entry = { kind: cmd.kind, serverUid: cmd.host.serverUid, until: offAt + PC_POWER_OFF_GRACE_MS, checkTimer: null };
+  pcPowerOffHosts[key] = entry;
+  if (cmd.kind === 'shutdown') {
+    entry.checkTimer = setTimeout(() => checkPcStillOn(key, entry),
+      Math.max(0, offAt + PC_POWER_STILL_ON_CHECK_MS - performance.now()));
+  }
+}
+
+// Whether a stream to the PC starts or runs, which a check whether the PC is still on leaves alone
+function isStreamToPcPowerOffHost(key) {
+  return isInGame === true && pcPowerOffKey(streamLaunchHost) === key;
+}
+
+// A stream to a PC that a power command turns off in a moment doesn't start (startGame() and startPcPowerSession() in
+// index.js, from every entry point, e.g. a tile of the Smart Hub): it says so instead and returns true, until
+// PC_POWER_OFF_GRACE_MS after the PC should have gone off. The app list of the PC, Wake PC, its details, 'Quit app on
+// the PC' and the other PCs stay as they are.
+function refuseStreamBeforePcPowerOff(host) {
+  const key = pcPowerOffKey(host);
+  const entry = key ? pcPowerOffHosts[key] : undefined;
+  if (!entry || performance.now() >= entry.until) {
+    return false;
+  }
+  console.log('%c[menus.js, refuseStreamBeforePcPowerOff]', 'color: teal;', 'Not starting a stream to ' + host.hostname + ', which ' +
+    (entry.kind === 'restart' ? 'restarts' : 'shuts down') + ' in a moment.');
+  if (entry.kind === 'restart') {
+    snackbarLogLong('%1$s is about to restart. Start a stream once it is back on.', host.hostname);
+  } else {
+    snackbarLogLong('%1$s is about to shut down. Start a stream once it is back on.', host.hostname);
+  }
+  return true;
+}
+
+// PC_POWER_STILL_ON_CHECK_MS after a PC should have shut down (notePcPowerOff()): the PC is asked once for its server
+// info, and only if it answers the message says that it hasn't shut down, e.g. since Windows waits on the PC for an
+// answer about an app with unsaved work. Not after a restart, after which the PC answers again, not while a stream to
+// the PC starts or runs, and not for a PC that was deleted meanwhile. A PC that doesn't answer is off, as it should be:
+// that changes nothing.
+function checkPcStillOn(key, entry) {
+  entry.checkTimer = null;
+  if (pcPowerOffHosts[key] === entry) {
+    delete pcPowerOffHosts[key];
+  }
+  const host = typeof getHostByUid === 'function' ? getHostByUid(entry.serverUid) : undefined;
+  if (!host) {
+    console.log('%c[menus.js, checkPcStillOn]', 'color: teal;', 'Not asking whether the PC is still on, since it was deleted.');
+    return;
+  }
+  if (isStreamToPcPowerOffHost(key)) {
+    console.log('%c[menus.js, checkPcStillOn]', 'color: teal;', 'Not asking whether ' + host.hostname + ' is still on, since a stream to it runs.');
+    return;
+  }
+  host.refreshServerInfo().then(function() {
+    if (isStreamToPcPowerOffHost(key)) {
+      return;
+    }
+    console.log('%c[menus.js, checkPcStillOn]', 'color: teal;', host.hostname + ' is still on after its shutdown command.');
+    snackbarLogLong('%1$s hasn\'t shut down. If Windows asks about open apps, answer on the PC.', host.hostname);
+  }, function(error) {
+    console.log('%c[menus.js, checkPcStillOn]', 'color: teal;', host.hostname + ' no longer answers after its shutdown command (' + error + ').');
+  });
+}
+
+// The end of the stream after Enter ('off' of endPcPowerCommand(), leaveStreamViewToHosts() in messages.js): the app on
+// the PC is quit once, as 'Quit app on the PC' does (/cancel, quitApp() in utils.js), whatever app the stream showed,
+// so that Sunshine runs the undo commands of the app before the PC goes off. Sunshine answers once they ran, which can
+// take until the PC goes off, so the quit waits for its answer until PC_POWER_OFF_GRACE_MS after that, and
+// QUIT_APP_TIMEOUT_MS at least. Then the message says in about how many seconds the PC goes off, rounded to 5 seconds,
+// and how to cancel it, or that the app couldn't be quit and the PC goes off anyway; within 5 seconds of going off, or
+// without an answer in time, it says that the PC is shutting down or restarting.
+function quitAppForPcPower(end, host) {
+  const target = end.host || host;
+  if (!target || typeof target.quitApp !== 'function') {
+    return;
+  }
+  const offAt = end.sentAt + PC_POWER_DELAY_S * 1000;
+  const limitMs = Math.max(QUIT_APP_TIMEOUT_MS, offAt + PC_POWER_OFF_GRACE_MS - performance.now());
+  console.log('%c[menus.js, quitAppForPcPower]', 'color: teal;', 'PC power (' + end.kind + '): quitting the app on ' + target.hostname +
+    ', with up to ' + Math.round(limitMs / 1000) + ' s for the answer.');
+  // Until the answer, after the message of the command that may still show
+  snackbarLogFor(limitMs, 'Quitting the app on %1$s...', target.hostname);
+  const answered = (quit) => {
+    if (typeof dismissSnackbar === 'function') {
+      dismissSnackbar();
+    }
+    const seconds = Math.round((offAt - performance.now()) / 5000) * 5;
+    console.log('%c[menus.js, quitAppForPcPower]', 'color: teal;', 'PC power (' + end.kind + '): the app on ' + target.hostname + ' is ' +
+      (quit ? '' : 'not ') + 'quit, the PC goes off in about ' + seconds + ' s.');
+    const restart = end.kind === 'restart';
+    if (seconds < 5) {
+      if (restart) {
+        snackbarLogLong('%1$s is restarting.', target.hostname);
+      } else {
+        snackbarLogLong('%1$s is shutting down.', target.hostname);
+      }
+    } else if (quit) {
+      if (restart) {
+        snackbarLogLong('%1$s restarts in about %2$s seconds. To cancel, close the command prompt window on the PC.', target.hostname, seconds);
+      } else {
+        snackbarLogLong('%1$s shuts down in about %2$s seconds. To cancel, close the command prompt window on the PC.', target.hostname, seconds);
+      }
+    } else if (restart) {
+      snackbarLogLong('The app on %1$s couldn\'t be quit. The PC restarts in about %2$s seconds anyway.', target.hostname, seconds);
+    } else {
+      snackbarLogLong('The app on %1$s couldn\'t be quit. The PC shuts down in about %2$s seconds anyway.', target.hostname, seconds);
+    }
+  };
+  target.quitApp(limitMs).then(() => answered(true), (error) => {
+    console.warn('%c[menus.js, quitAppForPcPower]', 'color: teal;', 'Warning: PC power (' + end.kind + '): the app on ' + target.hostname +
+      ' could not be quit: ' + error);
+    answered(false);
+  });
 }
 
 // Check a text for the PC as sendText() of the WebAssembly module does (CheckTextInput() of wasm/text_input.hpp), so that

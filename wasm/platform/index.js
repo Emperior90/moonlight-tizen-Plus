@@ -2479,12 +2479,13 @@ function endPcPowerSessionStart(launchId) {
   }
 }
 
-// Shut down or restart a PC from its menu in the PC list: GameStream has no command for it, so the TV opens the PC as OK
-// does (its app list), streams the app that runs on it or else its Desktop app, and once the picture of the stream shows,
-// types the command as the Stream Menu does (armPcPowerCommand() in menus.js, from 'Connection Established' in
-// messages.js). The launch screen names what happens, and RETURN or RED cancel until Enter. The end of the stream goes to
-// the PC list with the message that the PC shuts down or restarts (endPcPowerCommand() in menus.js). Only for a PC that
-// is online and paired.
+// Shut down or restart a PC from its menu in the PC list: GameStream has no command for it, so the TV opens the PC as
+// OK does (its app list), streams the app that runs on it or else its Desktop app, and once the picture of the stream
+// shows, types the command as the Stream Menu does (armPcPowerCommand() in menus.js, from 'Connection Established' in
+// messages.js). The launch screen names what happens, and RETURN or RED cancel until Enter. The TV ends the stream
+// right after Enter, whose end goes to the PC list, quits the app on the PC while the command waits there, and says
+// when the PC goes off (endPcPowerCommand() and quitAppForPcPower() in menus.js). Only for a PC that is online and
+// paired, and not for one that a command turns off in a moment.
 function startPcPowerSession(host, kind) {
   if (isInGame || isHostOpening || !host || !host.paired || host.online !== true) {
     console.warn('%c[index.js, startPcPowerSession]', 'color: green;', 'Warning: Not starting the ' + kind + ' of ' + (host && host.hostname) +
@@ -2492,6 +2493,11 @@ function startPcPowerSession(host, kind) {
     if (host && host.online !== true) {
       snackbarLogLong('Failed to connect to %1$s. Make sure that Sunshine (or another GameStream host) is running on the PC.', host.hostname || t('the PC'));
     }
+    return;
+  }
+  // The command that was sent a moment ago still waits on the PC: a second one would only stream until the PC goes off
+  // (refuseStreamBeforePcPowerOff() in menus.js, which says so)
+  if (typeof refuseStreamBeforePcPowerOff === 'function' && refuseStreamBeforePcPowerOff(host)) {
     return;
   }
   console.log('%c[index.js, startPcPowerSession]', 'color: green;', 'PC power: ' + kind + ' of ' + host.hostname + ': opening it.');
@@ -4897,6 +4903,12 @@ function startGame(host, appID, restartKind, restartChange) {
     console.warn('%c[index.js, startGame]', 'color: green;', 'Warning: Ignoring the start of app ' + appID + ' while a stream is active.');
     return;
   }
+  // Nor a start, from any entry point, of a stream to a PC that 'Shut down or restart the PC' turns off in a moment:
+  // the stream would end when the PC goes off, and the app that it started would stay as the PC left it. It says so
+  // instead (refuseStreamBeforePcPowerOff() in menus.js).
+  if (!isRestart && typeof refuseStreamBeforePcPowerOff === 'function' && refuseStreamBeforePcPowerOff(host)) {
+    return;
+  }
   // The power request of a session of the menu of a PC (startPcPowerSession()) for this start: a new start takes it from
   // pcPowerOfNextStart, and a start once more keeps the one of its stream (menus.js)
   var powerRequest = typeof streamPcPower === 'undefined' ? null :
@@ -5716,7 +5728,9 @@ function restartStreamWithSettings(change) {
     (change.surroundQuality !== undefined ? ' the surround audio quality ' + change.surroundQuality : '') + '.');
   pendingStreamRestart = change;
   quitAppAfterStream = false;
-  // A power command sent a moment ago doesn't explain this end, which reconnects (menus.js)
+  // A power command that stopped before Enter (e.g. its text was refused) doesn't explain this end, which reconnects.
+  // One that was sent stays, and its end goes to the PC list instead (cancelPcPowerCommand() in menus.js): the Stream
+  // Menu doesn't open after Enter, so that a reconnect can't come then.
   if (typeof cancelPcPowerCommand === 'function') {
     cancelPcPowerCommand('dropped for a reconnect with new settings');
   }
@@ -7582,12 +7596,13 @@ function initSpecialKeys() {
   var videoElement = document.getElementById('wasm_module');
 
   // During a stream, keep the keys that open the Stream Menu, and every key while it is open or while 'Shut down or
-  // restart the PC' types its command (the keys would go into the Run dialog of the PC), away from the PC: this
-  // listener runs before the keyboard handler of the stream on the video element, which sends the keys to the PC while
-  // the pointer is locked. The key handler of the remote gets them instead (menus.js, remote_controller.js). The last
-  // key that went to the menu stays away from the PC until it is released, also once it closed the menu, e.g. RETURN
-  // or OK on Resume: the auto-repeat of a held key would press it on the PC (OK as Enter, RETURN as Esc through the
-  // handler below), and the PC wouldn't get its release, which would leave Enter held there.
+  // restart the PC' types its command (the keys would go into the Run dialog of the PC) and after it sent it, until the
+  // TV ends the stream a moment later (a key could close the window of the command prompt that waits on the PC), away
+  // from the PC: this listener runs before the keyboard handler of the stream on the video element, which sends the
+  // keys to the PC while the pointer is locked. The key handler of the remote gets them instead (menus.js,
+  // remote_controller.js). The last key that went to the menu stays away from the PC until it is released, also once it
+  // closed the menu, e.g. RETURN or OK on Resume: the auto-repeat of a held key would press it on the PC (OK as Enter,
+  // RETURN as Esc through the handler below), and the PC wouldn't get its release, which would leave Enter held there.
   var streamMenuKeyCode = null;
   ['keydown', 'keyup'].forEach(function(eventType) {
     window.addEventListener(eventType, function(e) {
@@ -7595,7 +7610,8 @@ function initSpecialKeys() {
         streamMenuKeyCode = null;
         return;
       }
-      var isMenuKey = isStreamMenuOpen || (typeof isPcPowerSequenceRunning === 'function' && isPcPowerSequenceRunning()) ||
+      var isMenuKey = isStreamMenuOpen ||
+        (typeof isPcPowerSequenceRunning === 'function' && (isPcPowerSequenceRunning() || isPcPowerCommandSent())) ||
         isMenuKeyEvent(e);
       var isHeldMenuKey = streamMenuKeyCode !== null && e.keyCode === streamMenuKeyCode;
       if (!(isMenuKey || isHeldMenuKey)) {
@@ -9143,7 +9159,8 @@ function endStreamInBackground(reason) {
   isStreamStoppedInBackground = true;
   try {
     if (wasmSessionStarted) {
-      // A power command that is being typed stops, and closes the Run dialog of the PC (menus.js)
+      // A power command that is being typed stops, and closes the Run dialog of the PC; one that was sent stays, and the
+      // end of the stream quits the app on the PC all the same (menus.js)
       if (typeof stopPcPowerCommandForTvStop === 'function') {
         stopPcPowerCommandForTvStop();
       }

@@ -12,6 +12,9 @@
 // - records 'refresh', 'launch', 'resume' and 'quit' in window.__hostCalls, and hands each to `overrides.record` too;
 // - answers launchApp() and resumeApp() at once with the answer of a start (launchApp() also sets currentGame), or,
 //   with `overrides.holdLaunch`, keeps them waiting: window.__launch then holds { resolve, reject } of the last one;
+// - quits the app at once (quitApp()), or, with `overrides.holdQuit`, keeps the quit waiting: window.__quit then holds
+//   { resolve, reject } of the last one; window.__quitLimits gets the limit of each quit (the power command of the PC
+//   passes one, quitAppForPcPower() in menus.js);
 // - knows the apps of `overrides.apps` (default none) for getAppList() and getAppById() ('Game <id>' for another id);
 // - takes the fields of `overrides.fields` over its own (e.g. { currentGame: 8 }).
 
@@ -23,6 +26,8 @@ function fakeHostScript() {
     const opts = overrides || {};
     window.__hostCalls = [];
     window.__launch = null;
+    window.__quit = null;
+    window.__quitLimits = [];
     const record = (name) => {
       window.__hostCalls.push(name);
       if (opts.record) {
@@ -65,8 +70,20 @@ function fakeHostScript() {
         record('resume');
         return start();
       },
-      quitApp() {
+      quitApp(timeoutMs) {
         record('quit');
+        window.__quitLimits.push(timeoutMs);
+        if (opts.holdQuit) {
+          return new Promise((resolve, reject) => {
+            window.__quit = {
+              resolve: () => {
+                host.currentGame = 0;
+                resolve();
+              },
+              reject,
+            };
+          });
+        }
         host.currentGame = 0;
         return Promise.resolve();
       },

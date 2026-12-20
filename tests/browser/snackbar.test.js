@@ -44,9 +44,9 @@ const START_TIMEOUT = ['%1$s didn\'t answer the start of %2$s within %3$s second
 const FAILED_TO_CONNECT = ['Failed to connect to %1$s. Make sure that Sunshine (or another GameStream host) is running on the PC.', '192.168.178.3'];
 const COMPACT_MESSAGE = 'StatCompactMsg: {"w":1920,"h":1080,"fps":120,"codec":"HEVC","bits":10,"hdr":1,"rfps":119.88,"mbps":148.6,' +
   '"rtt":120,"drop":12.50,"delay":16.7}';
-// The hint 30 seconds after the power command of the Stream Menu (menus.js), which sends the user back to its last entry:
-// three lines in German
-const POWER_HINT = ['The PC hasn\'t shut down. If Windows asks about open apps, answer on the PC. If nothing happened, switch to the desktop and try again.'];
+// A message of three lines in German, as the hint 30 seconds after the power command of the Stream Menu was, which
+// 2.3.10 removed (the stream ends after the command): the error of the video player of the TV (messages.js)
+const LONG_MESSAGE = ['The video player of the TV stopped with an error during the stream. Start the stream again; if it keeps happening, try a lower bitrate, resolution or frame rate.'];
 const XBOX_ID = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)';
 // A controller that the browser doesn't map to the standard layout (mapping ''): its notice takes three lines in German
 const NON_STANDARD_ID = 'Wireless Controller (Vendor: 054c Product: 09cc)';
@@ -301,7 +301,7 @@ test('a message shows above the dimmed overlay of a dialog and of the button map
 
 test('the open Stream Menu stays above a message, so a message above the compact line never covers its last entry or its hint', async () => {
   // The tallest Stream Menu (a controller brings the mouse emulation entry, a 7.1 stream the surround quality entry),
-  // with the compact line at the bottom right, in German, whose power hint takes three lines
+  // with the compact line at the bottom right, in German, with a message of three lines
   const app = await openApp(harness, { tv: TV, initScripts: [simulatedGamepads],
     stored: { performanceStats: 1, languagePreference: 'de-DE', audioConfig: '71Surround' } });
   const page = app.page;
@@ -316,9 +316,9 @@ test('the open Stream Menu stays above a message, so a message above the compact
     }, COMPACT_MESSAGE);
     await page.waitForTimeout(400);
     await remoteKey(page, ...PLAY_PAUSE);
-    // The last entry, Shut down or restart the PC…, to which the power hint sends the user
+    // The last entry, Shut down or restart the PC…
     await focusByDown(page, 'streamMenuPower');
-    const shown = await show(page, 'snackbarLogLong', POWER_HINT);
+    const shown = await show(page, 'snackbarLogLong', LONG_MESSAGE);
     await page.waitForTimeout(650);
     const message = await rectOf(page, '#snackbar');
     const menu = await rectOf(page, '#streamMenu');
