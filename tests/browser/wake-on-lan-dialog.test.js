@@ -15,6 +15,8 @@
 //   says what to check on the PC and keeps waiting,
 // - a callback of a poll that throws neither keeps the other callbacks from the result nor keeps later polls from
 //   starting,
+// - since 2.3.10 the request first drops the check of menus.js whether a PC that should have shut down is still on
+//   (forgetPcStillOnCheck()), which the PC would answer once it woke, and the start guard of the PC stays,
 // - the dialog opens on Cancel, so that OK closes it: it used to open on the switch 'Always wake this PC automatically',
 //   which showed no highlight, and OK turned that on. UP selects the switch, which shows a ring then, and OK toggles it.
 // The host is an NvHTTP object whose network requests are simulated: the PC answers once window.__pcAwake is true.
@@ -260,6 +262,45 @@ test('the dialog sends the request again while it waits, and stops once it is cl
     assert.equal(sent.afterClose, sent.whileOpen, 'no request after the dialog closed');
     // The dialog never polled (its scan never ended); after the close the polling of the hosts resumes (since 2.3.5)
     assert.equal((await events(app.page)).filter((entry) => entry !== 'wol')[0], 'cancel');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.page.evaluate(() => stopPollingHosts());
+    await app.context.close();
+  }
+});
+
+test('the request drops the check whether a PC that should have shut down is still on, which the PC would answer once it woke, and keeps its start guard', async () => {
+  const app = await openWithOfflineHost();
+  try {
+    const result = await app.page.evaluate(async () => {
+      // A scan that doesn't end keeps the dialog waiting without a poll, and the polling of the hosts pauses meanwhile:
+      // only the check of menus.js would ask the PC for its server info
+      window.__scan = new Promise(() => {});
+      const host = window.__host;
+      // The shutdown command of GAMING-PC was sent 150 s ago less 300 ms (notePcPowerOff() in menus.js): the check
+      // whether it is still on comes 300 ms from now
+      notePcPowerOff({ kind: 'shutdown', host, sentAt: performance.now() - 150000 + 300 });
+      const entry = pcPowerOffHosts['uid:HOST1'];
+      const armed = entry.checkTimer !== null;
+      const until = entry.until;
+      // The request notes whether the check still waited then
+      const send = host.sendWOL;
+      host.sendWOL = function() {
+        window.__events.push(entry.checkTimer === null ? 'wol without the check' : 'wol with the check');
+        return send.apply(this, arguments);
+      };
+      window.openWolDialog();
+      // The PC woke and answers by the time of the check
+      window.__pcAwake = true;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      return { armed, events: window.__events.slice(), kept: pcPowerOffHosts['uid:HOST1'] === entry && entry.until === until };
+    });
+    // One request, after the check was dropped, and no request of the server info since: the check didn't run, and the
+    // start guard of the PC is as it was
+    assert.deepEqual(result, { armed: true, events: ['wol without the check', 'wol'], kept: true });
+    assert.ok(app.logs.some((line) => line.indexOf('Not asking whether GAMING-PC is still on, since it was woken.') >= 0));
+    assert.ok(!app.logs.some((line) => line.indexOf('is still on after its shutdown command') >= 0));
+    await app.page.evaluate(() => $('#cancelAutoWol').trigger('click'));
     assert.deepEqual(app.errors, []);
   } finally {
     await app.page.evaluate(() => stopPollingHosts());

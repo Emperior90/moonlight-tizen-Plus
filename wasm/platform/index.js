@@ -2027,6 +2027,10 @@ function autoWolDialog(host, onSuccess, onCancel) {
 
   var sendWakeRequest = function() {
     $('#autoWolDialogText').html(t('Sending a Wake-on-LAN request to %1$s...', escapeHTML(host.hostname)));
+    // A PC that should have shut down answers once it woke, which the check of menus.js whether it is still on would
+    // take for a PC that hasn't shut down: the check is dropped before the request (forgetPcStillOnCheck()), whatever
+    // the request answers, since another device may wake the PC as well. The requests sent again below follow it.
+    if (typeof forgetPcStillOnCheck === 'function') forgetPcStillOnCheck(host);
 
     host.sendWOL().then(function(msg) {
       // The dialog was closed while the request was being sent

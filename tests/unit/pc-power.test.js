@@ -7,10 +7,10 @@
 // Windows key + R, and RETURN that cancels. Since 2.3.10 the command waits 90 s on the PC, the input stays away from the
 // PC after Enter, the TV ends the stream 1 s after Enter, and its end (endPcPowerCommand()) quits the app on the PC once
 // with the messages of when the PC goes off (quitAppForPcPower()), keeps every stream from that PC until it should be
-// off (refuseStreamBeforePcPowerOff()), and asks once after a shutdown whether it is still on (checkPcStillOn()). The
-// diagnostic log gets the steps, never the command. The app that a session of the PC list streams (choosePcPowerApp()
-// in index.js). menus.js runs here with a clock of the test and a stub of the module;
-// tests/browser/stream-menu-panels.test.js and pc-power.test.js run it in the page.
+// off (refuseStreamBeforePcPowerOff()), and asks once after a shutdown whether it is still on (checkPcStillOn()), not
+// after Wake PC for it (forgetPcStillOnCheck()). The diagnostic log gets the steps, never the command. The app that a
+// session of the PC list streams (choosePcPowerApp() in index.js). menus.js runs here with a clock of the test and a
+// stub of the module; tests/browser/stream-menu-panels.test.js and pc-power.test.js run it in the page.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -897,6 +897,61 @@ test('a PC that should have shut down is asked once a minute later whether it is
   again.clock.advance(600000);
   await tick();
   assert.equal(againHost.refreshes, 0, 'the restart replaced the check of the shutdown');
+});
+
+test('Wake PC for a PC that should have shut down drops the check whether it is still on, and the start guard stays until its end', async () => {
+  // Wake PC for GAMING-PC at 100 s, after it went off at 92.8 s (forgetPcStillOnCheck(), which the Wake PC dialog of
+  // index.js calls before its request): the PC answers once it woke, but it isn't asked at 152.8 s and gets no message
+  const power = loadPower({ host: makeHost('uid-1') });
+  const host = makeHost('uid-1');
+  power.hosts['uid-1'] = host;
+  sendAndEnd(power, 'shutdown');
+  power.clock.advance(100000 - 3800);
+  power.ctx.forgetPcStillOnCheck(host);
+  assert.equal(power.clock.pending(), 0);
+  assert.ok(power.log().indexOf('Not asking whether GAMING-PC is still on, since it was woken.') >= 0, power.log());
+  // The start guard stays as it is: no start until 122.8 s, 30 s after the PC should have gone off
+  power.clock.advance(122799 - 100000);
+  assert.equal(power.ctx.refuseStreamBeforePcPowerOff(host), true);
+  power.clock.advance(1);
+  assert.equal(power.ctx.refuseStreamBeforePcPowerOff(host), false);
+  power.clock.advance(152800 - 122800);
+  await tick();
+  assert.equal(host.refreshes, 0);
+  assert.ok(power.texts().every((text) => text.indexOf('hasn\'t shut down') < 0), power.texts().join('\n'));
+  // Once more changes nothing, and the log has the line once
+  power.ctx.forgetPcStillOnCheck(host);
+  assert.equal(power.log().split('since it was woken').length, 2, power.log());
+
+  // Wake PC for another PC keeps the check of GAMING-PC, which says so when it answers
+  const other = loadPower({ host: makeHost('uid-1') });
+  const otherHost = makeHost('uid-1');
+  other.hosts['uid-1'] = otherHost;
+  sendAndEnd(other, 'shutdown');
+  other.ctx.forgetPcStillOnCheck(makeHost('uid-2', 'OFFICE-PC'));
+  assert.equal(other.clock.pending(), 1);
+  other.clock.advance(152800 - 3800);
+  assert.equal(otherHost.refreshes, 1);
+  await tick();
+  assert.deepEqual(other.texts().slice(-1), ['GAMING-PC hasn\'t shut down. If Windows asks about open apps, answer on the PC.']);
+  // Once the check ran, Wake PC does nothing
+  other.ctx.forgetPcStillOnCheck(otherHost);
+  assert.ok(other.log().indexOf('since it was woken') < 0, other.log());
+
+  // After a restart, which has no check, it does nothing, and the start guard stays as it is
+  const restart = loadPower({ host: makeHost('uid-1') });
+  const restartHost = makeHost('uid-1');
+  restart.hosts['uid-1'] = restartHost;
+  sendAndEnd(restart, 'restart');
+  const noted = plain(restart.ctx.pcPowerOffHosts['uid:uid-1']);
+  restart.ctx.forgetPcStillOnCheck(restartHost);
+  assert.deepEqual(plain(restart.ctx.pcPowerOffHosts['uid:uid-1']), noted);
+  assert.equal(restart.ctx.refuseStreamBeforePcPowerOff(restartHost), true);
+  assert.ok(restart.log().indexOf('since it was woken') < 0, restart.log());
+  // Nor for a PC without a command
+  const none = loadPower();
+  none.ctx.forgetPcStillOnCheck(makeHost('uid-1'));
+  assert.ok(none.log().indexOf('since it was woken') < 0, none.log());
 });
 
 test('choosePcPowerApp(): the app that runs is resumed, else the app named Desktop is launched, never the tiles of Apollo', () => {

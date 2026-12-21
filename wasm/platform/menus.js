@@ -1180,9 +1180,9 @@ function refuseStreamBeforePcPowerOff(host) {
 
 // PC_POWER_STILL_ON_CHECK_MS after a PC should have shut down (notePcPowerOff()): the PC is asked once for its server
 // info, and only if it answers the message says that it hasn't shut down, e.g. since Windows waits on the PC for an
-// answer about an app with unsaved work. Not after a restart, after which the PC answers again, not while a stream to
-// the PC starts or runs, and not for a PC that was deleted meanwhile. A PC that doesn't answer is off, as it should be:
-// that changes nothing.
+// answer about an app with unsaved work. Not after a restart, after which the PC answers again, not after Wake PC for
+// the PC (forgetPcStillOnCheck()), not while a stream to the PC starts or runs, and not for a PC that was deleted
+// meanwhile. A PC that doesn't answer is off, as it should be: that changes nothing.
 function checkPcStillOn(key, entry) {
   entry.checkTimer = null;
   if (pcPowerOffHosts[key] === entry) {
@@ -1206,6 +1206,21 @@ function checkPcStillOn(key, entry) {
   }, function(error) {
     console.log('%c[menus.js, checkPcStillOn]', 'color: teal;', host.hostname + ' no longer answers after its shutdown command (' + error + ').');
   });
+}
+
+// Wake PC for a PC (sendWakeRequest() of the Wake PC dialog in index.js, before its request): a PC that should have
+// shut down isn't asked whether it is still on (checkPcStillOn()), since it answers once it woke, which the check would
+// take for a PC that hasn't shut down. The start guard stays as it is (refuseStreamBeforePcPowerOff()). Nothing for a
+// PC whose check doesn't wait: without a command, after a restart, or once the check ran.
+function forgetPcStillOnCheck(host) {
+  const key = pcPowerOffKey(host);
+  const entry = key ? pcPowerOffHosts[key] : undefined;
+  if (!entry || !entry.checkTimer) {
+    return;
+  }
+  clearTimeout(entry.checkTimer);
+  entry.checkTimer = null;
+  console.log('%c[menus.js, forgetPcStillOnCheck]', 'color: teal;', 'Not asking whether ' + host.hostname + ' is still on, since it was woken.');
 }
 
 // The end of the stream after Enter ('off' of endPcPowerCommand(), leaveStreamViewToHosts() in messages.js): the app on

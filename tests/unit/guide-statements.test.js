@@ -1210,9 +1210,12 @@ test('the guide describes Shut down or restart the PC as menus.js does it, and t
     'but a time above 0 implies `/f`', 'Windows asks on the PC itself', 'For about 2 minutes after Enter (until 30 seconds after the PC should have gone off)',
     'Its app list, *Wake PC*, its details, *Quit app on the PC* and the other PCs work as usual.', 'Moonlight Plus forgets it when it restarts',
     'About 2.5 minutes after Enter (60 seconds after the PC should have gone off)', 'Not after a restart',
-    'After Enter it goes on as from the Stream Menu: the TV ends the stream 1 second later'].forEach((text) => {
+    'not after *Wake PC* for that PC', 'After Enter it goes on as from the Stream Menu: the TV ends the stream 1 second later'].forEach((text) => {
     assert.ok(section.indexOf(text) > 0, text);
   });
+  // No check after Wake PC for the PC: its dialog drops the check right before its request
+  assert.match(menus, /function forgetPcStillOnCheck\(host\) \{[\s\S]{0,300}clearTimeout\(entry\.checkTimer\);\s+entry\.checkTimer = null;/);
+  assert.match(read('wasm/platform/index.js'), /forgetPcStillOnCheck\(host\);\s+host\.sendWOL\(\)\.then\(function\(msg\) \{/);
   // The messages as the app shows them (en-US.json), with the example name and the seconds of the guide
   const english = JSON.parse(read('wasm/static/locales/en-US.json'));
   const shown = (key, ...values) => {
