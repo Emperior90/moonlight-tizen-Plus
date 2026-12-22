@@ -245,8 +245,8 @@ async function pixelsOverThePicture(page) {
 }
 
 test('the page draws nothing over the picture of a stream, whose video has the focus without the ring of the browser', async () => {
-  // A start with the remote presses keys, one with a controller doesn't, and a newer browser decides by that whether it
-  // shows its ring
+  // The browser shows its ring after a start with the remote, which presses keys, as after one with a controller, which
+  // doesn't (only a click of the pointer on a control before it leaves the ring out)
   for (const startedWith of ['remote', 'controller']) {
     const app = await openApp(harness, { tv: { tv: 's90c', conn: 'wifi' }, initScripts: [fakeHostScript] });
     try {

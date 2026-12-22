@@ -211,7 +211,7 @@ test('the reviews of November 2026 recorded a decision for every change they rea
   // The local patches of 2.3.11, no upstream commits either: the repair of lost packets over the lost ones alone, whose
   // matrix of the sound RtpAudioQueue.c hands over in the parity rows, and the packet after a gap that the video queue
   // takes without a look through its list, with their tests. nanors, which upstream uses, stays skipped with the reason
-  // that rs.c is the faster one since then
+  // that rs.c is the faster one for large frames since then
   assert.match(note, /since 2\.3\.11 also the repair of lost packets over the lost ones alone, reed_solomon_reconstruct\(\) with sumOfProducts\(\) in rs\.c/);
   assert.match(note, /since 2\.3\.11 also a packet after a gap that is newer than every other one of its block, which queuePacket\(\) of RtpVideoQueue\.c takes without a look through the list/);
   ['tests/native/fec_repair_test.c', 'tests/native/rtp_audio_queue_test.c', 'tests/native/fec_queue_order_test.c'].forEach((file) => {
@@ -220,6 +220,8 @@ test('the reviews of November 2026 recorded a decision for every change they rea
   });
   const rs = fs.readFileSync(path.join(REPO_ROOT, 'moonlight-common-c/reedsolomon/rs.c'), 'utf8');
   assert.match(rs, /static void sumOfProducts\(/);
+  // Fewer than 16 packets go through the table, which is faster for them: only the time tells a wrong limit, no test does
+  assert.match(rs, /if \(count < 16\) \{\s+memcpy\(out, start, size\);[^}]+\breturn;\s+\}/);
   assert.match(rs, /if \(data_shards <= 0 \|\| parity_shards <= 0 \|\| data_shards \+ parity_shards > DATA_SHARDS_MAX\)\s+return NULL;/);
   assert.doesNotMatch(rs, /rs->m\b|\breed_solomon_decode\(/);
   const rtpAudioQueue = fs.readFileSync(path.join(REPO_ROOT, 'moonlight-common-c/src/RtpAudioQueue.c'), 'utf8');

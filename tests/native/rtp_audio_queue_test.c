@@ -210,8 +210,7 @@ static void expectSoundRepaired(uint16_t baseSequenceNumber, int payloadSize, in
 }
 
 static void EveryLossOfOneOrTwoPacketsOfABlockIsRepaired(void) {
-  // Sizes with each remainder of 4, since the repair adds up four bytes at once and the rest one by one, and since the
-  // packets of a block lie back to back, so those of an odd size start at odd addresses
+  // Even and odd sizes: the packets of a block lie back to back, so those of an odd size start at odd addresses
   const int sizes[] = {1, 53, 60, 62, 320, 321, 323, 960, 961};
   for (int s = 0; s < (int)(sizeof(sizes) / sizeof(sizes[0])); s++) {
     startQueue();
@@ -237,7 +236,7 @@ int main(void) {
            ADataPacketWithoutPayloadIsRefusedAndFecStaysOn);
   RUN_TEST("an audio FEC packet without payload is refused and the FEC of the audio stays on (upstream 49c361a)",
            AnFecPacketWithoutPayloadIsRefusedAndFecStaysOn);
-  RUN_TEST("every loss of one or two packets of a block of sound is repaired with the matrix of the host, at any size",
+  RUN_TEST("every loss of one or two packets of a block of sound is repaired with the matrix of the host, at even and odd sizes",
            EveryLossOfOneOrTwoPacketsOfABlockIsRepaired);
   return test_summary();
 }

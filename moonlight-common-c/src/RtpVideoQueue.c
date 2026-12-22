@@ -129,14 +129,16 @@ static bool queuePacket(PRTP_VIDEO_QUEUE queue, PRTPV_QUEUE_ENTRY newEntry, PRTP
     // it's possible that we hit the OOS path earlier which doesn't update the
     // next contiguous sequence number. If that happens, we need to use the slow
     // path for this entire frame to avoid possibly mishandling a duplicate packet.
+    //
+    // Moonlight Plus: after a gap, only a packet that isn't newer than every other
+    // one of its block goes through the loop (see the second branch).
     if (queue->useFastQueuePath && packet->sequenceNumber == queue->nextContiguousSequenceNumber) {
         queue->nextContiguousSequenceNumber = U16(packet->sequenceNumber + 1);
         outOfSequence = false;
     }
     else if (!isFecRecovery && queue->pendingFecBlockList.count != 0 &&
              isBefore16(queue->receivedHighestSequenceNumber, packet->sequenceNumber)) {
-        // After a gap: this packet is newer than every other one of the block, so it is neither a duplicate nor out of
-        // order, and there is no need to loop through the list
+        // This packet is newer than every other one of the block, so it is neither a duplicate nor out of order
         outOfSequence = false;
         queue->useFastQueuePath = false;
     }

@@ -1,7 +1,7 @@
 **New since 2.3.7:**
 - *Shut down or restart the PC* first quits the app on the PC and waits 90 seconds
-- Packets lost over Wi-Fi are repaired faster, which can shorten stutters
-- No thin dark line around the picture
+- Packets lost over Wi-Fi are repaired faster, which can avoid stutters
+- No thin dark line around the picture, if your TV drew one
 - Fixes of the Moonlight streaming library and a clearer log when the TV refuses video
 - *Add PC* asks keyboards not to autocorrect
 - The full statistics should cost the TV less, and *Align thread clocks* is gone

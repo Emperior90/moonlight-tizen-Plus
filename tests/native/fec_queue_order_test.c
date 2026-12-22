@@ -23,14 +23,15 @@
 #include <string.h>
 
 // What the other files of moonlight-common-c provide to the queue: a Sunshine host over IPv4 without video encryption,
-// reference frame invalidation on
+// reference frame invalidation on unless a test turns it off
 int AppVersionQuad[4] = {7, 1, 431, -1};
 STREAM_CONFIGURATION StreamConfig;
 CONNECTION_LISTENER_CALLBACKS ListenerCallbacks;
 struct sockaddr_storage RemoteAddr;
 uint32_t EncryptionFeaturesEnabled;
+static bool rfiEnabled;
 bool isReferenceFrameInvalidationEnabled(void) {
-  return true;
+  return rfiEnabled;
 }
 void connectionSawFrame(uint32_t frameIndex) {
   (void)frameIndex;
@@ -38,9 +39,11 @@ void connectionSawFrame(uint32_t frameIndex) {
 void connectionSendFrameFecStatus(PSS_FRAME_FEC_STATUS fecStatus) {
   (void)fecStatus;
 }
+// How many frames the queue reported as lost while their packets still arrived: the prediction, which a late packet ends
+static RTP_VIDEO_QUEUE queue;
+static uint32_t predictedLosses;
 void notifyFrameLost(unsigned int frameNumber, bool speculative) {
-  (void)frameNumber;
-  (void)speculative;
+  predictedLosses += speculative && frameNumber == queue.currentFrameNumber;
 }
 uint64_t PltGetMillis(void) {
   static uint64_t millis;
@@ -122,8 +125,6 @@ static FRAME* sendFrame(int dataPackets, int percentage) {
   return frame;
 }
 
-static RTP_VIDEO_QUEUE queue;
-
 // What the queue handed to the depacketizer: complete frames only, their packets in order and as they were sent
 static uint32_t completeFrames, wrongPackets;
 static int nextDataPacket;
@@ -133,6 +134,7 @@ void queueRtpPacket(PRTPV_QUEUE_ENTRY entry) {
   if (entry->length != PACKET_LENGTH || entry->isParity || nextDataPacket >= frame->dataPackets ||
       entry->packet->sequenceNumber != (uint16_t)(frame->firstSequenceNumber + nextDataPacket) ||
       ((const NV_VIDEO_PACKET*)&bytes[sizeof(RTP_PACKET) + 4])->frameIndex != frame->number ||
+      entry->presentationTimeMs != frame->number * FRAME_TIMESTAMP / 90 || entry->receiveTimeUs != queue.bufferFirstRecvTimeUs ||
       memcmp(&bytes[PACKET_HEADERS], &frame->packets[nextDataPacket][PACKET_HEADERS], PACKET_LENGTH - PACKET_HEADERS) != 0) {
     wrongPackets++;
   }
@@ -148,8 +150,8 @@ static struct {
   uint32_t frame;
   bool arrived[MAX_PACKETS];
   int count, newest;
-  bool complete, late;
-  uint32_t lateTimeMs, completeFrames;
+  bool complete, late, predicted;
+  uint32_t lateTimeMs, completeFrames, predictedLosses;
 } expected;
 
 // Whether the queue has to take this packet
@@ -162,6 +164,7 @@ static bool expect(const FRAME* frame, int index) {
     expected.count = 0;
     expected.newest = -1;
     expected.complete = false;
+    expected.predicted = false;
   }
   if (frame->number < expected.frame || expected.complete || expected.arrived[index]) {
     return false;
@@ -179,6 +182,10 @@ static bool expect(const FRAME* frame, int index) {
   if (++expected.count == frame->dataPackets) {
     expected.complete = true;
     expected.completeFrames++;
+  } else if (rfiEnabled && !expected.late && !expected.predicted && expected.newest + 1 - expected.count > frame->parityPackets) {
+    // Without late packets, a frame that misses more packets than it has parity packets counts as lost at once
+    expected.predicted = true;
+    expected.predictedLosses++;
   }
   return true;
 }
@@ -196,15 +203,16 @@ static bool arrive(const FRAME* frame, int index) {
   }
   packetsFed++;
   const bool right = expect(frame, index) == taken && queue.receivedOosData == expected.late &&
+      predictedLosses == expected.predictedLosses &&
       completeFrames == expected.completeFrames && nextDataPacket == 0 && wrongPackets == 0 &&
       (int)queue.pendingFecBlockList.count == (expected.complete ? 0 : expected.count) &&
       (expected.complete || (int)queue.missingPackets == expected.newest + 1 - expected.count);
   if (!right && wrongAnswers++ < 5) {
     printf("  # frame %u (%d+%d packets from %d), packet %d: %s, %d of %d missing before the newest, late packets %s, "
-           "%u of %u frames complete, %u wrong packets\n", frame->number, frame->dataPackets, frame->parityPackets,
-           frame->firstSequenceNumber, index, taken ? "taken" : "refused", (int)queue.missingPackets,
-           expected.newest + 1 - expected.count, queue.receivedOosData ? "seen" : "not seen", completeFrames,
-           expected.completeFrames, wrongPackets);
+           "%u of %u losses predicted, %u of %u frames complete, %u wrong packets\n", frame->number, frame->dataPackets,
+           frame->parityPackets, frame->firstSequenceNumber, index, taken ? "taken" : "refused", (int)queue.missingPackets,
+           expected.newest + 1 - expected.count, queue.receivedOosData ? "seen" : "not seen", predictedLosses,
+           expected.predictedLosses, completeFrames, expected.completeFrames, wrongPackets);
   }
   return taken;
 }
@@ -213,11 +221,12 @@ static bool arrive(const FRAME* frame, int index) {
 // refuses a packet whose number is more than half of the 65536 numbers ahead, frames of one packet lead there.
 static void startQueue(uint16_t firstSequenceNumber) {
   ListenerCallbacks.logMessage = logMessage;
+  rfiEnabled = true;
   RemoteAddr.ss_family = AF_INET;
   StreamConfig.packetSize = PACKET_LENGTH - MAX_RTP_HEADER_SIZE;
   RtpvInitializeQueue(&queue);
   memset(&expected, 0, sizeof(expected));
-  completeFrames = wrongPackets = lastFrameNumber = 0;
+  completeFrames = wrongPackets = lastFrameNumber = predictedLosses = 0;
   nextDataPacket = packetsFed = wrongAnswers = 0;
   for (int number = 0; number < firstSequenceNumber; number += 20000) {
     nextSequenceNumber = (uint16_t)number;
@@ -336,7 +345,8 @@ static void test_a_gap_at_the_wrap_of_the_sequence_numbers(void) {
 
 static void test_a_block_of_255_packets(void) {
   startQueue(65400);
-  // 242 data and 13 parity packets, of which as many get lost as the parity can repair, and one more in the last frame
+  // 242 data and 13 parity packets, of which as many get lost as the parity can repair, one more in the third frame, and
+  // none of the data packets in the last one
   const FRAME* frame = sendFrame(242, 5);
   CHECK_EQ_INT(packetsOf(frame), 255);
   for (int i = 0; i < 255; i++) {
@@ -416,8 +426,11 @@ static void test_random_losses_orders_and_duplicates(void) {
     int dataPackets = randomBelow(12) == 0 ? 25500 / (100 + percentage) - (int)randomBelow(3) : 1 + (int)randomBelow(40);
     const FRAME* frame = sendFrame(dataPackets, percentage);
     const int packets = packetsOf(frame), parity = frame->parityPackets;
-    // Stretches of 40 frames without a late packet let the prediction of lost frames come back
+    // Stretches of 40 frames whose own packets keep their order (few packets of the frame before still come late) let the
+    // prediction of lost frames come back
     const bool calm = f / 40 % 2 == 0;
+    // Without reference frame invalidation, the default of the app, the queue may predict nothing
+    rfiEnabled = f % 3 != 0;
     bool lost[MAX_PACKETS] = {false};
     const int losses = (int)randomBelow(6), burst = 1 + (int)randomBelow((unsigned int)parity + 1);
     for (int i = 0; i < packets; i++) {
@@ -475,6 +488,7 @@ static void test_random_losses_orders_and_duplicates(void) {
   CHECK(completeFrames > 1000 && completeFrames < 1450);
   CHECK(queue.statRecoveredBlocks > 400);
   CHECK_EQ_INT(queue.statRecoveryFailures, 0);
+  CHECK(predictedLosses > 20);
   endQueue();
 }
 

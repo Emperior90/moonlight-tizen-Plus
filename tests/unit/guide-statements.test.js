@@ -1656,17 +1656,27 @@ test('the host settings of the guide say what the app sends to Sunshine and what
 
 test('the statistics end at the hand-over to the video player of the TV, as the guide says (2.3.11)', () => {
   const section = guideSection('## Performance statistics');
-  assert.ok(section.indexOf('*Decoding frame rate* counts the frames that passed the frame pacing, and *Rendering frame rate* those that the ' +
-    'video player of the TV took, not the ones that the panel showed. |') > 0);
+  assert.ok(section.indexOf('*Incoming* and *Decoding frame rate* both count the frames that passed the frame pacing, and *Rendering frame rate* ' +
+    'those that the video player of the TV took, not the ones that the panel showed. |') > 0);
   assert.ok(section.indexOf('\n\nThe times of a frame end when the video player of the TV takes it. The decoding in the TV, its picture processing and ' +
     'the panel aren\'t in them, nor is the trip of the first packet over the network: only a camera that films the button and the screen shows ' +
     'the whole delay.\n\n**Session totals since the stream started**') > 0);
-  // The frame of the decoding frame rate counts right after its pacing time, the one of the rendering frame rate and
-  // the last time of a frame when the player took the packet
+  assert.ok(section.indexOf('| Session FEC recoveries | lost packets were repaired by the error correction, mostly without a visible effect ' +
+    '(a long repair can show as a brief stutter) |') > 0);
+  // A frame counts for the incoming and for the decoding frame rate after its pacing, always for both, and for the
+  // rendering frame rate when the player took the packet, which is also the last time of a frame
   const player = read('wasm/wasmplayer.cpp');
+  const paced = player.slice(player.indexOf('const uint64_t pacingEndUs = '), player.indexOf('m_ActiveWndVideoStats.decodedFrames++;'));
+  assert.equal(player.match(/(received|decoded)Frames\+\+/g).length, 2);
+  assert.ok(paced.indexOf('\n  m_ActiveWndVideoStats.receivedFrames++;') > 0);
+  assert.doesNotMatch(paced.slice(paced.indexOf('receivedFrames++')), /\b(return|continue|break|goto)\b/);
   assert.match(player, /pacingStartUs, pacingEndUs\);\s+m_ActiveWndVideoStats\.decodedFrames\+\+;/);
   assert.match(player, /if \(appendResult == kAppendSuccess\) \{\s+(\/\/[^\n]*\s+)+const uint64_t handedOverUs = LiGetMicroseconds\(\);\s+(\/\/[^\n]*\s+)+AddFrameTime\(m_ActiveWndVideoStats\.totalRenderTimeUs, m_ActiveWndVideoStats\.maxRenderTimeUs, beforeRenderUs,\s+handedOverUs\);\s+m_ActiveWndVideoStats\.renderedFrames\+\+;/);
   assert.equal(player.match(/renderedFrames\+\+/g).length, 1);
+  // Each of the three lines shows the rate of its own counter
+  assert.match(player, /"Incoming frame rate from network: %\.2f FPS\\n"\s+"Decoding frame rate: %\.2f FPS\\n"\s+"Rendering frame rate: %\.2f FPS\\n"[^;]*?\bstats\.receivedFps, stats\.decodedFps, stats\.renderedFps, /);
+  ['received', 'decoded', 'rendered'].forEach((name) =>
+    assert.ok(player.indexOf('dst.' + name + 'Fps = (float)dst.' + name + 'Frames / ') > 0, name));
   // and the receive time starts with the first packet that arrived
   assert.match(player, /totalReassemblyTimeUs, m_ActiveWndVideoStats\.maxReassemblyTimeUs,\s+decodeUnit->receiveTimeUs, decodeUnit->enqueueTimeUs\);/);
 });

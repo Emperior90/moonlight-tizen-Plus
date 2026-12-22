@@ -33,17 +33,17 @@ What changed in each version of Moonlight Plus, in short, newest first.
 
 > **Install:** by hand over 2.3.10 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
 >
-> **Tested:** with simulated TVs and hosts only; how much shorter the stutters get needs a TV.
+> **Tested:** with simulated TVs and hosts only; whether a TV drew the dark line and whether the stutters get rarer needs a TV.
 
 ### Changed
 
-- Packets lost over Wi-Fi are repaired two to four times as fast, which can shorten the stutters they cause
-- While no packets get lost, nothing changes: not the latency, not the picture and not the load of the PC
+- Packets lost over Wi-Fi are repaired faster, above all in 4K, which can avoid some stutters
+- Without lost packets, the repair changes nothing: not the latency, not the picture and not the load of the TV
 - The guide says where the statistics end: when the video player of the TV takes a frame
 
 ### Fixed
 
-- A thin dark line along the four edges of the picture during every stream
+- A thin dark line that the browser could draw along the four edges of the picture during a stream
 
 ### Also in this version
 

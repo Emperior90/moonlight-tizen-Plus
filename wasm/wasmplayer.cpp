@@ -2481,8 +2481,8 @@ void MoonlightInstance::FormatVideoStats(VIDEO_STATS& stats, char* output, int l
       offset += ret;
     }
 
-    // Print the FEC recoveries of the session: losses the parity packets repaired without a visible effect, how
-    // long the longest repair blocked the receive thread, and how close the worst block came to losing a frame
+    // Print the FEC recoveries of the session: losses the parity packets repaired mostly without a visible effect,
+    // how long the longest repair blocked the receive thread, and how close the worst block came to losing a frame
     VIDEO_NETWORK_STATS networkStats = {};
     LiGetVideoNetworkStats(&networkStats);
     ret = snprintf(

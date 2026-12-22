@@ -1,6 +1,7 @@
 // Checks the repair of lost packets (FEC) in moonlight-common-c/reedsolomon/rs.c. Since 2.3.11 it solves a system of the
-// lost data packets alone, instead of inverting a matrix with a row for every packet of the block, and adds up the
-// packets four bytes at once (local changes of Moonlight Plus): every repaired packet must hold the bytes that were sent.
+// lost data packets alone, instead of inverting a matrix with a row for every data packet of the block, and adds up 16
+// and more packets four bytes at once (local changes of Moonlight Plus): every repaired packet must hold the bytes that
+// were sent.
 //
 // The parity packets come from the test itself, so that it doesn't trust rs.c for what it expects: a multiplication in
 // GF(256) with the polynomial 0x11d, bit by bit, and the matrix of Sunshine and GeForce Experience, in which parity
@@ -235,6 +236,10 @@ static void test_the_shapes_of_a_stream_up_to_the_limit_of_the_parity(void) {
         wrong += !repairs();
       }
     }
+    // Every data packet lost, more than the parity of most shapes can repair
+    loseNothing();
+    memset(block.lost, 1, (size_t)dataPackets);
+    wrong += !repairs();
     // Any losses among all packets
     for (int round = 0; round < 12; round++) {
       loseNothing();
@@ -261,9 +266,13 @@ static void test_each_single_loss_of_a_block_of_4k60(void) {
 static void test_every_size_and_every_address(void) {
   int wrong = 0;
   for (int offset = 0; offset < 4; offset++) {
-    for (int size = 1; size <= 1540; size += size < 70 ? 1 : size < 1300 ? 97 : 13) {
-      sendBlock(20, 6, size, offset);
-      loseRandom(1 + (int)randomBelow(6), 20);
+    for (int size = 1; size <= 1540; size++) {
+      // A block of the sound, whose packets rs.c adds up byte by byte, and the smallest one that it adds up four bytes at once
+      sendBlock(4, 2, size, offset);
+      loseRandom(1 + (int)randomBelow(2), 4);
+      wrong += !repairs();
+      sendBlock(17, 1, size, offset);
+      loseRandom(1, 17);
       wrong += !repairs();
     }
     const int sizes[] = {255, 256, 257, 1024, 1362, 1408};

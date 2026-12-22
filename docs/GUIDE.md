@@ -591,7 +591,7 @@ Above the lines, a slim graph shows the last 2 minutes: one bar per update for t
 | Line | Meaning |
 |---|---|
 | Video stream | Resolution, frame rate and codec. *10-bit SDR* means that HDR is off on the host display. |
-| Incoming frame rate from network, Decoding frame rate, Rendering frame rate | Frames per second at each stage on the TV. They should all match the chosen frame rate. *Decoding frame rate* counts the frames that passed the frame pacing, and *Rendering frame rate* those that the video player of the TV took, not the ones that the panel showed. |
+| Incoming frame rate from network, Decoding frame rate, Rendering frame rate | Frames per second at each stage on the TV. They should all match the chosen frame rate. *Incoming* and *Decoding frame rate* both count the frames that passed the frame pacing, and *Rendering frame rate* those that the video player of the TV took, not the ones that the panel showed. |
 | Bitrate | The video that arrived in the last 2 seconds (*video received*), and the bitrate set in the app (*configured*), which also holds the error correction and the audio of the host, so *received* stays below it (see [Finding your bitrate](#finding-your-bitrate)) |
 | Host frame rate (30 s) | Frame rate of the host, measured over 30 seconds. 59.94 instead of 60 usually means that the host display runs at 59.94 Hz (set it to 60 Hz); a game capped at 59.94 FPS or one that misses frames reads the same, and static scenes lower it (see *Last session* in System information). |
 | Host processing latency min/max/average | Time the host needs to capture and encode a frame |
@@ -622,7 +622,7 @@ The times of a frame end when the video player of the TV takes it. The decoding 
 | Session frames dropped by the TV | the TV dropped frames itself (full queue, rejected by the player); also counts the resets of the video pipeline | Lower the bitrate, resolution or frame rate. |
 | Session recovery keyframes | the stream needed a full keyframe to recover | If the two lines above stay at 0, look at the Sunshine log at that time. The first keyframe of a new encoder that the PC started during the stream doesn't count; the diagnostic log notes the restart instead (see [Troubleshooting](#troubleshooting)). |
 | TV player rejections | the video player of the TV rejected frames, counted by reason | Lower the bitrate, resolution or frame rate. |
-| Session FEC recoveries | lost packets were repaired by the error correction, without a visible effect | Nothing, unless *Worst FEC block* comes close to its limit. |
+| Session FEC recoveries | lost packets were repaired by the error correction, mostly without a visible effect (a long repair can show as a brief stutter) | Nothing, unless *Worst FEC block* comes close to its limit. |
 | Worst FEC block | the worst block came close to losing a frame (X of Y parity packets used) | If X often comes close to Y, raise `fec_percentage` in Sunshine. |
 
 **Other lines**

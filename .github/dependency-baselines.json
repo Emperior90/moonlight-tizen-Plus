@@ -267,7 +267,7 @@
         {
           "commits": ["de364b6", "5551d29", "a063522", "3872285", "b187204", "1fddbcb", "1f76427", "2ea4775", "e41355e", "6d0f73e", "47b4d33"],
           "decision": "skipped",
-          "why": "nanors in place of rs.c: on the scalar path that WebAssembly takes in Chromium 69 it measured within 0 to 30 % of the patched rs.c of Moonlight Plus, which already lost its needless matrix multiply. Since 2.3.11 rs.c also repairs the lost packets alone and adds up four bytes at a time, in WebAssembly two to three times as fast as our own code of the structure that nanors has without SIMD, so nanors would be a step back."
+          "why": "nanors in place of rs.c: on the scalar path that WebAssembly takes in Chromium 69 it measured within 0 to 30 % of the patched rs.c of Moonlight Plus, which already lost its needless matrix multiply. Since 2.3.11 rs.c also repairs the lost packets alone and adds up 16 and more packets four bytes at a time, in WebAssembly two to three times as fast for a frame of 200 data and 10 parity packets as our own code of the structure that nanors has without SIMD, so nanors would be a step back."
         },
         {
           "commits": ["0586f3d", "3a377e7", "435bc6a"],

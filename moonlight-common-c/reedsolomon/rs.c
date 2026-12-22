@@ -397,16 +397,24 @@ int reed_solomon_encode(reed_solomon* rs, unsigned char** shards, int nr_shards,
     return 0;
 }
 
-// Four bytes of a packet at once, wherever they lie (the packets of the audio are not aligned) and whatever they hold
+// Four bytes at once, wherever they lie (the sums of the repair aren't aligned if the size is no multiple of 4) and
+// whatever they hold
 typedef unsigned int __attribute__((__may_alias__, __aligned__(1))) word_t;
 
 // How many words a round of sumOfProducts() takes, so that its 32 sums (8 KB) stay in the first level cache
 #define SUM_WORDS 64
 
-// out = start (0 if NULL) + coeff[0] * in[0] + ... in GF(256), over size bytes. A table lookup per byte is slow without
-// SIMD, so this adds (XOR) four bytes at once: every packet goes into the sum of the low and into the sum of the high
-// 4-bit digit of its coefficient, and only these 2 * 15 sums are multiplied, bit by bit from the highest one.
+// out = start + coeff[0] * in[0] + ... in GF(256), over size bytes. A table lookup per byte is slow without SIMD, so this
+// adds (XOR) four bytes at once: every packet goes into the sum of the low and into the sum of the high 4-bit digit of
+// its coefficient, and only these 2 * 15 sums are multiplied, bit by bit from the highest one. That takes the same time
+// for few packets as for many, so fewer than 16 (a block of the sound, a small frame) go through the table.
 static void sumOfProducts(gf* out, const gf* start, gf** in, const gf* coeff, int count, int size) {
+    if (count < 16) {
+        memcpy(out, start, size);
+        for (int i = 0; i < count; i++)
+            addmul(out, in[i], coeff[i], size);
+        return;
+    }
     int words = size / 4;
     for (int at = 0; at < words; at += SUM_WORDS) {
         unsigned int sum[32][SUM_WORDS];
@@ -430,12 +438,12 @@ static void sumOfProducts(gf* out, const gf* start, gf** in, const gf* coeff, in
                         r ^= sum[(bit & 4) * 4 + digit][k];
                 }
             }
-            ((word_t*)out)[at + k] = start != NULL ? r ^ ((const word_t*)start)[at + k] : r;
+            ((word_t*)out)[at + k] = r ^ ((const word_t*)start)[at + k];
         }
     }
     // The last 1 to 3 bytes of a size that is not a multiple of 4
     for (int k = words * 4; k < size; k++) {
-        gf r = start != NULL ? start[k] : 0;
+        gf r = start[k];
         for (int i = 0; i < count; i++)
             r ^= gf_mul_table[(coeff[i] << 8) + in[i][k]];
         out[k] = r;
@@ -448,10 +456,11 @@ static void sumOfProducts(gf* out, const gf* start, gf** in, const gf* coeff, in
  * rs
  * shards[nr_shards][block_size]: the data packets, then the parity packets (nr_shards is rs->shards)
  * marks[nr_shards]: marks a lost packet, whose buffer gets the repaired bytes if it is a data packet
- * Returns 0, or -1 if fewer parity packets arrived than data packets were lost (then no buffer is touched).
+ * Returns 0, or -1 if the block can't be repaired: fewer parity packets arrived than data packets were lost, nr_shards
+ * isn't rs->shards, or no memory is left (then no buffer is touched).
  *
  * Only the lost packets are unknown, so this solves a system with one equation (parity packet) for each of them,
- * instead of inverting a matrix with a row for every packet of the block.
+ * instead of inverting a matrix with a row for every data packet of the block.
  * */
 int reed_solomon_reconstruct(reed_solomon* rs, unsigned char** shards, unsigned char* marks, int nr_shards, int block_size) {
     int ds = rs->data_shards, ps = rs->parity_shards;
