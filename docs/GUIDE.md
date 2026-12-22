@@ -570,7 +570,7 @@ Over ARC or optical, 5.1 needs a compressed Dolby Digital (AC-3) or Dolby Digita
 - Whether the media player of a Samsung TV takes a Dolby track during a stream, also with the *Ultra low latency mode* switch on, is untested.
 - Over eARC, 5.1 PCM already gives discrete channels without the extra delay.
 
-The fork [moonlight-tizen-ac3](https://github.com/fidoboy/moonlight-tizen-ac3) by fidoboy is a separate app that adds Dolby together with a test build of Sunshine. Its [troubleshooting guide](https://github.com/fidoboy/moonlight-tizen-ac3/blob/master/docs/Troubleshooting-Guide.md) gives the same order: Stereo first, then 5.1 once the TV and the soundbar or receiver support it, and no 7.1 for Dolby.
+The fork moonlight-tizen-ac3 by fidoboy is a separate app that adds Dolby together with a test build of Sunshine. Its troubleshooting guide gives the same order: Stereo first, then 5.1 once the TV and the soundbar or receiver support it, and no 7.1 for Dolby.
 
 ## Performance statistics
 
@@ -591,7 +591,7 @@ Above the lines, a slim graph shows the last 2 minutes: one bar per update for t
 | Line | Meaning |
 |---|---|
 | Video stream | Resolution, frame rate and codec. *10-bit SDR* means that HDR is off on the host display. |
-| Incoming frame rate from network, Decoding frame rate, Rendering frame rate | Frames per second at each stage on the TV. They should all match the chosen frame rate. |
+| Incoming frame rate from network, Decoding frame rate, Rendering frame rate | Frames per second at each stage on the TV. They should all match the chosen frame rate. *Decoding frame rate* counts the frames that passed the frame pacing, and *Rendering frame rate* those that the video player of the TV took, not the ones that the panel showed. |
 | Bitrate | The video that arrived in the last 2 seconds (*video received*), and the bitrate set in the app (*configured*), which also holds the error correction and the audio of the host, so *received* stays below it (see [Finding your bitrate](#finding-your-bitrate)) |
 | Host frame rate (30 s) | Frame rate of the host, measured over 30 seconds. 59.94 instead of 60 usually means that the host display runs at 59.94 Hz (set it to 60 Hz); a game capped at 59.94 FPS or one that misses frames reads the same, and static scenes lower it (see *Last session* in System information). |
 | Host processing latency min/max/average | Time the host needs to capture and encode a frame |
@@ -611,6 +611,8 @@ Above the lines, a slim graph shows the last 2 minutes: one bar per update for t
 | Pending frames | Frames waiting on the TV, with the highest count of the last 2 seconds |
 | Host frame intervals | How evenly the host sends new frames, from its capture times over the last two seconds: the standard deviation and the 95th percentile (p95) of the time between two frames, and the share of intervals more than a quarter of a frame off the frame time (*off cadence*). Frames lost on the network don't count here. The capture times come in whole milliseconds, so a perfect 60 FPS host shows a deviation of about 0.47 ms and a p95 of 17.0 ms. |
 | TV player frame intervals | The same for the moments the frames reach the video player of the TV. Every frame that didn't arrive counts as a long interval. If the host line is even and this line isn't, the stutter comes from the network or the TV; if both are uneven, from the PC. Compare it with *Video frame pacing* on and off. |
+
+The times of a frame end when the video player of the TV takes it. The decoding in the TV, its picture processing and the panel aren't in them, nor is the trip of the first packet over the network: only a camera that films the button and the screen shows the whole delay.
 
 **Session totals since the stream started**
 

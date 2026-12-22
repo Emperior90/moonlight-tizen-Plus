@@ -307,7 +307,10 @@ test('the section on surround sound with a soundbar describes the audio path of 
   // Untested, as the guide marks it, with the sources it names
   assert.match(section, /Untested: nobody has confirmed discrete 5\.1 from the app on a TV yet/);
   assert.ok(section.indexOf('](https://www.samsung.com/sg/support/tv-audio-video/what-is-earc-and-how-to-set-on-samsung-smart-tv/)') > 0);
-  assert.ok(section.indexOf('](https://github.com/fidoboy/moonlight-tizen-ac3/blob/master/docs/Troubleshooting-Guide.md)') > 0);
+  // The fork with Dolby by its name, without a link to it (2.3.11); README.md links it where it credits its code
+  assert.ok(section.indexOf('The fork moonlight-tizen-ac3 by fidoboy is a separate app that adds Dolby together with a test build of Sunshine. ' +
+    'Its troubleshooting guide gives the same order: Stereo first, then 5.1') > 0);
+  assert.doesNotMatch(section, /\]\(https:\/\/github\.com\/fidoboy/);
 });
 
 test('the section on the surround audio quality describes the setting, the negotiation and the statistics as the code does', () => {
@@ -1649,6 +1652,23 @@ test('the host settings of the guide say what the app sends to Sunshine and what
   assert.match(read('wasm/platform/diagnostics.js'), /t\('Host frame rate \(lowest 30 s\): %1\$s FPS, below %2\$s FPS in %3\$s of %4\$s half minutes'/);
   assert.match(read('wasm/platform/messages.js'), /'Host': t\('Host frame intervals:'\)/);
   assert.ok(host.indexOf('*Host frame rate (lowest 30 s)* in *Last session* should stay at about 59 FPS or more') > 0);
+});
+
+test('the statistics end at the hand-over to the video player of the TV, as the guide says (2.3.11)', () => {
+  const section = guideSection('## Performance statistics');
+  assert.ok(section.indexOf('*Decoding frame rate* counts the frames that passed the frame pacing, and *Rendering frame rate* those that the ' +
+    'video player of the TV took, not the ones that the panel showed. |') > 0);
+  assert.ok(section.indexOf('\n\nThe times of a frame end when the video player of the TV takes it. The decoding in the TV, its picture processing and ' +
+    'the panel aren\'t in them, nor is the trip of the first packet over the network: only a camera that films the button and the screen shows ' +
+    'the whole delay.\n\n**Session totals since the stream started**') > 0);
+  // The frame of the decoding frame rate counts right after its pacing time, the one of the rendering frame rate and
+  // the last time of a frame when the player took the packet
+  const player = read('wasm/wasmplayer.cpp');
+  assert.match(player, /pacingStartUs, pacingEndUs\);\s+m_ActiveWndVideoStats\.decodedFrames\+\+;/);
+  assert.match(player, /if \(appendResult == kAppendSuccess\) \{\s+(\/\/[^\n]*\s+)+const uint64_t handedOverUs = LiGetMicroseconds\(\);\s+(\/\/[^\n]*\s+)+AddFrameTime\(m_ActiveWndVideoStats\.totalRenderTimeUs, m_ActiveWndVideoStats\.maxRenderTimeUs, beforeRenderUs,\s+handedOverUs\);\s+m_ActiveWndVideoStats\.renderedFrames\+\+;/);
+  assert.equal(player.match(/renderedFrames\+\+/g).length, 1);
+  // and the receive time starts with the first packet that arrived
+  assert.match(player, /totalReassemblyTimeUs, m_ActiveWndVideoStats\.maxReassemblyTimeUs,\s+decodeUnit->receiveTimeUs, decodeUnit->enqueueTimeUs\);/);
 });
 
 test('the Packet Size Limit of the host settings: the packet size of the app and the FEC repair with smaller packets (2.3.7)', () => {
