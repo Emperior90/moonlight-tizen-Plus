@@ -2,9 +2,9 @@
 
 All notable changes to Moonlight Plus, by version, newest first. Each version lists what is new since the version before it; the [patch notes](docs/PATCH_NOTES.md) sum them up for users.
 
-## 2.3.11 (unreleased)
+## 2.4.0 (unreleased)
 
-Includes the pre-releases 2.3.8, 2.3.9 and 2.3.10, which have no full release of their own.
+Includes the pre-releases 2.3.8, 2.3.9, 2.3.10 and 2.3.11, which have no full release of their own.
 
 ### Added
 - Added tests of the repair of lost packets, which notice each of 38 mistakes put into the code on purpose: `tests/native/fec_repair_test.c` (the repair itself with parity packets that the test makes on its own: every combination of lost packets in blocks of up to 11 packets, the block shapes of a stream up to 255 packets, every size and address of a packet under the address sanitizer, a block that no host sends and a failed allocation), `tests/native/fec_queue_order_test.c` (the video queue with a packet lost at each place, duplicates, late packets, the prediction of lost frames with and without reference frame invalidation, the capture and arrival times of a repaired packet, the wrap of the sequence numbers at 65535, a block of 255 packets, the parity packets first, a damaged parity packet and 1,500 random frames, against rules that need no list) and, in `tests/native/rtp_audio_queue_test.c`, every loss of one or two packets of a block of sound at even and odd sizes, with the matrix that the host uses for the sound. The tests of the video queue and of the sound also pass with the code before, whose answers they expect.
