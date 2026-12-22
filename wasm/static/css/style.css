@@ -94,6 +94,11 @@ body[data-view="stream"]::before,
 body[style*="transparent"]::before {
   display: none;
 }
+/* The video has the focus during a stream: no ring of the browser, a dark line along the four edges of the picture. Only
+   :focus, which every engine of the TVs knows, as for the dialogs below. */
+#wasm_module:focus {
+  outline: none;
+}
 /* Stroke icons of the sprite in index.html */
 #icon-sprite {
   position: absolute;

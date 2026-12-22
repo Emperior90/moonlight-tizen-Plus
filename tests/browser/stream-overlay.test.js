@@ -5,10 +5,12 @@
 // of the host before a stream, the audio clock sync setting and the help texts that were corrected. Since 2.3.1 the
 // full statistics of a translated app also translate the count of the video pipeline resets and the kinds of the TV
 // player rejections, and since 2.3.3 the FEC recoveries of the session, the worst FEC block and the top of the WASM heap
-// as whole lines.
+// as whole lines. Since 2.3.11 the page draws nothing over the picture: the video, which has the focus during a stream,
+// had the focus ring of the browser, a thin dark line along the four edges of the screen.
 
 const { after, before, test } = require('node:test');
 const assert = require('node:assert/strict');
+const { fakeHostScript } = require('./fake-host');
 const { openApp, reloadApp, startHarness } = require('./harness');
 
 let harness;
@@ -218,6 +220,70 @@ test('the screensaver of the TV is turned off once the stream connects and on ag
     assert.deepEqual(states.end, [0, 1], 'a late connection after the stop does not turn it off');
   } finally {
     await app.context.close();
+  }
+});
+
+// How many pixels the page draws over the picture of the stream. The TV shows the picture behind the page, which is
+// transparent there, and so is a screenshot without the white background of the browser.
+async function pixelsOverThePicture(page) {
+  const png = await page.screenshot({ omitBackground: true });
+  return page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + base64;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    canvas.getContext('2d').drawImage(image, 0, 0);
+    const data = canvas.getContext('2d').getImageData(0, 0, image.width, image.height).data;
+    let count = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      count += data[i] === 0 ? 0 : 1;
+    }
+    return count;
+  }, png.toString('base64'));
+}
+
+test('the page draws nothing over the picture of a stream, whose video has the focus without the ring of the browser', async () => {
+  // A start with the remote presses keys, one with a controller doesn't, and a newer browser decides by that whether it
+  // shows its ring
+  for (const startedWith of ['remote', 'controller']) {
+    const app = await openApp(harness, { tv: { tv: 's90c', conn: 'wifi' }, initScripts: [fakeHostScript] });
+    try {
+      if (startedWith === 'remote') {
+        await app.page.keyboard.press('ArrowRight');
+      }
+      await app.page.evaluate(async () => {
+        const host = window.__createFakeHost();
+        api = host;
+        showApps = () => Promise.resolve();
+        // Without the messages at the lower edge, which have tests of their own
+        document.querySelector('#snackbar').MaterialSnackbar.showSnackbar = () => {};
+        startGame(host, 8);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        handleMessage('Connection Established');
+      });
+      const picture = async () => {
+        await app.page.waitForTimeout(300);
+        const video = await app.page.evaluate(() => {
+          const element = document.getElementById('wasm_module');
+          return { focused: document.activeElement === element, focusVisible: element.matches(':focus-visible'), outline: getComputedStyle(element).outlineStyle };
+        });
+        return Object.assign(video, { drawn: await pixelsOverThePicture(app.page) });
+      };
+      const clean = { focused: true, focusVisible: true, outline: 'none', drawn: 0 };
+      assert.deepEqual(await picture(), clean, 'started with the ' + startedWith);
+      // The Stream Menu takes the focus (and shows that the count sees what the page draws) and gives it back
+      await app.page.evaluate(() => toggleStreamMenu());
+      const withMenu = await picture();
+      assert.equal(withMenu.focused, false);
+      assert.ok(withMenu.drawn > 100000, withMenu.drawn + ' pixels of the Stream Menu');
+      await app.page.evaluate(() => toggleStreamMenu());
+      assert.deepEqual(await picture(), clean, 'after the Stream Menu, started with the ' + startedWith);
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.context.close();
+    }
   }
 });
 
