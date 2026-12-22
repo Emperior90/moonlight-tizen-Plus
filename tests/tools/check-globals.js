@@ -50,6 +50,9 @@ const ALLOWED_GLOBALS = Object.assign(Object.create(null), {
   tizen: 'read', webapis: 'read',
   // The WebAssembly module: common.js creates the object for the glue code of Emscripten (createWASMModule())
   Module: 'write',
+  // The threads of the runtime of Emscripten, a global of the script of the module (moonlight-wasm.js), for the page once
+  // the module runs (fillThreadPool() in index.js)
+  PThread: 'read',
   // i18n.js puts these on window as global.t and global._n
   t: 'read', _n: 'read',
   // The guard of tv_profile.js that exports its functions when the unit tests load it in Node
