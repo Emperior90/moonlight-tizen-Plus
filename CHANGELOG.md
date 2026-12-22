@@ -2,9 +2,9 @@
 
 All notable changes to Moonlight Plus, by version, newest first. Each version lists what is new since the version before it; the [patch notes](docs/PATCH_NOTES.md) sum them up for users.
 
-## 2.3.10 (unreleased)
+## 2.3.11 (unreleased)
 
-Includes the pre-releases 2.3.8 and 2.3.9, which have no full release of their own.
+Includes the pre-releases 2.3.8, 2.3.9 and 2.3.10, which have no full release of their own.
 
 ### Added
 - Added a start guard after *Shut down or restart the PC…*: from the end of the stream after Enter until 30 seconds after the PC should have gone off (about 2 minutes after Enter, `PC_POWER_OFF_GRACE_MS`), `startGame()` and `startPcPowerSession()` in `wasm/platform/index.js` start no stream to that PC, from any entry point (the app list, a Smart Hub deep link, a new session of the menu of the PC), and say *GAMING-PC is about to shut down. Start a stream once it is back on.* (or *is about to restart.*) instead (`refuseStreamBeforePcPowerOff()` in `wasm/platform/menus.js`): a start would run the do commands of the app again, e.g. the switch to a virtual display, whose undo the shutdown would cut. The PCs are kept in memory only (`pcPowerOffHosts`), by their unique ID, else their address or name (`pcPowerOffKey()`), so that a refresh that replaces the host object or a new address doesn't lose them; the app list, *Wake PC*, the details, *Quit app on the PC* and the other PCs stay as they are.
