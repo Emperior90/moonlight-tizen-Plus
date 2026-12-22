@@ -133,6 +133,13 @@ static bool queuePacket(PRTP_VIDEO_QUEUE queue, PRTPV_QUEUE_ENTRY newEntry, PRTP
         queue->nextContiguousSequenceNumber = U16(packet->sequenceNumber + 1);
         outOfSequence = false;
     }
+    else if (!isFecRecovery && queue->pendingFecBlockList.count != 0 &&
+             isBefore16(queue->receivedHighestSequenceNumber, packet->sequenceNumber)) {
+        // After a gap: this packet is newer than every other one of the block, so it is neither a duplicate nor out of
+        // order, and there is no need to loop through the list
+        outOfSequence = false;
+        queue->useFastQueuePath = false;
+    }
     else {
         outOfSequence = false;
 

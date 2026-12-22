@@ -82,9 +82,11 @@ This repository includes several third-party dependencies required for applicati
   - `moonlight-common-c/src/Platform.h`
   - `moonlight-common-c/src/PlatformSockets.c`
 
-  Moonlight Plus also carries local patches in moonlight-common-c, each listed with its test in the note of its entry in `.github/dependency-baselines.json`, which a port of an upstream change has to keep. Those added in 2.3.7:
+  Moonlight Plus also carries local patches in moonlight-common-c, each listed with its test in the note of its entry in `.github/dependency-baselines.json`, which a port of an upstream change has to keep. Those added since 2.3.7:
   - `moonlight-common-c/src/RtpVideoQueue.c` (FEC repair over the longest packet of a block)
   - `moonlight-common-c/src/Limelight.h` and `moonlight-common-c/src/SdpGenerator.c` (`disableVideoQos`, next to `disableAudioQos` of 2.3.1)
+  - `moonlight-common-c/reedsolomon/rs.c`, `moonlight-common-c/reedsolomon/rs.h` and `moonlight-common-c/src/RtpAudioQueue.c` (the repair of lost packets over the lost ones alone, 2.3.11)
+  - `moonlight-common-c/src/RtpVideoQueue.c` (a packet after a gap taken without a look through the list, 2.3.11)
 
 - `enet` (submodule of `moonlight-common-c`) — updates should generally come from the official [upstream repository](https://github.com/cgutman/enet). The same update policy and Tizen-specific exceptions described for `moonlight-common-c` also apply here.
 

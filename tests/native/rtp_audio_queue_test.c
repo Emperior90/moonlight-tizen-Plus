@@ -6,6 +6,11 @@
 // FEC of the audio off for the rest of the stream ("Audio block size mismatch", incompatibleServer), as for the old hosts
 // whose audio packets vary in size.
 //
+// Since 2.3.11, whose repair in moonlight-common-c/reedsolomon/rs.c is new, it also loses every packet and every pair of
+// packets of a block in turn and compares the sound that comes out with the sound that was sent. The host builds the FEC
+// packets of the sound with a matrix of its own, not with the one of the picture (fec_repair_test.c), and
+// RtpaInitializeQueue() hands it to the repair.
+//
 // The test includes RtpAudioQueue.c and the Reed-Solomon code it needs and feeds the queue packets the way AudioStream.c
 // does (header fields already in host byte order). It reads the log lines of the queue from ListenerCallbacks.logMessage,
 // where they arrive with LC_LOG, which run.sh gives this test with the other definitions of CMakeLists.txt.
@@ -16,6 +21,7 @@
 #include "../../moonlight-common-c/reedsolomon/rs.c"
 
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 
 // What the other files of moonlight-common-c provide to the queue: a Sunshine host (7.1.431), whose audio has FEC, and
@@ -41,6 +47,7 @@ static void clientLogMessage(const char* format, ...) {
 }
 
 #define PAYLOAD_SIZE 60
+#define MAX_PAYLOAD_SIZE 961
 #define SSRC 0x1234u
 
 static RTP_AUDIO_QUEUE queue;
@@ -51,9 +58,9 @@ static void startQueue(void) {
   RtpaInitializeQueue(&queue);
 }
 
-// An audio data packet with the sequence number and payloadSize bytes of payload (0 for one without payload)
-static int addData(uint16_t sequenceNumber, int payloadSize) {
-  unsigned char buffer[sizeof(RTP_PACKET) + PAYLOAD_SIZE];
+// An audio data packet with the sequence number and this payload
+static int addSound(uint16_t sequenceNumber, const unsigned char* payload, int payloadSize) {
+  unsigned char buffer[sizeof(RTP_PACKET) + MAX_PAYLOAD_SIZE];
   PRTP_PACKET packet = (PRTP_PACKET)buffer;
   memset(buffer, 0, sizeof(buffer));
   packet->header = 0x80;
@@ -61,13 +68,20 @@ static int addData(uint16_t sequenceNumber, int payloadSize) {
   packet->sequenceNumber = sequenceNumber;
   packet->timestamp = 1000u + sequenceNumber * (uint32_t)AudioPacketDuration;
   packet->ssrc = SSRC;
-  memset(buffer + sizeof(RTP_PACKET), (int)(sequenceNumber & 0xff), (size_t)payloadSize);
+  memcpy(buffer + sizeof(RTP_PACKET), payload, (size_t)payloadSize);
   return RtpaAddPacket(&queue, packet, (uint16_t)(sizeof(RTP_PACKET) + payloadSize));
 }
 
-// An FEC packet of the block that starts at baseSequenceNumber, with payloadSize bytes of payload
-static int addFec(uint16_t baseSequenceNumber, uint8_t shardIndex, int payloadSize) {
-  unsigned char buffer[sizeof(RTP_PACKET) + sizeof(AUDIO_FEC_HEADER) + PAYLOAD_SIZE];
+// An audio data packet with payloadSize bytes of payload (0 for one without payload), whatever they hold
+static int addData(uint16_t sequenceNumber, int payloadSize) {
+  unsigned char payload[PAYLOAD_SIZE];
+  memset(payload, (int)(sequenceNumber & 0xff), sizeof(payload));
+  return addSound(sequenceNumber, payload, payloadSize);
+}
+
+// An FEC packet of the block that starts at baseSequenceNumber, with this payload
+static int addFec(uint16_t baseSequenceNumber, uint8_t shardIndex, const unsigned char* payload, int payloadSize) {
+  unsigned char buffer[sizeof(RTP_PACKET) + sizeof(AUDIO_FEC_HEADER) + MAX_PAYLOAD_SIZE];
   PRTP_PACKET packet = (PRTP_PACKET)buffer;
   PAUDIO_FEC_HEADER fecHeader = (PAUDIO_FEC_HEADER)(packet + 1);
   memset(buffer, 0, sizeof(buffer));
@@ -80,6 +94,7 @@ static int addFec(uint16_t baseSequenceNumber, uint8_t shardIndex, int payloadSi
   fecHeader->baseSequenceNumber = BE16(baseSequenceNumber);
   fecHeader->baseTimestamp = BE32(1000u + baseSequenceNumber * (uint32_t)AudioPacketDuration);
   fecHeader->ssrc = BE32(SSRC);
+  memcpy(fecHeader + 1, payload, (size_t)payloadSize);
   return RtpaAddPacket(&queue, packet, (uint16_t)(sizeof(RTP_PACKET) + sizeof(AUDIO_FEC_HEADER) + payloadSize));
 }
 
@@ -118,7 +133,7 @@ static void AnFecPacketWithoutPayloadIsRefusedAndFecStaysOn(void) {
   startQueue();
   CHECK_EQ_INT(addData(0, PAYLOAD_SIZE), 0);
   // Only the RTP header and the FEC header of the block of sequence numbers 4 to 7
-  CHECK_EQ_INT(addFec(4, 0, 0), 0);
+  CHECK_EQ_INT(addFec(4, 0, (const unsigned char*)"", 0), 0);
   CHECK(strstr(clientLog, "RTP audio FEC packet too small: 24") != NULL);
   expectBlockInOrder(4);
   expectBlockInOrder(8);
@@ -127,11 +142,102 @@ static void AnFecPacketWithoutPayloadIsRefusedAndFecStaysOn(void) {
   RtpaCleanupQueue(&queue);
 }
 
+// How the host makes the two FEC packets of a block of sound (stream.cpp of Sunshine): FEC packet j is the sum of
+// AUDIO_MATRIX[j][i] * data packet i in GF(256) with the polynomial 0x11d, multiplied here bit by bit, without rs.c
+static const unsigned char AUDIO_MATRIX[RTPA_FEC_SHARDS][RTPA_DATA_SHARDS] = {{0x77, 0x40, 0x38, 0x0e}, {0xc7, 0xa7, 0x0d, 0x6c}};
+
+static unsigned char multiply(unsigned int a, unsigned int b) {
+  unsigned int product = 0;
+  for (int bit = 0; bit < 8; bit++) {
+    if (b >> bit & 1) {
+      product ^= a;
+    }
+    a = (a << 1) ^ (a & 0x80 ? 0x11d : 0);
+  }
+  return (unsigned char)product;
+}
+
+static unsigned char sound[RTPA_TOTAL_SHARDS][MAX_PAYLOAD_SIZE];
+
+static void makeBlockOfSound(int payloadSize) {
+  static uint32_t state = 1;
+  for (int k = 0; k < payloadSize; k++) {
+    sound[4][k] = sound[5][k] = 0;
+    for (int i = 0; i < RTPA_DATA_SHARDS; i++) {
+      state = state * 1103515245u + 12345u;
+      sound[i][k] = (unsigned char)(state >> 16);
+      sound[4][k] ^= multiply(AUDIO_MATRIX[0][i], sound[i][k]);
+      sound[5][k] ^= multiply(AUDIO_MATRIX[1][i], sound[i][k]);
+    }
+  }
+}
+
+// Sends a block of sound of which the packets first and second get lost (0 to 3 data, 4 and 5 FEC; the same number twice
+// for one packet), and checks that its four data packets come out once, in order, with their headers and their sound
+static void expectSoundRepaired(uint16_t baseSequenceNumber, int payloadSize, int first, int second) {
+  int next = 0, wrong = 0;
+  makeBlockOfSound(payloadSize);
+  for (int i = 0; i < RTPA_TOTAL_SHARDS; i++) {
+    if (i == first || i == second) {
+      continue;
+    }
+    const int result = i < RTPA_DATA_SHARDS ? addSound((uint16_t)(baseSequenceNumber + i), sound[i], payloadSize) :
+        addFec(baseSequenceNumber, (uint8_t)(i - RTPA_DATA_SHARDS), sound[i], payloadSize);
+    if (RTPQ_HANDLE_NOW(result)) {
+      // This packet is next, as it came
+      wrong += i != next;
+      next++;
+    } else if (RTPQ_PACKET_READY(result)) {
+      uint16_t length;
+      PRTP_PACKET packet;
+      while ((packet = RtpaGetQueuedPacket(&queue, 0, &length)) != NULL) {
+        const uint16_t sequenceNumber = (uint16_t)(baseSequenceNumber + next);
+        wrong += next >= RTPA_DATA_SHARDS || length != sizeof(RTP_PACKET) + (size_t)payloadSize || packet->header != 0x80 ||
+            packet->packetType != RTP_PAYLOAD_TYPE_AUDIO || packet->sequenceNumber != sequenceNumber ||
+            packet->timestamp != 1000u + sequenceNumber * (uint32_t)AudioPacketDuration || packet->ssrc != SSRC ||
+            memcmp(packet + 1, sound[next % RTPA_DATA_SHARDS], (size_t)payloadSize) != 0;
+        next++;
+        free(packet);
+      }
+    }
+  }
+  if (next != RTPA_DATA_SHARDS || wrong != 0) {
+    printf("  # packets %d and %d of a block of %d bytes lost: %d of 4 packets came out, %d of them wrong\n", first, second,
+           payloadSize, next, wrong);
+  }
+  CHECK_EQ_INT(next, RTPA_DATA_SHARDS);
+  CHECK_EQ_INT(wrong, 0);
+}
+
+static void EveryLossOfOneOrTwoPacketsOfABlockIsRepaired(void) {
+  // Sizes with each remainder of 4, since the repair adds up four bytes at once and the rest one by one, and since the
+  // packets of a block lie back to back, so those of an odd size start at odd addresses
+  const int sizes[] = {1, 53, 60, 62, 320, 321, 323, 960, 961};
+  for (int s = 0; s < (int)(sizeof(sizes) / sizeof(sizes[0])); s++) {
+    startQueue();
+    CHECK_EQ_INT(addData(0, PAYLOAD_SIZE), 0);
+    uint16_t baseSequenceNumber = 4;
+    for (int first = 0; first < RTPA_TOTAL_SHARDS; first++) {
+      for (int second = first; second < RTPA_TOTAL_SHARDS; second++) {
+        expectSoundRepaired(baseSequenceNumber, sizes[s], first, second);
+        baseSequenceNumber = (uint16_t)(baseSequenceNumber + RTPA_DATA_SHARDS);
+      }
+    }
+    // Six single losses and 15 pairs, none of them given up
+    CHECK_EQ_INT(baseSequenceNumber, 4 + 21 * RTPA_DATA_SHARDS);
+    CHECK(!queue.incompatibleServer);
+    CHECK_EQ_INT(strlen(clientLog), 0);
+    RtpaCleanupQueue(&queue);
+  }
+}
+
 int main(void) {
   RUN_TEST("audio packets with payload pass the queue in order as before", AudioPacketsWithPayloadPassAsBefore);
   RUN_TEST("an audio data packet without payload is refused and the FEC of the audio stays on (upstream 49c361a)",
            ADataPacketWithoutPayloadIsRefusedAndFecStaysOn);
   RUN_TEST("an audio FEC packet without payload is refused and the FEC of the audio stays on (upstream 49c361a)",
            AnFecPacketWithoutPayloadIsRefusedAndFecStaysOn);
+  RUN_TEST("every loss of one or two packets of a block of sound is repaired with the matrix of the host, at any size",
+           EveryLossOfOneOrTwoPacketsOfABlockIsRepaired);
   return test_summary();
 }

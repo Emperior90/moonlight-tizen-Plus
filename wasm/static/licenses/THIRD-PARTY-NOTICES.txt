@@ -116,7 +116,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ------------------------------------------------------------------------
 
 [5] Reed-Solomon forward error correction (moonlight-common-c/reedsolomon/rs.c, changed for Moonlight Plus in
-    reed_solomon_new(); compiled into moonlight-wasm.wasm)
+    reed_solomon_new() and in the repair of lost packets, reed_solomon_reconstruct(); compiled into
+    moonlight-wasm.wasm)
     Source: https://github.com/moonlight-stream/moonlight-common-c
     Licence: BSD 2-Clause license
 

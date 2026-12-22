@@ -208,6 +208,28 @@ test('the reviews of November 2026 recorded a decision for every change they rea
   assert.ok(rtpVideoQueue.indexOf('queuePacket(queue, queueEntry, rtpPacket, blockReceiveSize - MAX_RTP_HEADER_SIZE + dataOffset, false, true);') > 0);
   assert.ok(rtpVideoQueue.indexOf('reed_solomon_reconstruct(rs, packets, marks, totalPackets, receiveSize)') < 0);
   assert.match(fs.readFileSync(path.join(REPO_ROOT, '.github/CONTRIBUTING.md'), 'utf8'), /- `moonlight-common-c\/src\/RtpVideoQueue\.c` \(FEC repair over the longest packet of a block\)/);
+  // The local patches of 2.3.11, no upstream commits either: the repair of lost packets over the lost ones alone, whose
+  // matrix of the sound RtpAudioQueue.c hands over in the parity rows, and the packet after a gap that the video queue
+  // takes without a look through its list, with their tests. nanors, which upstream uses, stays skipped with the reason
+  // that rs.c is the faster one since then
+  assert.match(note, /since 2\.3\.11 also the repair of lost packets over the lost ones alone, reed_solomon_reconstruct\(\) with sumOfProducts\(\) in rs\.c/);
+  assert.match(note, /since 2\.3\.11 also a packet after a gap that is newer than every other one of its block, which queuePacket\(\) of RtpVideoQueue\.c takes without a look through the list/);
+  ['tests/native/fec_repair_test.c', 'tests/native/rtp_audio_queue_test.c', 'tests/native/fec_queue_order_test.c'].forEach((file) => {
+    assert.ok(note.indexOf(file) > 0, file);
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, file)), file);
+  });
+  const rs = fs.readFileSync(path.join(REPO_ROOT, 'moonlight-common-c/reedsolomon/rs.c'), 'utf8');
+  assert.match(rs, /static void sumOfProducts\(/);
+  assert.match(rs, /if \(data_shards <= 0 \|\| parity_shards <= 0 \|\| data_shards \+ parity_shards > DATA_SHARDS_MAX\)\s+return NULL;/);
+  assert.doesNotMatch(rs, /rs->m\b|\breed_solomon_decode\(/);
+  const rtpAudioQueue = fs.readFileSync(path.join(REPO_ROOT, 'moonlight-common-c/src/RtpAudioQueue.c'), 'utf8');
+  assert.ok(rtpAudioQueue.indexOf('memcpy(queue->rs->parity, parity, sizeof(parity));') > 0);
+  assert.match(rtpVideoQueue, /else if \(!isFecRecovery && queue->pendingFecBlockList\.count != 0 &&\s+isBefore16\(queue->receivedHighestSequenceNumber, packet->sequenceNumber\)\) \{/);
+  const contributing = fs.readFileSync(path.join(REPO_ROOT, '.github/CONTRIBUTING.md'), 'utf8');
+  assert.ok(contributing.indexOf('(the repair of lost packets over the lost ones alone, 2.3.11)') > 0);
+  assert.ok(contributing.indexOf('(a packet after a gap taken without a look through the list, 2.3.11)') > 0);
+  assert.match(byId['moonlight-common-c'].decisions.filter((decision) => /^nanors in place of rs\.c/.test(decision.why))[0].why,
+    /Since 2\.3\.11 rs\.c also repairs the lost packets alone/);
   byId['moonlight-common-c'].decisions.forEach((decision) => assert.doesNotMatch(decision.why, /not reviewed yet/));
   // The termination change of the Nightjar client is listed with the local patches
   assert.match(byId['moonlight-common-c'].note, /from host-termination\.patch of the Nightjar client \(GPL-3\.0\), tests\/native\/connection_termination_test\.c/);
