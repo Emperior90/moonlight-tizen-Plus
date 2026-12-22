@@ -1,10 +1,11 @@
 **New since 2.3.7:**
 - *Shut down or restart the PC* first quits the app on the PC and waits 90 seconds
+- Packets lost over Wi-Fi are repaired faster, which can shorten stutters
+- No thin dark line around the picture
 - Fixes of the Moonlight streaming library and a clearer log when the TV refuses video
-- The Add PC address field asks the keyboard not to autocorrect what you type
-- The full statistics rewrite only the lines that changed, which should cost the TV less
-- *Align thread clocks* is gone: on a TV it changed nothing measurable
-- The guide has a section on the Video Settings, with a hint on frame pacing
+- *Add PC* asks keyboards not to autocorrect
+- The full statistics should cost the TV less, and *Align thread clocks* is gone
+- The guide explains the Video Settings
 
 **Which file?** `Moonlight-ForceGM.wgt` on Tizen 9 and newer, `Moonlight.wgt` on Tizen 5.5 to 8.
 

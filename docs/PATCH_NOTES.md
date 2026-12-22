@@ -2,7 +2,7 @@
 
 What changed in each version of Moonlight Plus, in short, newest first.
 
-- [2.3.11](#2311): pre-release, everything of 2.3.10, 2.3.9 and 2.3.8
+- [2.3.11](#2311): pre-release, faster repair of lost packets and no dark line around the picture, with everything of 2.3.10, 2.3.9 and 2.3.8
 - [2.3.10](#2310): pre-release, a shutdown or restart of the PC that quits the app first, with everything of 2.3.9 and 2.3.8
 - [2.3.9](#239): pre-release, four fixes of the Moonlight streaming library, an address field without autocorrect and a clearer log, with everything of 2.3.8
 - [2.3.8](#238): pre-release, full statistics that rewrite only what changed, one switch less, and the Video Settings in the guide
@@ -29,11 +29,21 @@ What changed in each version of Moonlight Plus, in short, newest first.
 
 ## 2.3.11
 
-*Pre-release, in testing.* The changes of the pre-releases 2.3.10, 2.3.9 and 2.3.8, which are still in testing.
+*Pre-release, in testing.* A faster repair of lost packets and no dark line around the picture, with the changes of 2.3.10, 2.3.9 and 2.3.8.
 
 > **Install:** by hand over 2.3.10 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
 >
-> **Tested:** with simulated TVs and hosts only.
+> **Tested:** with simulated TVs and hosts only; how much shorter the stutters get needs a TV.
+
+### Changed
+
+- Packets lost over Wi-Fi are repaired two to four times as fast, which can shorten the stutters they cause
+- While no packets get lost, nothing changes: not the latency, not the picture and not the load of the PC
+- The guide says where the statistics end: when the video player of the TV takes a frame
+
+### Fixed
+
+- A thin dark line along the four edges of the picture during every stream
 
 ### Also in this version
 
