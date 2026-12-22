@@ -25,6 +25,7 @@ var isHostOpening = false; // Prevents concurrent hostChosen executions, initial
 var isHostsLoaded = false; // Indicates if IndexedDB has finished loading hosts
 var isSubnetScanFinished = false; // Indicates if the initial subnet scan has completed
 var isStartupUiShown = false; // Whether restoreUiAfterWasmLoad() showed the hosts after the start, initial value is false
+var threadPoolFill = null; // Promise of the loading of the threads that a stream needs (fillThreadPool()), initial value is null
 var activePolls = {}; // Hosts currently being polled. An associated array of polling IDs, keyed by server UID
 var pollGenerations = {}; // Number of the latest start of the polling of each host, keyed by server UID
 var hostStatusChecks = {}; // The first request of the latest start of the polling of each host (beginBackgroundPollingOfHost()), which decides whether a stored host is online, keyed by server UID
@@ -114,6 +115,10 @@ const UPDATE_VERSION = 'latestUpdateVersion'; // // Use the update version key t
 const UPDATE_NOTICE_VERSION = 'updateNoticeVersion'; // Key of the newer version that the update notice was shown for, so that it shows once per version
 const UPDATE_INTERVAL = 24 * 60 * 60 * 1000; // Automatic check for updates interval is set to 24 hours
 const CODEC_MODES_REFRESH_TIMEOUT_MS = 1500; // Longest wait in ms for the codec modes of the host after a launch or resume request
+const THREAD_POOL_SIZE = 20; // Threads of the module that are loaded before a stream starts (fillThreadPool()). It needs up to 17 of them, one of which sends the requests to the hosts
+const THREAD_POOL_PARALLEL_LOADS = 3; // How many threads load at the same time while the hosts show, so that a TV with four processor cores keeps one for the menu
+const THREAD_POOL_WAIT_TIMEOUT_MS = 5000; // Longest wait in ms of a stream start for the threads (waitForThreadPool()), about half the time that the host holds the start for the TV
+const THREAD_POOL_LOGGED_WAIT_MS = 50; // A shorter wait for the threads isn't logged
 const SCAN_ABORT_PAUSE_MS = 300; // Pause in ms before the request of an app list right after it stopped a scan of the network, whose requests the TV is still dropping
 // The surroundAudioInfo of the launch and resume requests for each audio configuration: the channel mask << 16 | the
 // channel count, as MAKE_AUDIO_CONFIGURATION() of moonlight-common-c builds them (Limelight.h) and moonlight-qt sends
@@ -1163,6 +1168,8 @@ function restoreUiAfterWasmLoad() {
   Navigation.push(Views.Hosts);
   showHostsMode();
   isStartupUiShown = true;
+  // The hosts didn't wait for the threads that only a stream needs, so load them now
+  fillThreadPool();
   // Say once that the app ended during the last stream the last time (diagnostics.js)
   reportUnfinishedStream();
   // Set focus to current item and/or scroll to the current host row
@@ -5388,7 +5395,7 @@ function startGame(host, appID, restartKind, restartChange) {
             streamLaunchAnsweredAt = performance.now();
             var sessionUrl = answer.sessionUrl;
             // Start stream request with the codec modes from the encoder probe of this resume request
-            refreshCodecModesBeforeStream(host).then(function(codecModes) {
+            prepareStreamStart(host).then(function(codecModes) {
               if (launchId !== streamLaunchId) {
                 console.log('%c[index.js, startGame]', 'color: green;', 'Not starting the stream of a cancelled resume request.');
                 return;
@@ -5485,7 +5492,7 @@ function startGame(host, appID, restartKind, restartChange) {
           streamLaunchAnsweredAt = performance.now();
           var sessionUrl = answer.sessionUrl;
           // Start stream request with the codec modes from the encoder probe of this launch request
-          refreshCodecModesBeforeStream(host).then(function(codecModes) {
+          prepareStreamStart(host).then(function(codecModes) {
             if (launchId !== streamLaunchId) {
               console.log('%c[index.js, startGame]', 'color: green;', 'Not starting the stream of a cancelled launch request.');
               return;
@@ -5876,6 +5883,100 @@ function endLaunchAfterFailedStartRequest(launchId, error) {
   }
   cancelStreamLaunch();
   snackbarLogLong('Unable to start the stream. The reason is in the diagnostic log (Settings, About).');
+}
+
+// Everything that a stream waits for once the host accepted the launch or resume request, before the start request goes
+// to the module: the codec modes of the host and the threads of the module. Both waits run at the same time and are
+// bounded, so the stream starts after the longer of the two at the latest. The promise gives the codec modes and never
+// rejects.
+function prepareStreamStart(host) {
+  var threads = waitForThreadPool();
+  return refreshCodecModesBeforeStream(host).then(function(codecModes) {
+    return threads.then(function() {
+      return codecModes;
+    });
+  });
+}
+
+// Load the threads of the module that only a stream needs, once the hosts show. Each thread is a web worker that has to
+// load and run the whole script of the module first. Up to 2.3.11 the module started with all THREAD_POOL_SIZE of them,
+// so the hosts showed only once the last one was ready. Now it starts with two (PTHREAD_POOL_SIZE in CMakeLists.txt),
+// one for the requests to the hosts and a spare one, and this function loads the others, a few at a time. A stream
+// starts once they are all there (waitForThreadPool()). Every call gets the same promise, so the threads are loaded
+// only once: it tells whether all of them are there, and never rejects.
+function fillThreadPool() {
+  if (threadPoolFill !== null) {
+    return threadPoolFill;
+  }
+  threadPoolFill = new Promise(function(resolve) {
+    // A module without threads has nothing to load, e.g. the one of the browser tests
+    if (typeof PThread === 'undefined') {
+      resolve(true);
+      return;
+    }
+    var startTime = performance.now();
+    var missing = THREAD_POOL_SIZE - PThread.unusedWorkers.length - PThread.runningWorkers.length;
+    var loading = 0;
+    var isComplete = true;
+    var loadNext = function() {
+      if (missing > 0) {
+        var worker = null;
+        missing--;
+        loading++;
+        try {
+          PThread.allocateUnusedWorkers(1, function() {
+            PThread.unusedWorkers.push(worker);
+            loading--;
+            loadNext();
+          });
+          // The runtime lists the new worker as free at once, and a new thread takes the last one of that list. Take it
+          // off the list until it is loaded, so that no thread gets a worker that can't run it yet.
+          worker = PThread.unusedWorkers.pop();
+          return;
+        } catch (error) {
+          console.warn('%c[index.js, fillThreadPool]', 'color: green;', 'Warning: Failed to load the threads of the module, so a stream creates the missing ones itself! Returned error was: ' + error);
+          missing = 0;
+          loading--;
+          isComplete = false;
+        }
+      }
+      if (loading === 0) {
+        if (isComplete) {
+          console.log('%c[index.js, fillThreadPool]', 'color: green;', 'All ' + THREAD_POOL_SIZE + ' threads of the module are loaded, ' + Math.round(performance.now() - startTime) + ' ms after the hosts showed.');
+        }
+        resolve(isComplete);
+      }
+    };
+    if (missing <= 0) {
+      resolve(true);
+      return;
+    }
+    for (var i = Math.min(THREAD_POOL_PARALLEL_LOADS, missing); i > 0; i--) {
+      loadNext();
+    }
+  });
+  return threadPoolFill;
+}
+
+// Wait until the threads that a stream needs are loaded. Usually they are there long before the host answered the
+// launch request. A stream that started earlier would run on workers that are still loading, for which they need the
+// main thread. The next stream waits on the main thread for the threads of the one before (BeginStart() in
+// wasm/stream_threads.hpp), so the app could hang for good. The wait is bounded: when a worker never answers, the stream
+// starts with the ones that are there, and the runtime loads another one for each thread that finds none. The promise
+// never rejects.
+function waitForThreadPool() {
+  var waitStartTime = performance.now();
+  var timeout = new Promise(function(resolve) {
+    setTimeout(function() { resolve(null); }, THREAD_POOL_WAIT_TIMEOUT_MS);
+  });
+  return Promise.race([fillThreadPool(), timeout]).then(function(isComplete) {
+    var waitTime = Math.round(performance.now() - waitStartTime);
+    if (isComplete === null) {
+      console.warn('%c[index.js, waitForThreadPool]', 'color: green;', 'Warning: Only ' + (PThread.unusedWorkers.length + PThread.runningWorkers.length) + ' of ' + THREAD_POOL_SIZE + ' threads of the module are loaded after ' + waitTime + ' ms, so the stream starts without the others.');
+    } else if (waitTime >= THREAD_POOL_LOGGED_WAIT_MS) {
+      console.log('%c[index.js, waitForThreadPool]', 'color: green;', 'The start of the stream waited ' + waitTime + ' ms for the threads of the module.');
+    }
+  });
 }
 
 // Read the codec modes of the host again once it accepted the launch or resume request. Sunshine probes its encoders

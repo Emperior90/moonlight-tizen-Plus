@@ -113,10 +113,14 @@ test('Module build builds the widget file like the Standard step of the release,
   const args = (step) => (keyBlock(step.with, 10, 'build-args') || []).map((line) => line.trim()).filter(Boolean);
   assert.deepEqual(args(build), args(release));
   assert.deepEqual(args(build), ['BUILD_TYPE=development', 'REPO_OWNER=${{ github.repository_owner }}', 'REPO_NAME=${{ github.event.repository.name }}', 'FORCE_GAME_MODE=false']);
-  // It checks that the widget file holds the three files of the module
+  // It checks that the widget file holds the three files of the module, and the names of its runtime that the page uses
   const check = steps(job).find((step) => step.name === 'Check the widget file');
   assert.ok(check && check.run, 'the check of the widget file');
   ['moonlight-wasm.js', 'moonlight-wasm.wasm', 'moonlight-wasm.worker.js'].forEach((file) => assert.ok(check.run.indexOf(file) >= 0, file));
+  const page = fs.readFileSync(path.join(TESTS_ROOT, '..', 'wasm', 'platform', 'index.js'), 'utf8').replace(/\/\/.*$/gm, '');
+  const used = [...new Set(page.match(/\bPThread\.\w+/g))].map((name) => name.replace('PThread.', '')).sort();
+  assert.deepEqual(used, ['allocateUnusedWorkers', 'runningWorkers', 'unusedWorkers']);
+  used.forEach((name) => assert.ok(check.run.indexOf('\'' + name + ':\'') >= 0, name));
   // It only reads the repository
   assert.deepEqual(keyBlock(text.split('\n'), 0, 'permissions').map((line) => line.trim()).filter((line) => line && line[0] !== '#'), ['contents: read']);
 });
@@ -125,11 +129,12 @@ test('the check of the widget file of Module build passes with the module and na
   const check = steps(jobs(moduleBuild())['module-build']).find((step) => step.name === 'Check the widget file');
   const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'moonlight-module-build-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const pack = (files) => {
+  const runtime = 'var PThread={unusedWorkers:[],runningWorkers:[],allocateUnusedWorkers:function(){}};';
+  const pack = (files, script) => {
     const content = path.join(dir, 'content');
     fs.rmSync(content, { recursive: true, force: true });
     fs.mkdirSync(path.join(content, 'static'), { recursive: true });
-    files.concat(['config.xml', 'static/x.js']).forEach((file) => fs.writeFileSync(path.join(content, file), file));
+    files.concat(['config.xml', 'static/x.js']).forEach((file) => fs.writeFileSync(path.join(content, file), file === 'moonlight-wasm.js' ? script || runtime : file));
     fs.mkdirSync(path.join(dir, 'out', 'standard'), { recursive: true });
     fs.rmSync(path.join(dir, 'out', 'standard', 'Moonlight.wgt'), { force: true });
     childProcess.execFileSync('zip', ['-qr', path.join(dir, 'out', 'standard', 'Moonlight.wgt'), '.'], { cwd: content });
@@ -142,6 +147,12 @@ test('the check of the widget file of Module build passes with the module and na
   const missing = pack(['moonlight-wasm.js', 'moonlight-wasm.wasm', 'static/moonlight-wasm.worker.js']);
   assert.equal(missing.status, 1, missing.stdout + missing.stderr);
   assert.match(missing.stdout, /The widget file lacks moonlight-wasm\.worker\.js\./);
+  // A runtime that names its workers in another way
+  ['var PThread=', 'allocateUnusedWorkers:', 'unusedWorkers:', 'runningWorkers:'].forEach((name) => {
+    const renamed = pack(['moonlight-wasm.js', 'moonlight-wasm.wasm', 'moonlight-wasm.worker.js'], runtime.replace(name, 'x'));
+    assert.equal(renamed.status, 1, name + renamed.stdout + renamed.stderr);
+    assert.ok(renamed.stdout.indexOf('moonlight-wasm.js lacks ' + name) >= 0, renamed.stdout);
+  });
 });
 
 function hasZip() {

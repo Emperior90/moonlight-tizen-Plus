@@ -1,6 +1,7 @@
 **New since 2.3.7:**
+- The app should start faster
 - *Shut down or restart the PC* first quits the app on the PC and waits 90 seconds
-- Packets lost over Wi-Fi are repaired faster, which can avoid stutters
+- Faster repair of packets lost over Wi-Fi
 - No thin dark line around the picture, if your TV drew one
 - Fixes of the Moonlight streaming library and a clearer log when the TV refuses video
 - *Add PC* asks keyboards not to autocorrect

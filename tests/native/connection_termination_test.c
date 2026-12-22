@@ -646,12 +646,12 @@ static void OfThreadsThatFailTogetherOnlyOneIsReported(void) {
   CHECK_EQ_INT(rounds, 20);
 }
 
-// The termination thread can't be started (e.g. no thread of the pool of Emscripten is free, PTHREAD_POOL_SIZE in
-// CMakeLists.txt): then nothing can run the callback, and the shim returns (upstream 2cee504). Before, it went on and
-// detached the handle of the termination thread anyway, which a failed pthread_create() leaves as it was: the handle of
-// the termination thread of an earlier stream, which ended long ago and whose pthread_t the C library may have given
-// to a later thread, so the shim could detach a thread of this stream that LiStopConnection() joins later, and the
-// count of active threads of Platform.c went one too low. Here the handle is that of another thread of the stream.
+// The termination thread can't be started: then nothing can run the callback, and the shim returns (upstream 2cee504).
+// Before, it went on and detached the handle of the termination thread anyway, which a failed pthread_create() leaves as
+// it was: the handle of the termination thread of an earlier stream, which ended long ago and whose pthread_t the C
+// library may have given to a later thread, so the shim could detach a thread of this stream that LiStopConnection()
+// joins later, and the count of active threads of Platform.c went one too low. Here the handle is that of another thread
+// of the stream.
 static bool otherThreadRelease;
 static int otherThreadEnded;
 

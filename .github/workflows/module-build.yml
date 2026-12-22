@@ -84,4 +84,13 @@ jobs:
               exit 1
             fi
           done
+          # The page loads the threads of a stream through these names of the runtime of Emscripten (fillThreadPool() in
+          # wasm/platform/index.js), which another SDK or build option could rename
+          unzip -p out/standard/Moonlight.wgt moonlight-wasm.js > moonlight-wasm.js
+          for name in 'var PThread=' 'allocateUnusedWorkers:' 'unusedWorkers:' 'runningWorkers:'; do
+            if ! grep -qF -- "$name" moonlight-wasm.js; then
+              echo "moonlight-wasm.js lacks $name, which fillThreadPool() of the page needs."
+              exit 1
+            fi
+          done
           echo "The widget file holds the module."

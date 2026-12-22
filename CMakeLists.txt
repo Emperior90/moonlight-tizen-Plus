@@ -200,6 +200,9 @@ set_target_properties(moonlight-wasm
         COMPILE_FLAGS
             "-s USE_CRYPTO=1 -s USE_SSL=1 -s USE_CURL=1")
 target_compile_features(moonlight-wasm PUBLIC cxx_std_17)
+# PTHREAD_POOL_SIZE is the number of threads that are loaded before the module runs and the app shows the hosts: one for
+# the requests to the hosts and a spare one. The page loads the threads of a stream right after that, up to 20 in all
+# (fillThreadPool() in wasm/platform/index.js).
 set_target_properties(moonlight-wasm
     PROPERTIES
         LINK_FLAGS
@@ -211,7 +214,7 @@ set_target_properties(moonlight-wasm
              -s TOTAL_STACK=16777216 \
              -s NO_EXIT_RUNTIME=1 \
              -s USE_PTHREADS=1 \
-             -s PTHREAD_POOL_SIZE=20 \
+             -s PTHREAD_POOL_SIZE=2 \
              -s WASM=1 \
              -s ENVIRONMENT_MAY_BE_TIZEN \
              -s USE_CRYPTO=1 \
