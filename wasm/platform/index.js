@@ -5958,7 +5958,7 @@ function fillThreadPool() {
   return threadPoolFill;
 }
 
-// Wait until the threads that a stream needs are loaded. Usually they are there long before the host answered the
+// Wait until the threads that a stream needs are loaded. They should usually be there before the host answers the
 // launch request. A stream that started earlier would run on workers that are still loading, for which they need the
 // main thread. The next stream waits on the main thread for the threads of the one before (BeginStart() in
 // wasm/stream_threads.hpp), so the app could hang for good. The wait is bounded: when a worker never answers, the stream

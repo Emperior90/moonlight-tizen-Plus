@@ -9,8 +9,8 @@
 // change overwritten by the old byte. The heap is then damaged, and the next free that looks at the head can crash or
 // hang with the lock of the allocator taken, which freezes the whole app. Every std::string that the module posts to
 // JavaScript (messages, HTTP responses, the performance stats) goes through this code while up to 20 threads
-// (PTHREAD_POOL_SIZE in CMakeLists.txt) use the same heap. UTF8ToString of this Emscripten takes the number of bytes to
-// read, so the terminator is not needed.
+// (THREAD_POOL_SIZE in wasm/platform/index.js) use the same heap. UTF8ToString of this Emscripten takes the number of
+// bytes to read, so the terminator is not needed.
 //
 // Ported from the fork of fidoboy (https://github.com/fidoboy/moonlight-tizen-ac3, tools/patch-embind-string.js,
 // GPL-3.0 like this project), whose fix is based on a patch by mmadej20 (https://github.com/mmadej20). Changes: plain

@@ -72,6 +72,7 @@ test('the hosts show before the threads of a stream load, which then come three 
     // The app is up with the PC in its list, and only the first three of the other threads load
     assert.equal(await app.page.evaluate(() => $('#host-grid').is(':visible') && $('#host-container-HOST1').is(':visible')), true);
     assert.deepEqual(await threadsOf(app.page), { created: 3, loading: 3, most: 3, free: 1, freeAreLoaded: true });
+    assert.equal(await app.page.evaluate(() => __threads.early), 0, 'the hosts first');
     await app.page.evaluate(() => __threads.finish(4));
     assert.deepEqual(await threadsOf(app.page), { created: 7, loading: 3, most: 3, free: 5, freeAreLoaded: true });
     assert.deepEqual(linesWith(app, 'fillThreadPool'), []);
@@ -80,8 +81,6 @@ test('the hosts show before the threads of a stream load, which then come three 
     const loaded = await untilLogged(app, 'fillThreadPool');
     assert.equal(loaded.length, 1);
     assert.match(loaded[0], /All 20 threads of the module are loaded, \d+ ms after the hosts showed\./);
-    const shown = app.logs.findIndex((line) => line.indexOf('Entering "Show Hosts" mode.') >= 0);
-    assert.ok(shown >= 0 && shown < app.logs.indexOf(loaded[0]), 'the hosts first');
   } finally {
     await app.context.close();
   }

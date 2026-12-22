@@ -56,7 +56,7 @@ struct CountingThreads {
     state.toJoin.clear();
     state.created = state.joined = state.wrongJoins = state.selfJoins = state.mostToJoin = state.failingCreates = 0;
   }
-  // The next creates fail, like pthread_create() without memory or a free worker
+  // The next creates fail, like pthread_create() without memory
   static void FailCreates(int count) {
     std::lock_guard<std::mutex> lock(State().mutex);
     State().failingCreates = count;

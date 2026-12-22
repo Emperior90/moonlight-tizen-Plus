@@ -220,8 +220,8 @@ test('a worker that can\'t be created ends the loading with one warning, and a s
   runtime.finish();
   assert.deepEqual(await stateOf(fill), { settled: true, value: false });
   assert.deepEqual([runtime.created, runtime.total(), runtime.allFreeAreLoaded()], [6, 8, true]);
-  assert.deepEqual(app.lines(), [warning]);
   assert.equal((await stateOf(app.run('waitForThreadPool()'))).settled, true, 'the stream starts');
+  assert.deepEqual(app.lines(), [warning], 'once');
   // Already the first one fails: nothing loads, and the start of the app goes on
   const none = createRuntime({ failAt: 1 });
   const other = openWith(none);
@@ -249,6 +249,16 @@ test('the start of a stream waits until the threads are loaded, and logs a wait 
   assert.equal((await stateOf(app.run('waitForThreadPool()'))).settled, true);
   await app.tick(10000);
   assert.deepEqual(app.lines(), []);
+  // The log leaves out a wait of less than 50 ms
+  for (const [waited, lines] of [[49, 1], [50, 2]]) {
+    const short = createRuntime({ free: 18 });
+    const other = openWith(short);
+    const shortWait = other.run('waitForThreadPool()');
+    await other.tick(waited);
+    short.finish();
+    assert.equal((await stateOf(shortWait)).settled, true);
+    assert.equal(other.lines().length, lines, 'after ' + waited + ' ms: ' + other.lines().join(' | '));
+  }
 });
 
 test('the start of a stream waits 5 seconds at most for a thread that never loads', async () => {

@@ -2,7 +2,7 @@
 
 What changed in each version of Moonlight Plus, in short, newest first.
 
-- [2.4.0](#240): pre-release, a faster start of the app, with everything of 2.3.11, 2.3.10, 2.3.9 and 2.3.8
+- [2.4.0](#240): pre-release, the app should start faster, with everything of 2.3.11, 2.3.10, 2.3.9 and 2.3.8
 - [2.3.11](#2311): pre-release, faster repair of lost packets and no dark line around the picture, with everything of 2.3.10, 2.3.9 and 2.3.8
 - [2.3.10](#2310): pre-release, a shutdown or restart of the PC that quits the app first, with everything of 2.3.9 and 2.3.8
 - [2.3.9](#239): pre-release, four fixes of the Moonlight streaming library, an address field without autocorrect and a clearer log, with everything of 2.3.8
@@ -30,7 +30,7 @@ What changed in each version of Moonlight Plus, in short, newest first.
 
 ## 2.4.0
 
-*Pre-release, in testing.* A faster start of the app, with the changes of 2.3.11, 2.3.10, 2.3.9 and 2.3.8.
+*Pre-release, in testing.* The app should start faster, with the changes of 2.3.11, 2.3.10, 2.3.9 and 2.3.8.
 
 > **Install:** by hand over 2.3.11 or earlier, which normally keeps settings and pairing, or next to the regular Moonlight app (pair the PC once).
 >
