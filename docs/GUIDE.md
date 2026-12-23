@@ -431,6 +431,7 @@ Change them while a stream runs, so that they apply to the stream's picture mode
 | Auto HDR Remastering | Off, so that an SDR stream stays SDR |
 | Color Tone | Warm2 |
 | HDR Tone Mapping | Static. Active brightens the picture and can clip the brightest details. |
+| Peak Brightness | High for HDR, so that the highlights get as bright as the panel allows. For SDR, as you like the picture. |
 | Shadow Detail | 0, where the TV offers it |
 | Local Dimming (LED and Mini LED models) | High; lower it if bright text of the game glows into the dark areas around it |
 | Intelligent Mode, eco and brightness optimization | Off, so that the brightness doesn't follow the light of the room |
@@ -458,14 +459,15 @@ Some features of the TV belong to its HDMI inputs and do nothing for the stream 
 
 ### HDR calibration
 
-Sunshine reads the peak brightness of the host display (its *MaxLuminance*), and Windows, Auto HDR and HDR games tone-map to it; *HDR static metadata* passes the same values to the TV, in HEVC and AV1 streams. The peak of a monitor or a virtual display rarely matches the TV, so calibrate the host for the TV:
+Sunshine reads the peak brightness of the host display (its *MaxLuminance*), and Windows, Auto HDR and many HDR games tone-map to it; *HDR static metadata* passes the same values to the TV, in HEVC and AV1 streams. The peak of a monitor or a virtual display rarely matches the TV, so calibrate the host for the TV:
 
 1. Start a stream of the desktop with HDR on, on the host and in the app.
-2. Run the Windows HDR Calibration app (Windows 11) inside the stream, and set each of its patterns by eye on the TV, not to a number. Windows saves the profile for that display.
-3. In each game, set its HDR peak brightness and paper white while you look at the TV.
+2. Run the Windows HDR Calibration app (Windows 11) inside the stream, and set each of its patterns by eye on the TV, not to a number. Windows saves the profile for that display. If the peak comes out far above what reviews measured for your TV (about 1,050 to 1,100 nits on small areas of an S90C), the TV probably still tone-maps the patterns itself: then set about the measured peak.
+3. In each game, set its HDR peak brightness, starting from the calibrated peak, and its paper white while you look at the TV. Not every game reads the peak from Windows.
+4. Only then compare *HDR static metadata* off and on, on the same bright scene. Leave it on only if the highlights show more detail and the picture doesn't get darker.
 
-- Calibrate a display that only serves the stream, or a virtual display: a profile made through the stream for a physical monitor also changes how that monitor looks on the desk. Check that the profile still applies at the next stream, since some hosts create a new virtual display for every session.
-- With *HDR static metadata* on, a virtual display that reports a very high peak (some report several thousand nits) reaches the TV as the peak of the content, and the TV may compress the highlights more than needed.
+- Calibrate a display that only serves the stream, or a virtual display: a profile made through the stream for a physical monitor also changes how that monitor looks on the desk. Check that the profile still applies at the next stream, since some hosts create a new virtual display for every session: the Sunshine log shows the peak of the host display as `Max Luminance` when a stream starts (the last such line counts).
+- With *HDR static metadata* on, a virtual display that reports a very high peak (without a calibration about 1,670 nits from the built-in display data of the Virtual Display Driver, several thousand from some others) reaches the TV as the peak of the content, and the TV may compress the highlights more than needed.
 - With Game HDR (HGiG) on the TV, the TV doesn't tone-map, so this calibration alone decides how the highlights look (see [TV picture settings](#tv-picture-settings)).
 - If HDR looks wrong in AV1, compare HEVC, and the other way round.
 
@@ -493,7 +495,7 @@ Settings → Video Settings holds *Video codec*, *Video HDR* (see [HDR](#hdr)), 
 
 Settings → Audio Settings → *Audio backend*:
 
-- **TV media player (EMSS)** (default) plays the sound through the media player of the TV, which also passes 5.1 on to a soundbar. Its switch *Limit audio delay* (called *Audio synchronization* before 2.2.0, off by default) skips sound when more than 100 ms of it waits to be played, so that no delay builds up. Since 2.3.5 the app does the same on its own for a second after the player ran dry, e.g. after a stall of the Wi-Fi: the sound that piled up during the stall and then arrives all at once is skipped beyond 100 ms, so that it doesn't stay behind the picture for the rest of the stream (the diagnostic log says *Skipping the sound that piled up after a stall beyond 100 ms: …*). If the player runs dry again within 2 minutes, the app keeps more of the sound of the next stalls, about as much as they last and at most 300 ms (*Another stall within 2 minutes: …* in the log): on a Wi-Fi that stalls again and again, this gives a short gap at the first stalls instead of at every one, and the sound then stays up to that far behind the picture for the rest of the stream. Sound that comes in time, also after a silent moment of the PC, isn't skipped, apart from a packet now and then in the second after a stall. *Limit audio delay* is then only needed for a slow drift of the clocks (below), and with it on, 100 ms stay the limit at all times.
+- **TV media player (EMSS)** (default) plays the sound through the media player of the TV, which also takes 5.1 (whether a soundbar gets all six channels is untested, see [Surround sound with a soundbar](#surround-sound-with-a-soundbar)). Its switch *Limit audio delay* (called *Audio synchronization* before 2.2.0, off by default) skips sound when more than 100 ms of it waits to be played, so that no delay builds up. Since 2.3.5 the app does the same on its own for a second after the player ran dry, e.g. after a stall of the Wi-Fi: the sound that piled up during the stall and then arrives all at once is skipped beyond 100 ms, so that it doesn't stay behind the picture for the rest of the stream (the diagnostic log says *Skipping the sound that piled up after a stall beyond 100 ms: …*). If the player runs dry again within 2 minutes, the app keeps more of the sound of the next stalls, about as much as they last and at most 300 ms (*Another stall within 2 minutes: …* in the log): on a Wi-Fi that stalls again and again, this gives a short gap at the first stalls instead of at every one, and the sound then stays up to that far behind the picture for the rest of the stream. Sound that comes in time, also after a silent moment of the PC, isn't skipped, apart from a packet now and then in the second after a stall. *Limit audio delay* is then only needed for a slow drift of the clocks (below), and with it on, 100 ms stay the limit at all times.
   - **Drift over a long session.** When the clock of the PC runs a little faster than the clock of the TV, the PC sends a little more sound per hour than the TV plays, and the sound can lag more and more behind the picture (a report to moonlight-qt measured 53 ms more per hour). Since 2.3.1 the app measures this with the TV media player; it corrects nothing. After at least 10 minutes of sound, the [report of the last session](#system-information-and-diagnostic-log) has a line such as *Sound received ahead of the TV clock: 25 ms after the first minute, 92 ms at the end, at most 95 ms; drift +53 ms per hour*. A plus sign means a faster PC; a minus sign a slower one, whose sound runs short instead (underruns) without a growing delay.
   - From +50 ms per hour on, while *Limit audio delay* is off, the report suggests turning it on: at 50 ms per hour the delay grows by 100 ms in 2 hours, about where sound that lags behind the picture is noticed. *Limit audio delay* then keeps the delay at 100 ms by skipping one packet of 5 or 10 ms now and then, at +53 ms per hour about one every 6 to 11 minutes.
   - The measurement compares the arrival of the sound with the clock of the TV. It doesn't see a drift between that clock and the sound output of the TV (its speakers, or a soundbar over eARC), nor the delay that the player, the TV or a soundbar add. A lead that grew without a drift comes from late packets, e.g. a stall of the Wi-Fi, not from the clocks; since 2.3.5 a stall adds at most 100 ms, and stalls that come again within 2 minutes at most 300 ms.
@@ -534,7 +536,7 @@ In the full statistics, the *Audio stream* line shows what the host sends: e.g. 
 
 ### Surround sound with a soundbar
 
-Moonlight Plus can play the 5.1 sound of the PC through a soundbar or an AV receiver. Whether all six channels arrive one by one depends on the connection and on the settings of the TV and the soundbar. Untested: nobody has confirmed discrete 5.1 from the app on a TV yet, also not on the S90C. The check below tells you what your setup gets.
+Moonlight Plus can ask the PC for 5.1 and hand it to the media player of the TV. Whether all six channels reach a soundbar or an AV receiver one by one depends on the TV, on the connection and on the settings of the TV and the soundbar or receiver. Untested: nobody has confirmed discrete 5.1 from the app on a TV yet, also not on the S90C. The [FAQ of Moonlight Tizen](https://github.com/brightcraft/moonlight-tizen/wiki/Frequently-Asked-Questions) warns that the TV may only put out 2-channel stereo PCM even with 5.1 chosen, or distorted, metallic or no sound, and calls stereo the most reliable choice. The check below tells you what your setup gets.
 
 **What the connection carries**
 
@@ -543,13 +545,13 @@ Moonlight Plus can play the 5.1 sound of the PC through a soundbar or an AV rece
 | HDMI eARC | Multichannel PCM up to 5.1 channels, on Samsung TVs from 2021 on (AU7000 and higher), according to [Samsung's support page on eARC](https://www.samsung.com/sg/support/tv-audio-video/what-is-earc-and-how-to-set-on-samsung-smart-tv/). 7.1 PCM is not supported. Samsung asks for an HDMI cable that supports HEAC or HEC. |
 | HDMI ARC, optical | Stereo PCM only. 5.1 over these needs a Dolby bitstream, which the app can't send (see [below](#why-there-is-no-dolby-passthrough-yet)). Choose Stereo. |
 
-The PC sends the sound as Opus. With 5.1, the app decodes it to 6-channel PCM for the media player of the TV, and the TV passes it on to the soundbar.
+The PC sends the sound as Opus. With 5.1, the app decodes it to 6-channel PCM for the media player of the TV. How many of these channels then reach the soundbar depends on the TV.
 
 **Settings**
 
 1. **Moonlight Plus:** Settings → Audio Settings → *Audio configuration*: *5.1 Surround Sound*, and *Audio backend*: *TV media player (EMSS)* (the default). Web Audio plays through the output of the browser, which the app leaves at two channels, so with Web Audio the app asks the PC for stereo (see [Audio](#audio)). Don't choose 7.1, since Samsung TVs pass at most 5.1 channels of PCM over eARC.
 2. **TV:** Settings → All Settings → Sound → *Sound Output*: the soundbar over HDMI eARC. Then Sound → *Expert Settings*: *HDMI-eARC Mode* on *Auto* and *Digital Output Audio Format* on *Auto*, so that the TV picks a format that the soundbar supports. The menu names come from Samsung's support pages and differ by model and year; they were not checked on a TV.
-3. **Soundbar:** the sound mode *Standard*, not *Surround* or *Adaptive Sound*. Those modes spread stereo over all speakers, so you can't hear whether the channels arrive on their own.
+3. **Soundbar:** for the check below the sound mode *Standard*, not *Surround* or *Adaptive Sound*. Those modes spread stereo over all speakers, so you can't hear whether the channels arrive on their own. If only stereo arrives, set the mode back afterwards: in *Standard*, the rear speakers stay silent with stereo (according to the manual of the HW-Q990D).
 4. **PC:** Sunshine plays the sound of the PC into the virtual *Steam Streaming Speakers* and sets them to the channel layout that the stream asks for. Its setting `install_steam_audio_drivers` (on by default) installs them when Steam is installed (see the [Sunshine configuration documentation](https://github.com/SunshineStream/Sunshine/blob/master/docs/configuration.md)).
 
 **Check each channel**
@@ -559,7 +561,7 @@ The PC sends the sound as Opus. With 5.1, the app decodes it to 6-channel PCM fo
 3. Listen at the soundbar:
    - Each sound comes from its own speaker (front left, center, front right, the two rear speakers, the subwoofer): discrete 5.1 works.
    - The rear sounds come from the front, or each sound comes from everywhere: the TV mixes the sound down to stereo, and the soundbar spreads it again. Check the settings above.
-   - The display of the soundbar often shows only *PCM*, which doesn't tell stereo from 5.1. Trust your ears.
+   - Many Samsung soundbars also name the format on their display (recent models of the Q series with the info button of the remote): over eARC, *Multi Ch PCM* means that more than two channels arrive, *Stereo PCM* that only two do, according to [Samsung's list of the formats](https://www.samsung.com/sg/support/tv-audio-video/understanding-the-audio-formats-displayed-on-your-samsung-soundbar/). Whether and how the format shows depends on the model, its software, the connection and the region, and *Multi Ch PCM* alone doesn't prove that each channel comes from the right speaker, so listen as well. A soundbar that shows only *PCM* doesn't tell stereo from 5.1.
 
 #### Why there is no Dolby passthrough yet
 
@@ -568,7 +570,7 @@ Over ARC or optical, 5.1 needs a compressed Dolby Digital (AC-3) or Dolby Digita
 - The host has to encode it. Sunshine doesn't; the pull request for it ([Sunshine #5917](https://github.com/SunshineStream/Sunshine/pull/5917)) was still open on 14 December 2026. Vibeshine 2.0.2 and newer ship optional AC-3 and E-AC-3 (Opus stays the default), with the same negotiation as the fork of fidoboy below, while some other host programs use a protocol that doesn't fit it. Moonlight Plus doesn't support it yet: a check on a real TV is still pending.
 - A Dolby packet carries 32 ms of sound instead of the 5 ms of Opus, so the sound arrives at least 27 ms later, and a lost packet leaves a gap that isn't covered up.
 - Whether the media player of a Samsung TV takes a Dolby track during a stream, also with the *Ultra low latency mode* switch on, is untested.
-- Over eARC, 5.1 PCM already gives discrete channels without the extra delay.
+- Over eARC, 5.1 PCM needs neither Dolby nor the extra delay, if the TV passes all six channels on, which is untested (see [Surround sound with a soundbar](#surround-sound-with-a-soundbar)).
 
 The fork moonlight-tizen-ac3 by fidoboy is a separate app that adds Dolby together with a test build of Sunshine. Its troubleshooting guide gives the same order: Stereo first, then 5.1 once the TV and the soundbar or receiver support it, and no 7.1 for Dolby.
 

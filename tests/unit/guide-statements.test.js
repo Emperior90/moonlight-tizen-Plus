@@ -18,7 +18,8 @@
 //   and that no current document links its German documents at its tag any more (since 2.3.1)
 // - the audio path that the section on surround sound with a soundbar describes: the 5.1 entry of the audio
 //   configuration, the 6-channel PCM track that only the EMSS backend adds, the two channels of the Web Audio output
-//   (for which the app asks the PC for stereo since 2.3.1) and the Audio stream line that the check reads
+//   (for which the app asks the PC for stereo since 2.3.1), the Audio stream line that the check reads, and no claim
+//   that a soundbar gets the six channels, which nobody has confirmed
 // - the surround audio quality: Efficient as the default since 2.3.1, the row only for 5.1 and 7.1 with the TV media
 //   player (Web Audio streams stereo), the 15 Mbps from which the host sends its high quality, the 10 ms packets of
 //   Efficient, stereo that it never touches, the Audio CPU line and the limit of the overload message
@@ -32,7 +33,8 @@
 //   configuration of Sunshine that is off by default and follows the Video HDR switch that every start sends, the
 //   reconnects of the app that speak against reverting it at every disconnect, the virtual display of Apollo that the
 //   app never asks for, the 4:2:0 formats that are the only ones the app asks for, the HDR static metadata that only
-//   goes into HEVC and AV1, and the switch that keeps the sound off the speakers of the host
+//   goes into HEVC and AV1 and is compared only after the calibration, and the switch that keeps the sound off the
+//   speakers of the host
 // - the latency modes of the Ultra low latency switch and the Game Mode that only the ForceGM variant asks for, which
 //   the TV picture settings and the fallback for a corrupted picture above 1080p build on
 // - Tizen 10 in the README and the guide, which follows the rules of Tizen 9.0 and newer, with what is known about it
@@ -288,7 +290,7 @@ test('the section on surround sound with a soundbar describes the audio path of 
   // Only the EMSS backend gives the media player of the TV an audio track: PCM with the 5.1 layout for 6 channels
   const player = read('wasm/wasmplayer.cpp');
   assert.match(player, /if \(g_Instance->m_AudioBackend == AudioBackend::Emss\) \{[\s\S]*?case 6:\s*channelLayout = samsung::wasm::ChannelLayout::k5_1;[\s\S]*?"audio\/webm; codecs=\\"pcm\\""/);
-  assert.match(section, /With 5\.1, the app decodes it to 6-channel PCM for the media player of the TV/);
+  assert.match(section, /With 5\.1, the app decodes it to 6-channel PCM for the media player of the TV\. How many of these channels then reach the soundbar depends on the TV\./);
   // Web Audio plays every frame into the destination of the audio context and never raises its channel count from the
   // default of two, so since 2.3.1 a stream with Web Audio asks the PC for stereo, whatever the audio configuration
   // (getStreamAudioConfig() in index.js, which the launch, resume and start requests use)
@@ -307,6 +309,13 @@ test('the section on surround sound with a soundbar describes the audio path of 
   // Untested, as the guide marks it, with the sources it names
   assert.match(section, /Untested: nobody has confirmed discrete 5\.1 from the app on a TV yet/);
   assert.ok(section.indexOf('](https://www.samsung.com/sg/support/tv-audio-video/what-is-earc-and-how-to-set-on-samsung-smart-tv/)') > 0);
+  // So no other sentence of the guide says that the six channels arrive, and the display of a Samsung soundbar tells
+  // stereo from more channels
+  assert.doesNotMatch(GUIDE, /passes 5\.1 on to a soundbar|the TV passes it on to the soundbar|already gives discrete channels|often shows only \*PCM\*/);
+  assert.ok(GUIDE.indexOf('which also takes 5.1 (whether a soundbar gets all six channels is untested, see [Surround sound with a soundbar](#surround-sound-with-a-soundbar))') > 0);
+  assert.ok(section.indexOf('- Over eARC, 5.1 PCM needs neither Dolby nor the extra delay, if the TV passes all six channels on, which is untested (see [') > 0);
+  assert.ok(section.indexOf('over eARC, *Multi Ch PCM* means that more than two channels arrive, *Stereo PCM* that only two do, according to ' +
+    '[Samsung\'s list of the formats](https://www.samsung.com/sg/support/tv-audio-video/understanding-the-audio-formats-displayed-on-your-samsung-soundbar/).') > 0);
   // The fork with Dolby by its name, without a link to it (2.3.11); README.md links it where it credits its code
   assert.ok(section.indexOf('The fork moonlight-tizen-ac3 by fidoboy is a separate app that adds Dolby together with a test build of Sunshine. ' +
     'Its troubleshooting guide gives the same order: Stereo first, then 5.1') > 0);
@@ -689,7 +698,8 @@ test('the guide describes the latency modes and the Game Mode of the two files a
   for (const [setting, value] of [['Picture Mode', 'Movie for SDR, Filmmaker Mode (or Movie) for HDR'], ['Color Space', 'Auto'],
     ['Sharpness', '0. A few steps are fine at 1080p or 1440p'], ['Contrast Enhancer', 'Off'],
     ['Noise Reduction (on older models Digital Clean View)', 'Off'], ['Picture Clarity (on older models Auto Motion Plus)', 'Off'],
-    ['Auto HDR Remastering', 'Off'], ['Color Tone', 'Warm2'], ['HDR Tone Mapping', 'Static'], ['Shadow Detail', '0'],
+    ['Auto HDR Remastering', 'Off'], ['Color Tone', 'Warm2'], ['HDR Tone Mapping', 'Static'], ['Peak Brightness', 'High for HDR'],
+    ['Shadow Detail', '0'],
     ['Local Dimming (LED and Mini LED models)', 'High']]) {
     const cells = tableRow(setting);
     assert.equal(cells[1].indexOf(value), 0, setting + ': ' + cells[1]);
@@ -731,6 +741,10 @@ test('the guide limits the HDR static metadata to HEVC and AV1, and names the sw
   const calibration = guideSection('### HDR calibration');
   assert.match(calibration, /\*HDR static metadata\* passes the same values to the TV, in HEVC and AV1 streams\./);
   assert.match(calibration, /With \*HDR static metadata\* on, a virtual display that reports a very high peak/);
+  // The metadata carries the peak of the host display, so it is compared only after the calibration has set that peak,
+  // and the log of Sunshine shows whether it did
+  assert.match(calibration, /\n2\. Run the Windows HDR Calibration app[^\n]*\n3\. In each game, set its HDR peak brightness[^\n]*\n4\. Only then compare \*HDR static metadata\* off and on/);
+  assert.match(calibration, /the Sunshine log shows the peak of the host display as `Max Luminance` when a stream starts/);
   assert.match(guideSection('## HDR'), /with every HEVC and AV1 keyframe, so that the tone mapping of the TV matches the host\. Sunshine's NVENC encoder writes only the color space into an AV1 stream and no HDR metadata/);
   // The log line that the guide names is the one the module writes
   assert.ok(player.indexOf('"HDR static metadata: inserted into AV1 keyframes (peak %u nits') >= 0);
