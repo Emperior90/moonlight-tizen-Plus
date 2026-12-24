@@ -1,0 +1,322 @@
+// What the screens are made of, and the way through them with the remote control, a controller or a keyboard.
+'use strict';
+
+function make(tag, about, ...inside) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(about || {})) {
+    if (name === 'press' || name === 'look') element[name] = value;
+    else if (name in element && name !== 'style') element[name === 'class' ? 'className' : name] = value;
+    else element.setAttribute(name, value);
+  }
+  element.append(...inside.flat().filter(piece => piece !== null && piece !== undefined && piece !== false));
+  return element;
+}
+
+const ICONS = {
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8"/>',
+  pc: '<rect x="2.8" y="4" width="18.4" height="12.2" rx="2.2"/><path d="M8.5 20h7M12 16.2V20"/>',
+  power: '<path d="M12 3.2v8.3M6.6 6.6a7.8 7.8 0 1 0 10.8 0"/>',
+  play: '<path d="M8 5.3v13.4l10.6-6.7z" fill="currentColor"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2.4" fill="currentColor"/>',
+  leave: '<path d="M13.5 4H6.7A1.7 1.7 0 0 0 5 5.7v12.6A1.7 1.7 0 0 0 6.7 20h6.8M10 12h10.5M16.8 8.2l3.8 3.8-3.8 3.8"/>',
+  mouse: '<rect x="6.3" y="3" width="11.4" height="18" rx="5.7"/><path d="M12 6.8v3.4"/>',
+  keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.4"/><path d="M6.5 9.5h.1M10 9.5h.1M14 9.5h.1M17.5 9.5h.1M6.5 12.5h.1M17.5 12.5h.1M8.5 15h7"/>',
+  keys: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M9 15.5 12 8l3 7.5M10 13.2h4"/>',
+  chart: '<path d="M5 19.5v-6M10 19.5v-11M15 19.5v-8M20 19.5V4.5"/>',
+  rate: '<path d="M4 16.5a8.3 8.3 0 1 1 16 0M12 16.5l3.6-5.4"/>',
+  check: '<path d="M4.5 12.8 9.7 18 19.5 7"/>',
+  search: '<circle cx="10.6" cy="10.6" r="6.6"/><path d="m15.6 15.6 5 5"/>',
+  back: '<path d="M14.5 5 7.5 12l7 7"/>',
+};
+const icon = name => {
+  const holder = document.createElement('span');
+  holder.className = 'icon';
+  holder.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+  return holder;
+};
+
+// ---- layers: the screen, and above it what lies over it. The top one has the keys ----
+
+const UI = {
+  layers: [],
+
+  get top() {
+    return this.layers[this.layers.length - 1];
+  },
+
+  // `back` answers the back key, `key` hears every key first and returns true if it took it. With `remote` only the keys count
+  // that no keyboard has: the others belong to the PC
+  open(root, { back, key, first, closed, remote } = {}) {
+    const layer = { root, back, key, closed, remote, focus: null, since: performance.now() };
+    this.layers.push(layer);
+    document.body.appendChild(root);
+    this.select(first || this.choices(layer)[0]);
+    return layer;
+  },
+
+  close(layer) {
+    const i = this.layers.indexOf(layer);
+    if (i < 0) return;
+    for (const one of this.layers.splice(i)) {
+      one.root.remove();
+      if (one.closed) one.closed();
+    }
+    if (this.top) this.select(this.top.focus);
+  },
+
+  // Replaces everything by one screen
+  show(root, about) {
+    const old = this.layers.splice(0);
+    const layer = this.open(root, about);
+    old.forEach(one => {
+      one.root.remove();
+      if (one.closed) one.closed();
+    });
+    return layer;
+  },
+
+  choices: layer => [...layer.root.querySelectorAll('.choice')].filter(one => !one.disabled && one.offsetWidth),
+
+  select(element) {
+    const layer = this.top;
+    if (!layer) return;
+    if (!element || !element.isConnected || element.disabled || !element.offsetWidth) element = this.choices(layer)[0];
+    document.querySelectorAll('.choice.on').forEach(one => one !== element && one.classList.remove('on'));
+    layer.focus = element || null;
+    if (!element) return;
+    element.classList.add('on');
+    // A field that gets the focus of the browser opens the keyboard of the TV: that waits until somebody presses it
+    if (element.tagName !== 'INPUT') element.focus({ preventScroll: true });
+    else if (document.activeElement !== element) document.activeElement.blur();
+    this.reveal(element);
+    if (element.look) element.look();
+  },
+
+  // Lists longer than the screen move by themselves: only as far as needed, or (data-rows) so that the chosen row stands on top
+  reveal(element) {
+    const list = element.closest('.scroll');
+    if (!list) return;
+    const inner = list.firstElementChild, height = list.clientHeight, margin = 120;
+    let top = 0, at = list.at || 0;
+    for (let one = element; one && one !== inner; one = one.offsetParent) top += one.offsetTop;
+    if (list.dataset.rows) at = top - list.dataset.rows;
+    else if (top - margin < at) at = top - margin;
+    else if (top + element.offsetHeight + margin > at + height) at = top + element.offsetHeight + margin - height;
+    list.at = Math.max(0, Math.min(inner.scrollHeight - height, at));
+    inner.style.transform = `translate3d(0,${-list.at}px,0)`;
+  },
+
+  // To the nearest choice in the direction of the key. What lies straight ahead comes before what lies aside. `among` can leave
+  // some of them out
+  move(across, down, among = () => true) {
+    const layer = this.top, from = layer && layer.focus;
+    if (!from) return this.select(null);
+    const a = from.getBoundingClientRect();
+    let best = null, least = Infinity;
+    for (const one of this.choices(layer)) {
+      if (one === from || !among(one)) continue;
+      const b = one.getBoundingClientRect();
+      const ahead = across > 0 ? b.left - a.right : across < 0 ? a.left - b.right : down > 0 ? b.top - a.bottom : a.top - b.bottom;
+      if (ahead < -8) continue;
+      const [a1, a2, b1, b2] = across ? [a.top, a.bottom, b.top, b.bottom] : [a.left, a.right, b.left, b.right];
+      const aside = Math.max(0, b1 - a2, a1 - b2), off = Math.abs(a1 + a2 - b1 - b2) / 2;
+      if (across && aside > 0) continue;
+      const cost = Math.max(0, ahead) + 3 * aside + 0.3 * off;
+      if (cost < least) least = cost, best = one;
+    }
+    if (best) this.select(best);
+  },
+
+  // The same press can come twice, if the TV takes a controller for a remote as well: from each of them once
+  hear(source, name, repeated) {
+    const t = performance.now(), last = this.heard;
+    if (last && last.name === name && last.source !== source && t - last.at < 150) return;
+    this.heard = { source, name, at: t };
+    this.act(name, repeated);
+  },
+
+  // One key: up, down, left, right, ok, back, or the name of another one
+  act(name, repeated) {
+    const layer = this.top, across = name === 'right' ? 1 : name === 'left' ? -1 : 0, down = name === 'down' ? 1 : name === 'up' ? -1 : 0;
+    if (!layer) return;
+    if (across || down) layer.since = 0;
+    if (layer.key && layer.key(name, repeated)) return;
+    const element = layer.focus;
+    if (across || down) this.move(across, down);
+    else if (repeated) return;
+    // The second half of a double press belongs to the screen before
+    else if (name === 'ok') performance.now() - layer.since > 300 && element && element.press && element.press();
+    else if (name === 'back' && layer.back) layer.back();
+  },
+};
+
+// ---- keys ----
+
+const KEY_NAMES = {
+  37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'ok', 32: 'ok', 27: 'back', 8: 'back', 10009: 'back',
+  403: 'red', 404: 'green', 405: 'yellow', 406: 'blue', 10252: 'play', 415: 'play', 19: 'play', 427: 'more', 10148: 'more',
+};
+const KEYBOARD_DONE = 65376, KEYBOARD_CANCEL = 65385;  // of the TV's own keyboard
+
+const Keys = {
+  last: 0,
+  drawn: 0,
+  seen: new Set(),
+  listen() {
+    window.addEventListener('keydown', e => {
+      // For the log: which keys this remote sends. Nothing of what somebody types
+      if (ofRemote(e) && !this.seen.has(e.keyCode)) this.seen.add(e.keyCode), Log.say(`Taste ${e.keyCode}: ${e.key} an der Stelle ${e.code || '?'}`);
+      const field = e.target.tagName === 'INPUT' && e.target;
+      if (field) {
+        // While somebody types, only these keys mean something else
+        const name = { [KEYBOARD_DONE]: 'ok', [KEYBOARD_CANCEL]: 'back', 13: 'ok', 10009: 'back', 27: 'back', 38: 'up', 40: 'down' }[e.keyCode];
+        if (!name) return;
+        e.preventDefault();
+        if (name === 'ok' && field.done) return field.done();
+        field.blur();
+        return name === 'ok' || name === 'back' ? undefined : UI.act(name, e.repeat);
+      }
+      const name = KEY_NAMES[e.keyCode];
+      if (!name || !UI.top || (UI.top.remote && !ofRemote(e))) return;
+      e.preventDefault();
+      if (isTwin(e)) return;
+      // A held arrow key repeats faster than the picture moves on. What waited while the last step was drawn doesn't count, or
+      // the choice would run on after the key is let go
+      const t = performance.now();
+      if (e.repeat && (t - this.last < 90 || (e.timeStamp < this.drawn && t - this.last < 500))) return;
+      this.last = t;
+      this.drawn = Infinity;
+      requestAnimationFrame(() => setTimeout(() => (this.drawn = performance.now())));
+      UI.hear('key', name, e.repeat);
+    });
+    // A pointer (the remote as a mouse, or a real one) chooses and presses as well. The touchpad of a controller moves it too: a
+    // touch by accident is too short to count
+    let far = 0, before = 0;
+    document.addEventListener('mousemove', e => {
+      far = e.timeStamp - before < 300 ? far + Math.abs(e.movementX) + Math.abs(e.movementY) : 0;
+      before = e.timeStamp;
+      const one = far > 20 && e.target.closest && e.target.closest('.choice');
+      if (one && UI.top && one !== UI.top.focus && UI.top.root.contains(one)) UI.select(one);
+    });
+    document.addEventListener('click', e => {
+      const one = e.target.closest && e.target.closest('.choice');
+      if (one && UI.top && UI.top.root.contains(one) && one.press && e.detail) UI.select(one), one.press();
+    });
+  },
+};
+
+// Controllers move through the menus like the remote. They are only read while a menu is there
+const MenuPads = {
+  timer: 0,
+  start() {
+    if (this.timer) return;
+    this.pads = new Pads();
+    this.new = true;
+    this.at = {};  // when each button was pressed last: the same one twice within a moment is one press
+    this.timer = setInterval(() => this.read(performance.now()), 16);
+  },
+  stop() {
+    clearInterval(this.timer);
+    this.timer = 0;
+  },
+  read(t) {
+    if (document.hidden) return (this.new = true);
+    let buttons = 0, x = 0, y = 0;
+    for (const pad of this.pads.read()) {
+      buttons |= pad.buttons;
+      if (Math.abs(pad.sticks[0]) > Math.abs(x)) x = pad.sticks[0];
+      if (Math.abs(pad.sticks[1]) > Math.abs(y)) y = pad.sticks[1];
+    }
+    // A direction of the stick stays until the stick has left it: held aslant it would change all the time
+    const far = { right: x, left: -x, up: y, down: -y };
+    let stick = far[this.stick] > 10000 ? this.stick : '';
+    if (!stick) stick = Object.keys(far).find(name => far[name] > 16384 && far[name] >= Math.max(Math.abs(x), Math.abs(y))) || '';
+    if (this.stick && stick !== this.stick) this.letGo = t, this.back = { left: 'right', right: 'left', up: 'down', down: 'up' }[this.stick];
+    // A stick that is let go springs a little past its middle
+    if (stick && stick === this.back && t - this.letGo < 200) stick = '';
+    this.stick = stick;
+    const way = buttons & BUTTON.UP ? 'up' : buttons & BUTTON.DOWN ? 'down' : buttons & BUTTON.LEFT ? 'left' : buttons & BUTTON.RIGHT ? 'right' : this.stick;
+    // A contact that bounces is still the same press
+    if (way) this.held = t;
+    const bounces = !way && t - this.held < 40;
+    // What is held when a menu opens was not meant for it
+    const fresh = this.new ? 0 : buttons & ~this.buttons;
+    if (this.new || (way !== this.way && !bounces)) {
+      this.way = way;
+      this.next = t + 380;
+      if (way && !this.new) UI.hear('pad', way, false);
+    } else if (way && t >= this.next) {
+      this.next = t + 110;
+      UI.hear('pad', way, true);
+    }
+    this.buttons = buttons;
+    this.new = false;
+    for (const [button, name] of [[BUTTON.A, 'ok'], [BUTTON.B, 'back'], [BUTTON.Y, 'more'], [BUTTON.START, 'play']]) {
+      if (!(fresh & button) || !this.timer || t - (this.at[name] || 0) < 150) continue;
+      this.at[name] = t;
+      UI.hear('pad', name, false);
+    }
+  },
+};
+
+// ---- pieces ----
+
+const button = (text, press, { image, kind = '', note } = {}) =>
+  make('button', { class: 'choice button ' + kind, press }, image && icon(image), make('span', { class: 'words' }, text, note && make('small', null, note)));
+
+// A line of the settings. OK turns it on and off, or opens the list of its values. Without a `note` it shows the one of its value.
+// `values`: [[value, text, note], …]
+function pick(title, note, values, now, changed, image) {
+  let at = values.find(([value]) => value === now) || values[0];
+  const shown = make('span', { class: 'value' }, at[1]);
+  const go = to => {
+    if (!to || to === at) return;
+    at = to;
+    shown.textContent = at[1];
+    changed(at[0]);
+  };
+  const words = make('span', { class: 'words' }, title, (note === undefined ? at[2] : note) && make('small', null, note || at[2]));
+  return make('button', { class: 'choice line', press: () => (values.length > 2 ? selection(title, values, at).then(go) : go(values.find(one => one !== at))) },
+    image && icon(image), words, shown);
+}
+const YES_NO = [[false, 'Aus'], [true, 'An']];
+
+// The list of values, at the right edge. Resolves with the one that was chosen, or with undefined
+function selection(title, values, now) {
+  return new Promise(done => {
+    const end = one => {
+      UI.close(layer);
+      done(one);
+    };
+    const lines = values.map(one => make('button', { class: 'choice line', press: () => end(one) }, make('span', { class: 'words' }, one[1], one[2] && make('small', null, one[2])), one === now && icon('check')));
+    const layer = UI.open(make('div', { class: 'menu' }, make('h2', null, title), make('div', { class: 'scroll' }, make('div', null, lines))), {
+      back: () => end(), first: lines[values.indexOf(now)], key: name => name === 'left' && (end(), true),
+    });
+  });
+}
+
+// A short message at the bottom. It leaves by itself
+const hushToast = () => document.querySelectorAll('.toast').forEach(one => one.remove());
+function toast(text, kind = '') {
+  hushToast();
+  const one = make('div', { class: 'toast ' + kind }, text);
+  document.body.appendChild(one);
+  setTimeout(() => one.remove(), Math.max(3500, 1500 + text.length * 60));
+}
+
+// A question over the screen. Resolves with the value of the answer, or undefined for the back key.
+// `answers`: [[text, value, kind], …]
+function question(title, text, answers) {
+  Log.say('Frage: ' + title);
+  return new Promise(done => {
+    const answer = value => {
+      UI.close(layer);
+      done(value);
+    };
+    const buttons = answers.map(([words, value, kind]) => button(words, () => answer(value), { kind }));
+    const paragraphs = [].concat(text || []).map(one => make('p', null, one));
+    const layer = UI.open(make('div', { class: 'veil' }, make('div', { class: 'box' }, make('h2', null, title), ...paragraphs, make('div', { class: 'answers' }, ...buttons))), {
+      back: () => answer(undefined),
+    });
+  });
+}

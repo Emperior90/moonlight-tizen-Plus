@@ -1,0 +1,127 @@
+// What all workers share: the sockets of the TV for the modules, and starting a module.
+'use strict';
+
+const TV = self.tizentvwasm;
+
+// The TV offers its sockets twice: as functions that a module calls directly, and as objects for scripts.
+// Both appear here as functions of the same form, so a module doesn't notice the difference.
+const SOCKET_NAMES = ['create', 'bind', 'connect', 'close', 'recv', 'recvFrom', 'send', 'sendTo', 'poll', 'setSockOpt', 'getSockOpt'];
+
+function directSockets() {
+  const found = TV && TV.SocketsHostBindings, out = {};
+  if (!found) return null;
+  for (const name of SOCKET_NAMES) {
+    if (typeof found[name] !== 'function') return null;
+    out[name] = found[name];
+  }
+  return out;
+}
+
+// The objects use names instead of numbers, and end in an exception whenever something doesn't work, also when an empty
+// socket is asked for a packet.
+function scriptSockets(memory) {
+  const S = TV && TV.SocketsManager;
+  if (!S) return null;
+  const bytes = new Uint8Array(memory.buffer), view = new DataView(memory.buffer);
+  const attempt = run => {
+    try {
+      const n = run();
+      return typeof n === 'number' ? n : 0;
+    } catch (e) {
+      return -1;
+    }
+  };
+  const number = (table, name, usual) => (TV[table] && typeof TV[table][name] === 'number' ? TV[table][name] : usual);
+  const events = [[1, 'POLLIN'], [4, 'POLLOUT'], [8, 'POLLERR'], [16, 'POLLHUP'], [32, 'POLLNVAL']].map(([own, name]) => [own, number('PollFlags', name, own)]);
+  const change = (value, from, to) => events.reduce((all, pair) => (value & pair[from] ? all | pair[to] : all), 0);
+  const quiet = number('MsgFlags', 'MSG_NOSIGNAL', 0), free = number('SockFlags', 'SOCK_NONBLOCK', 2048);
+  const address = at => new TV.NetAddress('af_inet', bytes.slice(at + 4, at + 8), bytes[at + 2] << 8 | bytes[at + 3]);
+  const part = (at, length) => bytes.subarray(at, at + length);
+  const receive = (fd, at, length) => attempt(() => S.recv(fd, part(at, length), 0));
+  const options = { 1: ['sol_socket', { 4: 'so_error', 6: 'so_broadcast', 8: 'so_rcvbuf' }], 6: ['ipproto_tcp', { 1: 'tcp_nodelay' }] };
+  const option = (level, name) => options[level] && options[level][1][name];
+  return {
+    create: (family, kind) => attempt(() => S.create('af_inet', (kind & 15) === 1 ? 'sock_stream' : 'sock_dgram', kind & 2048 ? free : 0)),
+    bind: (fd, at) => attempt(() => S.bind(fd, address(at))),
+    connect: (fd, at) => attempt(() => S.connect(fd, address(at))),
+    close: fd => attempt(() => S.close(fd)),
+    recv: receive,
+    recvFrom: receive,
+    send: (fd, at, length) => attempt(() => S.send(fd, part(at, length), quiet)),
+    sendTo: (fd, at, length, flags, to) => attempt(() => S.sendTo(fd, part(at, length), 0, address(to))),
+    poll: (at, count, timeout) => attempt(() => {
+      const list = [];
+      for (let i = 0; i < count; i++) list.push(new TV.PollFd(view.getInt32(at + 8 * i, true), change(view.getInt16(at + 8 * i + 4, true), 0, 1)));
+      S.poll(list, timeout);
+      return list.reduce((n, p, i) => {
+        const happened = change(p.revents, 1, 0);
+        view.setInt16(at + 8 * i + 6, happened, true);
+        return n + (happened ? 1 : 0);
+      }, 0);
+    }),
+    setSockOpt: (fd, level, name, at) => attempt(() => {
+      const known = option(level, name), value = view.getInt32(at, true);
+      if (!known) return -1;
+      return S.setSockOpt(fd, options[level][0], known, known === 'so_rcvbuf' ? value : !!value);
+    }),
+    getSockOpt: (fd, level, name, at) => attempt(() => {
+      const known = option(level, name);
+      if (!known) return -1;
+      view.setInt32(at, Number(S.getSockOpt(fd, options[level][0], known)), true);
+      return 4;
+    }),
+  };
+}
+
+const numberAt = (memory, field) => new DataView(memory.buffer).getInt32(field.value, true);
+
+// Starts a module with the way to the sockets that works. `pages` is the size of its memory, `more` its other imports.
+// `wish` is 'direct' or 'script' if the way is already known, otherwise both are tried.
+async function startModule(module, pages, more, wish) {
+  const report = [];
+  let best = null;
+  for (const way of wish ? [wish, wish === 'direct' ? 'script' : 'direct'] : ['direct', 'script']) {
+    const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
+    const sockets = way === 'direct' ? directSockets() : scriptSockets(memory);
+    if (!sockets) {
+      report.push(way + ': missing');
+      continue;
+    }
+    try {
+      const env = Object.assign({ memory, now: () => performance.now() }, sockets, more(memory));
+      const { exports } = await WebAssembly.instantiate(module, { env }).then(i => i.exports ? i : i.instance);
+      const step = exports.net_check(20000 + Math.floor(Math.random() * 30000));
+      report.push(`${way}: ${step ? 'step ' + step : 'ok'} (${numberAt(memory, exports.netError)})`);
+      const started = { exports, memory, way, report };
+      if (!step) return started;
+      // The functions work, only the packet to itself didn't arrive: better than nothing
+      if (step > 3 && !best) best = started;
+    } catch (e) {
+      report.push(way + ': ' + e.message);
+    }
+  }
+  if (best) return best;
+  throw new Error('Kein Zugang zu den Netzwerkfunktionen des Fernsehers (' + report.join(', ') + ')');
+}
+
+// A worker for a stream gets two messages: first its module, so that it is ready by the time the PC is, then its work
+function serve(prepare, work) {
+  let ready;
+  self.onmessage = ({ data }) => {
+    if (data.module) {
+      ready = prepare(data);
+      ready.then(m => postMessage({ kind: 'prepared', way: m.way, report: m.report }), e => postMessage({ kind: 'unprepared', text: e.message }));
+    } else {
+      ready.then(m => work(m, data)).catch(e => postMessage({ kind: 'error', step: e.step || '', reason: e.reason || '', text: e.message }));
+    }
+  };
+}
+
+// A moment on the clock of the page, in the numbers of performance.now() in this worker. The page sends { moment, sent } with
+// performance.timeOrigin added. Should the clock of the TV have been set in between, the message counts as instant.
+function fromPage({ moment, sent }) {
+  const delay = performance.timeOrigin + performance.now() - sent;
+  return performance.now() - (delay >= 0 && delay < 1000 ? delay : 0) - (sent - moment);
+}
+
+const ipNumber = text => text.split('.').reduce((n, part, i) => n + part * 2 ** (8 * i), 0) >>> 0;

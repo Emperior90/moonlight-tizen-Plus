@@ -1,0 +1,219 @@
+// What the app remembers: settings, PCs with their games, the last streams (localStorage) and the pictures of the games
+// (IndexedDB). Nothing of it leaves the TV.
+'use strict';
+
+// ---- what happened, to look at afterwards ----
+// The TV shows no messages of an app, so the app keeps its own: a page of the settings shows them
+
+const Log = {
+  lines: [],                      // [ms since the start of the app, text]
+  say(text) {
+    // The TV puts addresses of the home network into some of its messages: nobody needs them on a photo
+    text = String(text).replace(/\b(?:10|127|172|192)(?:\.\d{1,3}){3}\b/g, '…').slice(0, 300);
+    this.lines.push([Math.round(performance.now()), text]);
+    if (this.lines.length > 400) this.lines.splice(60, 1);  // the beginning stays
+    console.log(text);
+  },
+  // What would come again and again
+  once(text) {
+    if (!this.told.has(text)) this.told.add(text), this.say(text);
+  },
+  told: new Set(),
+  keep() {
+    Store.write('log', { when: Date.now(), lines: this.lines.slice(-250) });
+  },
+};
+let lastError = '';  // one that comes back all the time shall not push the others out
+['error', 'unhandledrejection'].forEach(name => window.addEventListener(name, e => {
+  const what = e.reason || e.error || e, at = /[\w-]+\.js:\d+/.exec(what.stack || '') || [''], text = `Fehler: ${what.message || what.type || what} ${at[0]}`;
+  if (text !== lastError) Log.say(lastError = text);
+}));
+
+// Asks something of the TV that not every one has or allows. The log gets the reason once
+const denied = new Set();
+function tv(name, how, otherwise) {
+  try {
+    return how();
+  } catch (e) {
+    if (!denied.has(name)) denied.add(name), Log.say(`${name} geht nicht: ${e.message}`);
+    return otherwise;
+  }
+}
+
+// ---- small values ----
+// The TV writes localStorage to its memory whenever it likes, and leaving an app is a kill for it: what was written last can be
+// gone, and then an older value is back. So everything has a copy that really is on the memory of the TV before anybody goes on
+
+const Store = {
+  times: {},  // when each value was written
+  read(name, otherwise) {
+    try {
+      const text = localStorage.getItem(name);
+      return text === null ? otherwise : JSON.parse(text);
+    } catch (e) {
+      delete this.times[name];
+      return otherwise;
+    }
+  },
+  write(name, value) {
+    const text = JSON.stringify(value), at = this.times[name] = Math.max(Date.now(), (this.times[name] || 0) + 1);
+    try {
+      localStorage.setItem(name, text);
+      localStorage.setItem('times', JSON.stringify(this.times));
+    } catch (e) {
+      if (name !== 'log') Log.say('Nicht gespeichert: ' + name);
+    }
+    Shelf.act('copies', 'readwrite', all => all.put({ at, text }, name)).catch(() => {});
+  },
+  // Brings back every value that has a newer copy. Returns the names of those
+  async repair() {
+    const found = await Shelf.act('copies', 'readonly', all => [all.getAllKeys(), all.getAll()]), changed = [];
+    found[0].forEach((name, i) => {
+      const { at, text } = found[1][i];
+      if (at <= (this.times[name] || 0) || localStorage.getItem(name) === text) return;
+      localStorage.setItem(name, text);
+      this.times[name] = at;
+      changed.push(name);
+    });
+    return changed;
+  },
+};
+
+// The database of the TV, for copies and pictures
+const Shelf = {
+  open() {
+    return this.database = this.database || new Promise((done, broken) => {
+      const request = indexedDB.open('mondschein', 1);
+      request.onupgradeneeded = () => ['copies', 'pictures'].forEach(name => request.result.createObjectStore(name));
+      request.onsuccess = () => done(request.result);
+      request.onerror = () => broken(request.error);
+      setTimeout(() => broken(new Error('the database does not answer')), 5000);
+    });
+  },
+  // `how` gets the store and returns a request or a list of them. The result is there when it is on the memory of the TV
+  async act(name, mode, how) {
+    const work = (await this.open()).transaction(name, mode, { durability: name === 'copies' ? 'strict' : 'default' });
+    return new Promise((done, broken) => {
+      const asked = how(work.objectStore(name));
+      work.oncomplete = () => done(Array.isArray(asked) ? asked.map(one => one.result) : asked.result);
+      work.onerror = work.onabort = () => broken(work.error || new Error('the memory of the TV is full'));
+    });
+  },
+};
+Store.times = Store.read('times', {});
+
+// ---- settings ----
+
+const DEFAULTS = {
+  size: 2160,         // lines of the picture
+  fps: 60,
+  mbits: 150,
+  codec: 'auto',      // auto, av1, hevc or h264
+  hdr: true,
+  tenBit: true,       // also without HDR: finer steps in dark skies and shadows
+  tone: 'stereo',     // the kind of sound, a name of TONES
+  rumble: true,
+  family: 0,          // what the PC takes the controller for: 0 = what it is, 1 Xbox, 2 PlayStation
+  numbers: false,     // figures over the picture
+  even: true,         // hands the pictures to the TV at even intervals
+  reserve: 25,        // ms of sound in the player
+  light: false,       // tells the TV the brightness data of the PC's screen
+  skip: false,        // repairs a loss without a complete new picture
+  adapt: true,        // the PC may change the resolution of its screen
+};
+
+// What another version of the app may have left there doesn't count
+const known = found => Object.fromEntries(Object.entries(found || {}).filter(([name, value]) => typeof value === typeof DEFAULTS[name]));
+const Settings = {
+  all: Object.assign({}, DEFAULTS, known(Store.read('settings', {}))),
+  reload() {
+    Object.assign(this.all, DEFAULTS, known(Store.read('settings', {})));
+  },
+  set(name, value) {
+    this.all[name] = value;
+    // Only what differs from the defaults is kept, so that better defaults of a later version count
+    Store.write('settings', Object.fromEntries(Object.entries(this.all).filter(([key, one]) => key in DEFAULTS && one !== DEFAULTS[key])));
+  },
+  reset() {
+    Object.assign(this.all, DEFAULTS);
+    Store.write('settings', {});
+  },
+};
+
+// ---- PCs ----
+
+// { id, name, ip, http, https, mac, certificate, identity, apps: [{ id, name, hdr }], played: { name of the game: { when, seconds } } }
+const Pcs = {
+  all: [],
+  reload() {
+    this.all = [].concat(Store.read('pcs', [])).filter(pc => pc && pc.id && pc.ip);
+  },
+  get active() {
+    return this.all[0] || null;  // the one used last stands first
+  },
+  save() {
+    Store.write('pcs', this.all.map(({ heldUntil, ...pc }) => pc));
+  },
+  put(pc) {
+    this.all = [pc, ...this.all.filter(one => one !== pc && one.id !== pc.id)];
+    this.save();
+  },
+  remove(pc) {
+    this.all = this.all.filter(one => one !== pc);
+    this.save();
+    Pictures.forget(pc.id);
+  },
+  // The number of a game changes at the PC when its name or picture does, its name rarely does: so the name counts
+  played(pc, app, seconds) {
+    const before = (pc.played = pc.played || {})[app.name] || { seconds: 0 };
+    pc.played[app.name] = { when: Date.now(), seconds: before.seconds + seconds };
+    this.save();
+  },
+};
+Pcs.reload();
+
+// ---- pictures ----
+
+const Pictures = {
+  urls: new Map(),
+
+  // The address of a stored picture; '' if the PC has none for this game, undefined if nobody asked it yet
+  async url(pcId, appId) {
+    const key = pcId + '/' + appId;
+    if (!this.urls.has(key)) {
+      const blob = await Shelf.act('pictures', 'readonly', all => all.get(key)).catch(() => undefined);
+      if (blob === undefined) return undefined;
+      this.urls.set(key, blob ? URL.createObjectURL(blob) : '');
+    }
+    return this.urls.get(key);
+  },
+
+  // Keeps a picture in the size in which the app shows it: a small file is there at once at the next start of the app
+  async keep(pcId, appId, data) {
+    const key = pcId + '/' + appId;
+    let blob = null;
+    if (data) {
+      try {
+        const image = await createImageBitmap(new Blob([data]));
+        const canvas = document.createElement('canvas');
+        canvas.width = 300;
+        canvas.height = 400;
+        const scale = Math.max(300 / image.width, 400 / image.height), w = image.width * scale, h = image.height * scale;
+        const brush = canvas.getContext('2d');
+        brush.imageSmoothingQuality = 'high';
+        brush.drawImage(image, (300 - w) / 2, (400 - h) / 2, w, h);
+        image.close();
+        blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.9));
+      } catch (e) {
+        Log.say('Bild nicht lesbar: ' + e.message);
+      }
+    }
+    await Shelf.act('pictures', 'readwrite', all => all.put(blob, key)).catch(e => Log.say('Bild nicht gespeichert: ' + e.message));
+    this.urls.set(key, blob ? URL.createObjectURL(blob) : '');
+    return this.urls.get(key);
+  },
+
+  forget(pcId) {
+    return Shelf.act('pictures', 'readwrite', all => all.delete(IDBKeyRange.bound(pcId + '/', pcId + '/\uffff'))).catch(() => {});
+  },
+};

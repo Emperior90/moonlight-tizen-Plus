@@ -1,0 +1,148 @@
+// What the page asks a PC: directly what a page can ask, everything else through the PC worker (host.js).
+'use strict';
+
+const LIMITS = { info: 14000, pair: 335000, apps: 17000, picture: 25000, launch: 135000, quit: 50000, wake: 10000 };  // ms
+
+class PcError extends Error {
+  constructor(reason, text) {
+    super(text || reason);
+    this.reason = reason;
+  }
+}
+
+let usualWay;  // to the sockets of this TV, 'direct' or 'script'. The first worker that gets ready by itself tells
+
+// A worker with its module. One that doesn't get ready hangs in a function of the TV: then a second one tries the other way to
+// the sockets and hears again what was said to the first. That counts only for this one, the TV may just have been busy.
+// `heard` gets what it says, `failed` a reason and a text
+class Helper {
+  constructor(name, module, heard, failed) {
+    Object.assign(this, { name, module, heard, failed, said: [], took: 0 });
+    this.begin(usualWay);
+  }
+
+  begin(way) {
+    const worker = this.worker = new Worker(this.name + '.js'), begun = performance.now();
+    const other = text => {
+      worker.terminate();
+      Log.say(`${this.name}: ${text}`);
+      if (this.forced) return this.failed('socket', text);
+      this.forced = true;
+      this.begin('script');
+      this.said.forEach(job => this.worker.postMessage(job));
+    };
+    // If the TV stopped the whole page meanwhile, the answer is already there: one more look
+    this.patience = setTimeout(() => (this.patience = setTimeout(() => other('keine Antwort'), 100)), 4000);
+    worker.onerror = e => worker === this.worker && this.failed('error', e.message);
+    worker.onmessage = ({ data }) => {
+      if (worker !== this.worker) return;
+      if (data.kind === 'prepared' || data.kind === 'unprepared') clearTimeout(this.patience);
+      if (data.kind === 'unprepared') return other(data.text);
+      if (data.kind !== 'prepared') return this.heard(data);
+      this.said = null;
+      this.took = Math.round(performance.now() - begun);
+      if (!this.forced) usualWay = data.way;
+      Log.once('Netzzugang: ' + data.report.join(', '));
+    };
+    worker.postMessage({ module: this.module, way });
+  }
+
+  say(job) {
+    if (this.said) this.said.push(job);
+    this.worker.postMessage(job);
+  }
+
+  stop() {
+    clearTimeout(this.patience);
+    this.worker.terminate();
+    this.worker = null;
+  }
+}
+
+// The PC worker does one task after the other. If it hangs in a function of the TV, a new one takes its place
+class PcWorker {
+  constructor(module) {
+    Object.assign(this, { module, waiting: new Map(), count: 0, noted: '' });
+  }
+
+  // The log hears of every failure, but not again and again of the same one: the start screen asks every few seconds
+  note(task, reason, text = '') {
+    const line = `PC, ${task}: ${text.startsWith(reason) ? text : reason + ' ' + text}`.trim();
+    if (line !== this.noted) Log.say(this.noted = line);
+  }
+
+  start() {
+    const helper = this.helper = new Helper('host', this.module, data => {
+      const task = this.waiting.get(data.id), { result, reason, text } = data;
+      if (!task) return;
+      this.waiting.delete(data.id);
+      this.watch();
+      if (data.waits) Log.once('Verbindungen gehen nur mit Warten');
+      if (task.name === 'info' && !reason && !this.timed) this.timed = true, Log.say(`Erste Antwort des PCs nach ${Math.round(performance.now() - task.begun)} ms`);
+      if (reason) this.note(task.name, reason, text), task.broken(new PcError(reason, text));
+      else if (result && result.trouble) this.note(task.name, result.trouble, result.text), task.done(result);
+      else task.done(result);
+    }, (reason, text) => helper === this.helper && this.drop(reason, text));
+  }
+
+  // Every task has its limit, and that counts from its turn on
+  watch() {
+    clearTimeout(this.timer);
+    const [first] = this.waiting.values(), hangs = () => this.drop('silent', 'hängt');
+    // One more look, as above
+    if (first) this.timer = setTimeout(() => (this.timer = setTimeout(hangs, 100)), LIMITS[first.name]);
+  }
+
+  // Everything that waits ends with this reason; the next task gets a new worker
+  drop(reason, text) {
+    if (this.helper) this.helper.stop();
+    this.helper = null;
+    clearTimeout(this.timer);
+    const all = [...this.waiting.values()];
+    this.waiting.clear();
+    all.forEach(task => {
+      if (reason !== 'left') this.note(task.name, reason, text);
+      task.broken(new PcError(reason, text));
+    });
+  }
+
+  ask(name, more) {
+    if (!this.helper) this.start();
+    return new Promise((done, broken) => {
+      const id = ++this.count;
+      this.waiting.set(id, { name, done, broken, begun: performance.now() });
+      this.helper.say(Object.assign({ id, task: name }, more));
+      if (this.waiting.size === 1) this.watch();
+    });
+  }
+}
+
+// A short look whether something answers at this address, without a worker. Returns what it tells everybody, or null
+async function glance(ip, port = 47989, patience = 1000) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), patience);
+  try {
+    const xml = new DOMParser().parseFromString(await (await fetch(`http://${ip}:${port}/serverinfo`, { signal: stop.signal, cache: 'no-store' })).text(), 'text/xml');
+    const field = name => (xml.querySelector('root > ' + name) || {}).textContent || '';
+    return field('uniqueid') ? { ip, id: field('uniqueid'), name: field('hostname'), http: port, https: +field('HttpsPort') || port - 5 } : null;
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Looks at all 254 addresses of the home network, 64 at a time. `found` hears every PC at once
+async function searchNetwork(ownAddress, found, stopped = () => false) {
+  const net = ownAddress.replace(/\d+$/, ''), all = Array.from({ length: 254 }, (_, i) => net + (i + 1)).filter(ip => ip !== ownAddress);
+  await Promise.all(Array.from({ length: 64 }, async () => {
+    while (all.length && !stopped()) {
+      const pc = await glance(all.shift());
+      if (pc && !stopped()) found(pc);
+    }
+  }));
+}
+
+// Calls off a pairing while the PC still waits for the PIN
+const cancelPairing = (pc, attempt) => fetch(`http://${pc.ip}:${pc.http || 47989}/pair?uniqueid=${attempt}`, { mode: 'no-cors' }).catch(() => {});
+
+const randomHex = length => Array.from(crypto.getRandomValues(new Uint8Array(length / 2)), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();

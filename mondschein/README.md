@@ -1,0 +1,138 @@
+# Mondschein
+
+A game stream client written from scratch for one setup: a Samsung S90C (2023, Tizen 9) and a PC with
+[Sunshine](https://github.com/LizardByte/Sunshine). It is a normal web app for the TV, installs next to Moonlight Plus (the app
+in the rest of this repository) and shares nothing with it on the TV. Its texts are German, and so is the guide for the owner of
+the TV: [ANLEITUNG.md](ANLEITUNG.md).
+
+Goals, in this order: little load on the PC, the best picture, low delay. And little work for the TV, because the TV has only a
+slow processor for all of it.
+
+| | |
+|---|---|
+| Picture | AV1 or HEVC with 10 bit and HDR10, H.264 with 8 bit; up to 4K, 30/60/120 pictures per second, 20 to 200 Mbit/s |
+| Sound | stereo, 5.1, 7.1, and 5.1 with the channels behind hidden in stereo; test of the loudspeakers |
+| Input | controllers at the TV with rumble, mouse, keyboard, text, controller as a mouse |
+| PC | search in the home network, pairing with a PIN, games with pictures, start, resume, quit, wake, switch off |
+
+**Nothing here was tested on a TV yet.** Everything ran in a browser of the same age as the one of the TV, against the real
+Sunshine and against a stand-in PC, with the TV's functions played by stand-ins. That is why every use of a function of the TV has
+a second way or a plain message, and why the app writes down what happens (Settings → Diagnose).
+
+## The parts
+
+```
+web/       the app: the page, five workers, the built modules (*.wasm)
+core/      what has to be fast or needs a library, in C: one file per module, no Emscripten, no C library
+lib/       Mbed TLS (only the files that the modules use, unchanged)
+test/      tests without a TV
+config.xml what the TV has to know        build.sh  C -> web/*.wasm        pack.sh  everything -> one .wgt
+```
+
+| Thread | Script | Module | Task |
+|---|---|---|---|
+| page | `app.js` `play.js` `stream.js` … | – | menus, the video element and its player, controllers, watching over the stream |
+| picture | `video.js` | `video.wasm` | packets → repair → even pace → player |
+| sound | `audio.js` | `audio.wasm` | packets → repair → Opus → even lead → player |
+| connection | `control.js` | `control.wasm` | arranges the stream (RTSP), then carries input and messages (ENet, encrypted) |
+| PC | `host.js` | `host.wasm` | HTTP and HTTPS with the PC, pairing, waking. Sleeps while there is nothing to ask |
+| loudspeakers | `speakers.js` | – | noise for the test of the loudspeakers |
+
+`video-plain.wasm` is the picture module without vector instructions, for a TV that has none.
+
+The three threads of a stream block while they work or wait, so messages can't reach them. What they need meanwhile lies in shared
+memory: `link.js` describes the one between page, picture and connection; each module's own memory is shared as well, and the page
+reads the figures there once per second and writes commands (`command` in `core/video.c` and `core/audio.c`).
+
+A module never lets its memory grow: the TV may keep pointers into it.
+
+### The way of the picture (`core/video.c`, `core/pace.h`)
+
+Every packet is received directly at its final place in the frame, without a copy. Losses are repaired with Reed-Solomon in vector
+instructions. A complete frame waits until its place on an even grid made from the capture times of the PC, and the player gets it
+straight from the same memory. While a frame comes in, the thread wakes about once per millisecond instead of once per packet.
+After a loss that can't be repaired, frames that build on the lost one are left out and a new complete picture is asked for:
+at once the first time, again only after a time that fits to how long the PC took for the last one.
+
+### The way of the sound (`core/audio.c`)
+
+The player always has a short lead of sound (25 ms by default) and never runs dry, because without sound it would also hold up the
+picture. The clocks of PC and TV differ, so the sound runs 1/640 faster or slower for a moment when the lead has moved. What is
+missing is replaced, and after a gap the sound goes on in time with the picture. While no program at the PC plays anything,
+Sunshine sends one packet every 100 ms: that is silence and no loss.
+
+### The sockets
+
+The TV offers sockets twice: as functions that a module can call directly, and as objects for scripts. `tv.js` tries both with a
+packet to itself and gives the module the one that works. A worker that isn't ready after four seconds hangs in one of these
+functions: another one takes its place and tries the other way first (`Helper` in `pc.js`). The names of these functions are the
+ones that Samsung's open compiler library uses. Samsung documents only the C++ headers above it, so a firmware could change them.
+
+## Rules that must not be broken
+
+Each of these cost somebody a long search, here or in another client.
+
+1. **The picture knocks first.** Sunshine for Windows can mix up the first packets of picture and sound if they arrive at the same
+   moment. The sound thread waits until the first picture packet came (or three seconds).
+2. **Every PC has its own certificate of ours**, made when it is paired. Sunshine locks out a certificate that it has seen twice.
+3. **An unfinished start blocks the PC for ten seconds.** After an answer to `/launch` or `/resume` without a connection, the next
+   start waits (`heldUntil`).
+4. **`ANNOUNCE` is never sent twice.** Everything before it may be repeated.
+5. **An interruption never ends the game.** `/cancel` only when somebody wants to quit.
+6. After every opening of the player, a new session number or a refused picture, **the next picture must be a complete one**.
+7. **Nothing lies over the picture** during a stream, or the TV has to mix it in for every frame. Menus are taken out completely.
+8. The TV only shows a new picture when the page has nothing else to do: nothing on the page may take longer than about 2 ms
+   during a stream.
+9. **`Gamepad.timestamp` means nothing on the TV**, and it can list controllers that don't exist. Only one that moved counts.
+10. The TV writes `localStorage` whenever it likes and kills an app that is left. So every value has a second copy
+    (`Store` in `store.js`).
+11. "No sound comes" never ends a stream. "No answer to our packets" does, but not before the PC was asked over HTTPS.
+12. **Every HTTPS request says at once that nothing more follows.** Sunshine answers them one after the other and waits for this
+    word without a limit. A TV that puts the app to sleep in the middle would make the PC deaf for every other device. A PC that
+    hangs up because of it is asked again without the word (`http()` in `host.js`).
+
+## Building and packing
+
+Needs clang and wasm-ld with the WebAssembly target. The modules in `web/` were made with clang 24.0.0git (57e4f60633e8, the one of
+Emscripten 7.0.5); the same version makes the same files again.
+
+```
+CLANG=/path/to/clang ./build.sh     # C -> web/*.wasm
+./pack.sh [folder]                  # -> Mondschein-<version>.wgt
+```
+
+ENet and Opus come from this repository (`../moonlight-common-c/enet`, `../opus`), Mbed TLS 3.6.8 (82e69999f911) lies in
+`lib/mbedtls`. The version stands in `config.xml` and at the top of `web/app.js`; `pack.sh` compares them.
+
+The `.wgt` isn't signed. The program that installs it on a TV signs it for that TV.
+
+## Tests
+
+Without a TV and without a PC:
+
+```
+gcc -O2 -DNATIVE -w -I../moonlight-common-c/reedsolomon -o /tmp/video_test test/video_test.c ../moonlight-common-c/reedsolomon/rs.c -lm
+/tmp/video_test 1 600 500 2 100 0        # seed, frames, loss, burst, swapped packets, codec; -1 = single cases
+gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/audio_test test/audio_test.c <libopus.a> -lm
+/tmp/audio_test 7 1 30                   # world (0 to 19), seed, seconds; -1 = the channels behind, hidden in stereo
+gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/silence_test test/silence_test.c -lm
+/tmp/silence_test 1
+gcc -O2 -o /tmp/pace_test test/pace_test.c -lm && /tmp/pace_test   # how even the motion is
+node test/input_test.js
+```
+
+`test/stand` runs the real worker scripts and modules on threads of Node with real sockets, against a PC with Sunshine:
+`pair.js` pairs and reads the games, `stream.js` plays and shows the figures, `input.js` compares what Sunshine says it got.
+
+## Licences and rights
+
+GPL 3.0 like the rest of the repository. The texts of the libraries are in `LICENSES.txt`, which the app carries with it: ENet (MIT),
+Opus (BSD), Mbed TLS (Apache 2.0). The protocol is the one of Moonlight and Sunshine, which are projects of their own; no code of
+Samsung is in here, and the app has nothing to do with Samsung or NVIDIA.
+
+## Left out on purpose
+
+- Asking for lost packets again, following the clock of the PC, a controller at the PC: more parts, no gain for this setup.
+- Dolby formats: Sunshine sends finished channels, and an encoder on the TV would only add delay.
+- Native programs for the TV: what an app like this one may use there is not better than the player of the web app.
+- Overlays, tiles, listeners in the network, statistics that are sent anywhere: nothing leaves the TV except to the PC.

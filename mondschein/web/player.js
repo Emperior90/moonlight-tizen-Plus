@@ -1,0 +1,160 @@
+// The video player of the TV. A stream opens one, its workers fill it, and nobody uses it a second time.
+'use strict';
+
+const PLAYER_STEP = 5000;  // ms: the TV needs far less than a second for each step
+const CODEC_NAMES = ['H.264', 'HEVC', 'AV1'];
+
+// What the player calls a format, best name first. Above some size and rate the TV wants to hear a higher level.
+function formatNames({ codec, tenBit, width, height, fps }) {
+  const pixels = width * height * fps, blocks = Math.ceil(width / 16) * Math.ceil(height / 16);
+  const names = codec === 2 ? [pixels > 534773760 && 'av01.0.14M', 'av01.0.13M'].map(name => name && name + (tenBit ? '.10' : '.08'))
+    : codec === 1 ? [pixels > 534773760 && 'L156', 'L153'].map(level => level && (tenBit ? 'hev1.2.4.' : 'hev1.1.6.') + level + '.B0')
+      : [blocks * fps > 983040 && 'avc1.640034', (blocks > 8704 || blocks * fps > 522240) && 'avc1.640033', 'avc1.64002A'];
+  return names.filter(Boolean).map(name => `video/mp4; codecs="${name}"`);
+}
+const soundFormat = channels => ({
+  mimeType: 'audio/webm; codecs="pcm"', extradata: new Uint8Array(0), sampleFormat: 'SampleFormatS16',
+  channelLayout: 'ChannelLayout' + { 2: 'Stereo', 6: '5_1', 8: '7_1' }[channels], samplesPerSecond: 48000,
+});
+
+// What the TV says about its player: [{ name, levels, can }]
+const playerParts = () => tv('Videoplayer', () => Array.from(tizentvwasm.availableApis).map(part => ({ name: part.name, levels: Array.from(part.apiLevels), can: Array.from(part.features || []) })), []);
+
+class Player {
+  // `session` is shared with the workers: [0] = number of the session of the picture track, [1] = of the sound track.
+  // `tell` hears 'open' (the picture track takes data from now on, a keyframe first), 'shut' and 'broken' (both with a text)
+  constructor(parent, session, tell) {
+    Object.assign(this, { session, tell, undo: [], checks: new Set(), failure: '', closed: false, quiet: false });
+    Log.once('Player: ' + playerParts().map(({ name, levels }) => `${name} ${levels.join('/')}`).join(', '));
+    const Source = tizentvwasm.ElementaryMediaStreamSource;
+    try {
+      this.source = new Source('latency-mode-low', 'rendering-mode-media-element');
+    } catch (e) {
+      this.source = new Source('low-latency');
+    }
+    const video = this.video = document.createElement('video');
+    video.tabIndex = -1;
+    this.url = URL.createObjectURL(this.source);
+    ['sourceclosed', 'sourceopenpending', 'sourceopen', 'sourceended', 'sourcedetached'].forEach(name => this.on(this.source, name, () => this.note(name)));
+    this.on(this.source, 'error', e => this.fail('source ' + e.error + ' ' + e.message));
+    this.on(video, 'error', () => this.fail('element ' + (video.error ? video.error.code + ' ' + video.error.message : '')));
+    parent.appendChild(video);
+  }
+
+  note(text) {
+    if (this.quiet) return;
+    Log.say('Player: ' + text);
+  }
+
+  on(target, name, how) {
+    const heard = e => {
+      how(e);
+      [...this.checks].forEach(check => check());
+    };
+    target.addEventListener(name, heard);
+    this.undo.push(() => target.removeEventListener(name, heard));
+  }
+
+  fail(text) {
+    this.note(text);
+    if (this.failure) return;
+    this.failure = text;
+    this.tell('broken', text);
+  }
+
+  // Waits until `test` is true. Every event of the player asks again
+  until(test, step) {
+    return new Promise((done, broken) => {
+      const end = (how, what) => {
+        clearTimeout(timer);
+        this.checks.delete(check);
+        how(what);
+      };
+      const check = () => {
+        if (this.closed) end(broken, new Error('closed'));
+        else if (this.failure) end(broken, new Error(this.failure));
+        else if (test()) end(done);
+      };
+      const timer = setTimeout(() => end(broken, new Error('no answer: ' + step)), PLAYER_STEP);
+      this.checks.add(check);
+      check();
+    });
+  }
+
+  add(kind, config, place) {
+    if (kind === 'picture' && playerParts().some(({ name, levels }) => name === 'ElementaryMediaStreamSource' && levels.includes(3))) config.decodingMode = 'hardware';
+    const track = kind === 'picture' ? this.source.addVideoTrack(config) : this.source.addAudioTrack(config);
+    this.on(track, 'sessionidchanged', e => Atomics.store(this.session, place, e.sessionId));
+    this.on(track, 'trackopen', () => {
+      this.note(kind + ' open' + (document.hidden ? ', hidden' : ''));
+      if (kind === 'picture') this.tell('open');
+    });
+    this.on(track, 'trackclosed', e => {
+      this.note(`${kind} closed: ${e.reason}${document.hidden ? ', hidden' : ''}`);
+      if (e.reason === 'sourceerror') this.fail(kind + ' track: ' + e.reason);
+      else if (kind === 'picture') this.tell('shut', e.reason);
+    });
+    Atomics.store(this.session, place, track.sessionId);
+    return track;
+  }
+
+  // Finds out what the player takes: the first of `formats` ({ codec, tenBit, width, height, fps }) that it accepts, and sound
+  // with as many channels as wished or, if it refuses those, the next lower number. Nothing plays yet
+  async prepare(formats, channels) {
+    this.video.src = this.url;
+    await this.until(() => this.source.readyState === 'closed', 'attach');
+    for (const count of [8, 6, 2].filter(one => one <= channels)) {
+      try {
+        this.sound = this.add('sound', soundFormat(count), 1);
+        this.channels = count;
+        break;
+      } catch (e) {
+        this.note(`sound with ${count} channels refused: ${e.name} ${e.message}`);
+      }
+    }
+    if (!this.sound) throw new Error('no sound');
+    for (const format of formats) {
+      const { width, height, fps } = format;
+      for (const mimeType of formatNames(format)) {
+        try {
+          this.picture = this.add('picture', { mimeType, extradata: new Uint8Array(0), width, height, framerateNum: fps, framerateDen: 1 }, 0);
+          this.name = mimeType;
+          return format;
+        } catch (e) {
+          this.note(`${mimeType} ${width}x${height}@${fps} refused: ${e.name} ${e.message}`);
+        }
+      }
+    }
+    throw new Error('format');
+  }
+
+  async open() {
+    const later = step => e => this.closed || (step === 'open' ? this.fail('open: ' + e.message) : this.note(step + ': ' + e.message));
+    Promise.resolve(this.source.open()).catch(later('open'));
+    await this.until(() => this.source.readyState === 'open-pending' || this.source.readyState === 'open', 'open');
+    Promise.resolve(this.video.play()).catch(later('play'));
+    await this.until(() => this.picture.isOpen && this.sound.isOpen, 'tracks');
+  }
+
+  counters() {
+    const quality = this.video.getVideoPlaybackQuality ? this.video.getVideoPlaybackQuality() : {};
+    return { shown: quality.totalVideoFrames || 0, dropped: quality.droppedVideoFrames || 0, time: this.video.currentTime };
+  }
+
+  // The workers must have stopped before
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    [...this.checks].forEach(check => check());
+    const { video, source } = this, state = source.readyState;
+    // The TV may refuse one of these after an error, and the others have to happen all the same
+    for (const step of [() => this.undo.forEach(undo => undo()), () => video.pause(), () => video.removeAttribute('src'), () => video.load(), () => video.remove(),
+      () => URL.revokeObjectURL(this.url), () => typeof source.destroy === 'function' && source.destroy()]) {
+      try {
+        step();
+      } catch (e) {
+        this.note(`closing (${state}): ${e.name} ${e.message}`);
+      }
+    }
+  }
+}
