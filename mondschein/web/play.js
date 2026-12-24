@@ -52,7 +52,7 @@ const troubleOf = {
   torn: () => new Trouble('Die Verbindung reißt immer wieder ab', ['Am PC läuft das Spiel weiter.', 'Prüfe das WLAN, oder stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein.']),
   picture: () => new Trouble('Es kommt kein Bild an', ['Der PC hat das Spiel gestartet, aber seine Bilder erreichen den Fernseher nicht.', 'Oft hilft ein zweiter Versuch. Sonst lässt vielleicht die Firewall am PC Sunshine nicht durch.']),
   weak: () => new Trouble('Das Bild kommt nicht vollständig an', ['Der PC schickt Bilder, aber unterwegs geht so viel verloren, dass keines ganz ankommt.', 'Stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein, oder prüfe das WLAN.']),
-  format: () => new Trouble('Der Fernseher nimmt dieses Bildformat nicht an', 'Wähle in den Einstellungen unter „Bild“ einen anderen Codec oder eine kleinere Auflösung.'),
+  format: text => new Trouble('Der Fernseher nimmt dieses Bildformat nicht an', ['Wähle in den Einstellungen unter „Bild“ einen anderen Codec oder eine kleinere Auflösung.', text]),
   player: text => new Trouble('Der Videoplayer des Fernsehers hat abgebrochen', ['Nochmal versuchen hilft fast immer. Sonst den Fernseher einmal ganz aus- und wieder einschalten.', text]),
   socket: text => new Trouble('Der Fernseher gibt der App keinen Zugang zum Netz', ['Beende die App ganz und starte sie neu.', text]),
   busy: () => new Trouble('Der PC ist noch beschäftigt', 'Er beendet gerade etwas. Versuch es in ein paar Sekunden nochmal.'),
@@ -90,7 +90,14 @@ const Play = {
 class Session {
   constructor(pc, app, power) {
     Object.assign(this, { pc, app, power, errand: !!power, stream: null, total: null, booked: 0, breaks: 0, numbers: Settings.all.numbers });
-    this.left = new Promise((_, broken) => (this.leave = () => (this.gone = true, broken(new Left()))));
+    this.left = new Promise((_, broken) => (this.leave = () => {
+      this.gone = true;
+      if (this.errand && this.power !== 'sent') {
+        this.message = 'Abgebrochen. Der PC bleibt an.';
+        this.quits = !!this.stream && !this.wasThere;  // what only runs for the command needn't go on
+      }
+      broken(new Left());
+    }));
     this.left.catch(() => {});
   }
 
@@ -113,7 +120,7 @@ class Session {
       if (!(e instanceof Left)) trouble = e instanceof Trouble ? e : explain(e.reason || 'error', e.message, this.pc);
     }
     // One of these can fail without stopping the others: the start screen must come back in any case
-    for (const step of [() => this.stream && this.stream.stop(), () => this.quits && this.quit(), () => this.cleanUp(), () => this.remember()]) {
+    for (const step of [() => this.stream && this.stream.stop(), () => (App.host = App.host.leaveStart()), () => this.quits && this.quit(), () => this.cleanUp(), () => this.remember()]) {
       try {
         await step();
       } catch (e) {
@@ -255,7 +262,7 @@ class Session {
     if (reason === 'app' || this.power === 'sent') return 'over';
     if (reason === 'hidden' && this.power) {
       this.message = `Der PC wurde nicht ${this.power === 'restart' ? 'neu gestartet' : 'ausgeschaltet'}, weil du die App verlassen hast.`;
-      this.quits = this.errand && !this.wasThere;  // what only runs for the command needn't go on
+      this.quits = this.errand && !this.wasThere;
       return 'over';
     }
     if (reason === 'hidden') return 'away';
@@ -276,7 +283,7 @@ class Session {
     if (reason === 'format' || unknown) {
       const refused = this.stream.order;
       this.formats = this.formats.filter(one => one.codec !== refused.codec || !unknown && one.tenBit !== refused.tenBit);
-      if (!this.formats.length || reason === 'format' && !refused.codec) throw troubleOf.format();
+      if (!this.formats.length || reason === 'format' && !refused.codec) throw troubleOf.format(unknown || text === reason ? '' : text);
       this.running = this.running || unknown || !!this.stream.arranged;
       return 'again';
     }
@@ -666,7 +673,6 @@ class Session {
       this.notice(`Der PC wird in ${left} s ${how === '/r' ? 'neu gestartet' : 'ausgeschaltet'}. Zurück bricht ab.`);
       this.surface.back = () => {
         this.message = 'Abgebrochen. Der PC bleibt an.';
-        this.quits = this.errand && !this.wasThere;
         this.leave();
       };
       await calm(1000);

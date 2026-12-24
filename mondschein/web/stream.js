@@ -62,11 +62,11 @@ class Stream {
       this.tell('step', 'launch');
       const asked = performance.now(), { key, url } = await this.ask('launch', { pc, app, resume, order });
       pc.heldUntil = Date.now() + PC_HOLDS;
-      Log.say(`${resume ? 'Fortsetzen' : 'Start'} nach ${Math.round(performance.now() - asked)} ms angenommen: ${this.player.name}, ${order.width}x${order.height}@${order.fps}, ${order.bitrate / 1000} Mbit/s, HDR ${order.hdr ? 'gewünscht' : 'aus'}, Ton ${order.channels} in ${order.outputs}`);
+      Log.say(`${resume ? 'Fortsetzen' : 'Start'} nach ${Math.round(performance.now() - asked)} ms angenommen: ${this.player.name}, ${order.width}x${order.height}@${order.fps}, ${order.bitrate / 1000} Mbit/s, HDR ${order.hdr ? 'gewünscht' : 'aus'}, Ton ${order.channels} in ${order.outputs}, Reserve ${order.lead} ms`);
       if (this.over) return this.ended;
 
       this.tell('step', 'connect');
-      Log.keep();  // should the TV kill the app now, the next start shows how far it came
+      Log.keep();  // should the TV kill the app now, the next start shows how far it came. So also at the next two steps
       this.player.open().catch(e => this.end('player', e.message));
       this.work('control', { order: Object.assign({ key, url, ip: pc.ip }, order), link: this.link });
       // The handshake has limits of its own. This one is for a function of the TV that never comes back
@@ -106,6 +106,7 @@ class Stream {
       this.speak();
     } else if (m.kind === 'first') {
       Log.say(`Erstes Paket ${Math.round(performance.now() - this.arranged)} ms nach der Vereinbarung`);
+      Log.keep();
       this.pcSends = true;
       this.speak();
     } else if (m.kind === 'shown') {
@@ -174,6 +175,8 @@ class Stream {
   fromPlayer(what, text) {
     if (what === 'open') {
       this.shut = '';
+      if (/TrackState/.test(this.refusal)) this.refusal = '';  // it only came because the player wasn't open yet
+      Log.keep();
       this.command(this.picture, 2);
       this.command(this.sound, 2);
     } else if (what === 'shut') {
@@ -330,6 +333,7 @@ class Stream {
     }).then(() => {
       const late = busy().map(worker => worker.name);
       list.forEach(worker => attempt(() => worker.stop()));
+      if (this.arranged) attempt(() => this.balance());
       attempt(() => (this.over.summary = this.summary()));
       attempt(() => this.player && this.player.close());
       Log.say(`Aufgeräumt nach ${Math.round(performance.now() - begun)} ms${late.length ? ', nicht von selbst fertig: ' + late.join(', ') : ''}`);
@@ -338,14 +342,21 @@ class Stream {
     return this.ended;
   }
 
+  // For the log: how far picture and sound came. A black picture leaves no other trace
+  balance() {
+    const [p, s] = [this.picture, this.sound].map(core => core ? (this.read(core), core.sum) : {}), tv = this.player.counters(), n = value => value || 0;
+    Log.say(`Bilanz: Pakete für das Bild ${n(p.packets)}, für den Ton ${n(s.packets)}; Bilder übergeben ${n(p.frames)}, abgelehnt ${n(p.refused)}, verloren ${n(p.lost)}; ` +
+      `der Fernseher zeigte ${tv.shown} und ließ ${tv.dropped} aus, seine Uhr steht bei ${comma(tv.time)} s; Ton übergeben ${n(s.appends)}-mal, abgelehnt ${n(s.refused)}`);
+  }
+
   summary() {
     if (!this.playing || !this.picture || !this.sound) return null;
     this.read(this.picture);
     this.read(this.sound);
-    const { width, height, fps, codec, tenBit, channels, outputs, bitrate } = this.order, tv = this.player.counters();
+    const { width, height, fps, codec, tenBit, channels, outputs, bitrate, lead } = this.order, tv = this.player.counters();
     // The seconds are counted and not taken from the clock: it also runs while the TV has put the page to sleep
     return withMeans({
-      when: Date.now(), seconds: this.seconds, width, height, fps, codec, tenBit, hdr: !!this.hdr, tone: toneOf(channels, outputs), bitrate,
+      when: Date.now(), seconds: this.seconds, width, height, fps, codec, tenBit, hdr: !!this.hdr, tone: toneOf(channels, outputs), bitrate, lead,
       format: this.player.name, shown: tv.shown, dropped: tv.dropped, picture: this.picture.sum, sound: this.sound.sum,
     });
   }

@@ -22,6 +22,7 @@ installierte App entfernen darf, sag erst Nein: Dabei gehen beide verloren.
 | dasselbe mit „not valid yet“ oder „expired“ | Uhr des Fernsehers prüfen, sonst ein neues Zertifikat erstellen |
 | `[118, -22]` | Rest einer alten Installation: die App am Fernseher löschen |
 | `[116]` | Kein Platz: andere Apps löschen |
+| andere Meldung | fotografieren und mir schicken |
 
 ## 2. Zum ersten Mal starten
 
@@ -80,16 +81,18 @@ bleiben die hinteren bei Stereo still.
 ## 6. Der erste Test
 
 Bitte in dieser Reihenfolge. Bei einem Fehler hilft mir ein Foto von **Einstellungen → Diagnose → Protokoll zeigen**. Mit hoch und
-runter blätterst du darin.
+runter blätterst du darin. Klappt schon das Koppeln nicht, führt auf der ersten Seite der Knopf **Diagnose** dorthin.
 
-1. **Einstellungen → Diagnose → „Fernseher prüfen“.** Fotografiere das Ergebnis.
-2. **Fünf Minuten spielen**, ohne etwas umzustellen. Stimmen Bild, Ton, Controller und Vibration? Danach **Einstellungen → Letztes
-   Spiel** fotografieren.
-3. **HDR:** Zeigt der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus?
+1. **Einstellungen → Diagnose → „Fernseher prüfen“.** Warte, bis „Fertig“ dasteht, und fotografiere das Ergebnis.
+2. **Fünf Minuten spielen**, ohne etwas umzustellen. Stimmen Bild, Controller und Vibration? Kommt der Ton gleichzeitig mit dem
+   Bild? Fotografiere danach **Einstellungen → Letztes Spiel** und das Protokoll, auch wenn alles klappt.
+3. **HDR:** Zeigt der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus? Wenn nicht: Einstellungen →
+   Erweitert → „Helligkeitsdaten des PC-Bildschirms mitsenden“ einschalten und nochmal schauen.
 4. **Home-Taste** drücken, zehn Sekunden warten, die App wieder öffnen. Bist du zurück im Spiel?
 5. **Eine halbe Stunde spielen.** Danach wieder „Letztes Spiel“ fotografieren.
-6. **Ton-Reserve:** je zehn Minuten mit 15, 25 und 40 ms (Einstellungen → Erweitert). Lässt der Fernseher bei einer davon weniger
-   Bilder aus?
+6. **Reserve beim Ton:** je zehn Minuten mit 15, 25 und 40 ms (Einstellungen → Erweitert). Fotografiere **nach jedem Mal** „Letztes
+   Spiel“, denn das nächste Spiel überschreibt die Zahlen.
 7. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen.
 
-Wenn schon Schritt 2 kein Bild zeigt: einmal HEVC probieren, dann das Protokoll fotografieren.
+Zeigt Schritt 2 kein Bild, oder stürzt die App ab: **erst das Protokoll fotografieren**, dann einmal HEVC probieren und noch einmal
+fotografieren.

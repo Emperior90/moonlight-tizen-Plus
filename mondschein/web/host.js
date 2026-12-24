@@ -120,7 +120,7 @@ const TASKS = {
     const about = `/pair?uniqueid=${attempt}&devicename=${encodeURIComponent(name)}&updateState=1&`;
     const step = (what, timeout) => {
       const xml = ask(pc.ip, pc.http || HTTP, false, about + what, timeout);
-      if (field(xml, 'paired') !== '1') throw new Failure('pairing');
+      if (field(xml, 'paired') !== '1') throw new Failure('pairing', 'pairing ' + what.split('=')[0]);
       return xml;
     };
     const salt = random(16), key = calc.hash(join(salt, ascii(pin))).slice(0, 16);

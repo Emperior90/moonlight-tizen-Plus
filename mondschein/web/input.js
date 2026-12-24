@@ -64,7 +64,7 @@ class Pads {
         Pads.proven[i] = pad.id;
         if (!Pads.seen.has(pad.id)) {
           Pads.seen.add(pad.id);
-          Log.say(`Controller ${i}: ${pad.id}, ${pad.mapping || 'ohne Zuordnung'}, ${pad.buttons.length} Tasten, ${pad.axes.length} Achsen, ${pad.vibrationActuator ? 'vibriert' : 'ohne Vibration'}, ${FAMILIES[place.family]}`);
+          Log.say(`Controller ${i}: ${pad.id}, ${pad.mapping || 'ohne Zuordnung'}, ${pad.buttons.length} Tasten, ${pad.axes.length} Achsen, ${pad.vibrationActuator ? 'vibriert' : 'ohne Vibration'}, ${FAMILIES[place.family]}, in Ruhe ${place.first.join(' ')}`);
         }
       }
       if (place.real) found.push(place);

@@ -19,14 +19,18 @@ const Log = {
     if (!this.told.has(text)) this.told.add(text), this.say(text);
   },
   told: new Set(),
+  before: undefined,              // the one of the last run, once it is known. Until then nothing may be written over it
   keep() {
-    Store.write('log', { when: Date.now(), lines: this.lines.slice(-250) });
+    if (this.before !== undefined) Store.write('log', { when: Date.now(), lines: this.lines.slice(-250) });
   },
 };
 let lastError = '';  // one that comes back all the time shall not push the others out
 ['error', 'unhandledrejection'].forEach(name => window.addEventListener(name, e => {
   const what = e.reason || e.error || e, at = /[\w-]+\.js:\d+/.exec(what.stack || '') || [''], text = `Fehler: ${what.message || what.type || what} ${at[0]}`;
-  if (text !== lastError) Log.say(lastError = text);
+  if (text === lastError) return;
+  Log.say(lastError = text);
+  // Without any screen the app didn't even start: then the black page itself has to tell
+  if (!document.querySelector('body > div')) document.body.append(text);
 }));
 
 // Asks something of the TV that not every one has or allows. The log gets the reason once

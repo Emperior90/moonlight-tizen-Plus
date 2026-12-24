@@ -96,6 +96,10 @@ static inline int net_tcp(uint32_t ip, int port, int timeoutMs) {
     const Time limit = {timeoutMs / 1000, timeoutMs % 1000 * 1000};
     const int one = 1;
     net_set(fd, 6, 1, &one, 4);  // send small pieces at once
+    // The two systems ask each other whether they are still there: a connection that died without a word ends after about 15 s,
+    // however long the PC may take for its answer
+    static const int alive[][3] = {{1, 9, 1}, {6, 4, 5}, {6, 5, 2}, {6, 6, 5}, {6, 18, 15000}};
+    for (int i = 0; i < 5; i++) net_set(fd, alive[i][0], alive[i][1], &alive[i][2], 4);
     if (waits) net_set(fd, 1, 21, &limit, sizeof limit), net_set(fd, 1, 20, &limit, sizeof limit);
     const double start = now_ms();
     int error = 0;

@@ -76,7 +76,8 @@ Each of these cost somebody a long search, here or in another client.
    moment. The sound thread waits until the first picture packet came (or three seconds).
 2. **Every PC has its own certificate of ours**, made when it is paired. Sunshine locks out a certificate that it has seen twice.
 3. **An unfinished start blocks the PC for ten seconds.** After an answer to `/launch` or `/resume` without a connection, the next
-   start waits (`heldUntil`).
+   start waits (`heldUntil`). That also counts for a start that somebody has left: its worker stays until the answer comes, and
+   another one does the rest (`leaveStart()` in `pc.js`).
 4. **`ANNOUNCE` is never sent twice.** Everything before it may be repeated.
 5. **An interruption never ends the game.** `/cancel` only when somebody wants to quit.
 6. After every opening of the player, a new session number or a refused picture, **the next picture must be a complete one**.
@@ -85,11 +86,13 @@ Each of these cost somebody a long search, here or in another client.
    during a stream.
 9. **`Gamepad.timestamp` means nothing on the TV**, and it can list controllers that don't exist. Only one that moved counts.
 10. The TV writes `localStorage` whenever it likes and kills an app that is left. So every value has a second copy
-    (`Store` in `store.js`).
+    (`Store` in `store.js`). What the last run left is read after `Store.repair()`, and its log isn't written over before.
 11. "No sound comes" never ends a stream. "No answer to our packets" does, but not before the PC was asked over HTTPS.
 12. **Every HTTPS request says at once that nothing more follows.** Sunshine answers them one after the other and waits for this
     word without a limit. A TV that puts the app to sleep in the middle would make the PC deaf for every other device. A PC that
     hangs up because of it is asked again without the word (`http()` in `host.js`).
+13. **A dead connection has to show by itself.** The PC may take two minutes to answer a start, so no limit can tell that from a
+    network that was gone. The systems of TV and PC ask each other every few seconds (`net_tcp()` in `core/net.h`).
 
 ## Building and packing
 

@@ -31,10 +31,11 @@ const App = {
       Settings.reload();
       Pcs.reload();
       if (!Play.now) home();
-    }).catch(e => Log.say('Keine Zweitschrift: ' + e.message));
-    const last = Store.read('log', null), broken = Store.read('playing', null);
-    Log.before = last;
-    if (broken) Log.say(`Beim letzten Mal wurde die App ${broken.starts ? 'beim Starten eines Spiels' : 'mitten im Spiel'} beendet`), Store.write('playing', null);
+    }).catch(e => Log.say('Keine Zweitschrift: ' + e.message)).then(() => {
+      const broken = Store.read('playing', null);
+      Log.before = Store.read('log', null);
+      if (broken && !Play.now) Log.say(`Beim letzten Mal wurde die App ${broken.starts ? 'beim Starten eines Spiels' : 'mitten im Spiel'} beendet`), Store.write('playing', null);
+    });
     await this.loading;
     Log.say('Module bereit');
     await repaired;
@@ -408,12 +409,13 @@ function welcome() {
   let stopped = false;
   const back = () => (first ? askToLeave() : home());
   const type = button('Adresse selbst eingeben', () => (stopped = true, address()));
-  const again = button('Nochmal suchen', () => (stopped = true, welcome()));
+  const again = button('Nochmal suchen', () => (stopped = true, welcome())), test = button('Diagnose', () => (stopped = true, settings('test')));
   UI.show(make('div', { class: 'screen' }, make('div', { class: 'bar' }, brand(), clock()),
-    make('div', { class: 'center' }, make('h1', null, first ? 'Willkommen' : 'PC hinzufügen'), text, list, make('div', { class: 'answers' }, again, type))), { back, closed: () => (stopped = true) });
+    make('div', { class: 'center' }, make('h1', null, first ? 'Willkommen' : 'PC hinzufügen'), text, list, make('div', { class: 'answers' }, again, type, test))), { back, closed: () => (stopped = true) });
   UI.select(type);
   const own = App.ownAddress();
   if (!own) return void (text.textContent = 'Der Fernseher ist mit keinem Netz verbunden, oder er verrät seine Adresse nicht. Die Adresse des PCs kannst du selbst eingeben.');
+  const begun = performance.now();
   searchNetwork(own, pc => {
     if (found.has(pc.id) || !list.isConnected) return;
     const known = Pcs.all.find(one => one.id === pc.id);
@@ -423,7 +425,9 @@ function welcome() {
     text.textContent = found.size === 1 ? 'Diesen PC habe ich gefunden:' : 'Diese PCs habe ich gefunden:';
     if (found.size === 1 && UI.top.focus === type) UI.select(one);
   }, () => stopped).then(() => {
-    if (stopped || found.size) return;
+    if (stopped) return;
+    Log.say(`Suche im Heimnetz: ${found.size} PC nach ${comma((performance.now() - begun) / 1000)} s`);
+    if (found.size) return;
     text.replaceChildren('Ich habe keinen PC gefunden. Läuft am PC ', make('b', null, 'Sunshine'), ', und ist er im selben Netz wie der Fernseher?');
   });
 }
@@ -435,7 +439,9 @@ function address() {
     const [, ip, port] = /^\s*(\d+\.\d+\.\d+\.\d+)(?::(\d+))?\s*$/.exec(field.value) || [];
     if (!ip) return void (text.textContent = 'Eine Adresse besteht aus vier Zahlen mit Punkten, zum Beispiel 192.168.1.20.');
     text.textContent = 'Ich frage nach …';
-    const pc = await glance(ip, +port || undefined, 4000);
+    // If the page gets no answer that it can read, the PC worker asks: the log then has its reason
+    const http = +port || 47989, answered = found => (found.id ? { ip, id: found.id, name: found.name, http, https: found.https } : null);
+    const pc = await glance(ip, http, 4000) || await App.loading.then(() => App.host.ask('info', { pc: { ip, http } })).then(answered, () => null);
     if (!pc) return void (text.textContent = `Unter ${ip} antwortet kein Sunshine. Stimmt die Adresse, und ist der PC an?`);
     pairing(Object.assign(Pcs.all.find(one => one.id === pc.id) || {}, pc));
   };
@@ -452,6 +458,7 @@ async function pairing(pc) {
   const leave = () => {
     if (over) return;
     over = true;
+    Log.say(`Koppeln nach ${Math.round((performance.now() - begun) / 1000)} s abgebrochen`);
     cancelPairing(pc, attempt);
     App.host.drop('left');
     Pcs.active ? home() : welcome();
@@ -479,7 +486,7 @@ async function pairing(pc) {
       : e.reason === 'busy' ? ['Der PC koppelt gerade schon', 'Schließe am PC die Seite mit der PIN und versuch es nochmal.']
         : ['silent', 'broken', 'pc-408'].includes(e.reason) && performance.now() - begun > 290000 ? ['Es kam keine PIN an', 'Der PC hat fünf Minuten gewartet und dann aufgehört.']
           : ['silent', 'refused', 'socket'].includes(e.reason) ? (({ title, help }) => [title, help])(explain(e.reason, e.message, pc))
-            : ['Das Koppeln hat nicht geklappt', `Der PC hat abgelehnt oder nicht geantwortet (${e.reason}).`];
+            : ['Das Koppeln hat nicht geklappt', `Der PC hat abgelehnt oder nicht geantwortet (${e.message}).`];
     if (await question(title, help, [['Nochmal', true], ['Zurück', false]])) pairing(pc);
     else Pcs.active ? home() : welcome();
   }
@@ -633,13 +640,13 @@ function lastGame() {
     ['Ergebnis', words[0], words[1]],
     ['Format', formatName(g) + ', ' + g.tone],
     ['Datenmenge', `${comma(g.mbits, 0)} von ${comma(g.bitrate / 1000, 0)} Mbit/s, kam mit ${comma(g.speed, 0)} Mbit/s an`],
-    ['Bilder', `${n(frames)} angekommen, ${n(p.lost)} verloren, ${n(p.skipped || 0)} vom PC und ${n(g.dropped)} vom Fernseher ausgelassen, ${n(p.asked)}-mal ein Vollbild nachbestellt`],
+    ['Bilder', `${n(frames)} angekommen, ${n(g.shown)} gezeigt, ${n(p.lost)} verloren, ${n(p.skipped || 0)} vom PC und ${n(g.dropped)} vom Fernseher ausgelassen, ${n(p.asked)}-mal ein Vollbild nachbestellt`],
     ['Pakete', `${n(p.packets)}, davon ${n(p.missing)} verloren und ${n(p.repaired)} repariert`],
     ['Arbeit des PCs je Bild', `${comma(g.hostMs)} ms, höchstens ${comma(g.hostMaxMs)} ms`],
     pcRate && ['Bildwechsel', `PC ${comma(pcRate, 2)}-mal pro Sekunde` + (tvRate ? `, Fernseher ${comma(tvRate, 2)}-mal` : '') + (apart > 0.02 ? `. Darum kann es ${apart > 1 ? 'dauernd' : `etwa alle ${Math.round(1 / apart)} s kurz`} ruckeln` : ''), apart > 0.02 ? 'warn' : ''],
     ['Ankunft eines Bildes', `${comma(g.arriveMs)} ms, danach ${comma(g.holdMs)} ms gehalten`],
     ['Übergabe an den Fernseher', `${comma(g.appendMs, 2)} ms, höchstens ${comma(g.appendMaxMs, 1)} ms`],
-    ['Ton', `${n(s.packets)} Pakete, ${n(s.repaired)} repariert, ${n(s.replaced)} ersetzt, ${n(s.dry)}-mal leer`],
+    ['Ton', `Reserve ${g.lead} ms, ${n(s.packets)} Pakete, ${n(s.repaired)} repariert, ${n(s.replaced)} ersetzt, ${n(s.dry)}-mal leer`],
     ['Arbeit des Fernsehers', `${comma(p.workUs / 10000 / (g.seconds || 1))} % eines Rechenkerns für das Bild, ${comma((s.workUs + s.appendUs) / 10000 / (g.seconds || 1))} % für den Ton`],
     g.breaks ? ['Unterbrechungen', g.breaks, 'warn'] : null,
     ['Player', g.format],
@@ -660,9 +667,10 @@ function verdict(g) {
   return p.lost ? ['Fast alles lief glatt, die Verluste waren kaum zu sehen.', 'good'] : ['Kein Bild ging verloren.', 'good'];
 }
 
-// What the app noted, for a photo of the screen. Up and down turn the pages
+// What the app noted, for a photo of the screen, with the seconds since its start. "v" stands for the run before this one. Up
+// and down turn the pages
 function logScreen() {
-  const rows = (Log.before && Log.before.lines || []).slice(-60).map(([, text]) => ['vorher', text]).concat(Log.lines.map(([at, text]) => [comma(at / 1000), text]));
+  const rows = (Log.before && Log.before.lines || []).slice(-60).map(([at, text]) => ['v ' + comma(at / 1000), text]).concat(Log.lines.map(([at, text]) => [comma(at / 1000), text]));
   const box = make('div', { class: 'log' }, ...rows.map(([at, text]) => make('div', null, make('b', null, at), text)));
   UI.show(make('div', { class: 'screen' }, box), { back: () => settings('test'), key: name => {
     if (name !== 'up' && name !== 'down') return false;
@@ -720,10 +728,12 @@ function selfTest() {
       const how = motors ? await Promise.race([late, motors.playEffect('dual-rumble', { duration: 300, strongMagnitude: 0.6, weakMagnitude: 0.6 })]).catch(e => 'Error ' + (e ? e.message : '')) : 'ohne';
       pads.push(`${pad.id} (${FAMILIES[family]}, ${pad.mapping || 'ohne Zuordnung'}, ${pad.buttons.length} Tasten, Vibration: ${how})`);
     }
-    tell('Controller', pads.join(', ') || 'keiner. Drücke eine Taste an ihm und prüfe nochmal', pads.length ? 'good' : '');
+    const listed = Array.from(navigator.getGamepads()).filter(Boolean).map(pad => pad.id).join(', ');
+    tell('Controller', pads.join(', ') || `keiner${listed && ', der sich bewegt hat (der Fernseher nennt: ' + listed + ')'}. Drücke eine Taste an ihm und prüfe nochmal`, pads.length ? 'good' : '');
     const kept = await Shelf.act('copies', 'readonly', all => all.getAllKeys()).then(names => names.length > 0, () => false);
     tell('Speicher', kept ? 'Einstellungen bleiben erhalten' : 'Einstellungen können verloren gehen', kept ? 'good' : 'warn');
     tell('Bildwechsel', `${comma(await pictureRate(), 3)}-mal pro Sekunde`);
+    tell('Fertig', 'Jetzt fotografieren');
     Log.keep();
   };
   return [

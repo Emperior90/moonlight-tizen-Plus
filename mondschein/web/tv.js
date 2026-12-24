@@ -7,6 +7,10 @@ const TV = self.tizentvwasm;
 // Both appear here as functions of the same form, so a module doesn't notice the difference.
 const SOCKET_NAMES = ['create', 'bind', 'connect', 'close', 'recv', 'recvFrom', 'send', 'sendTo', 'poll', 'setSockOpt', 'getSockOpt'];
 
+// For the log: what a TV has that doesn't offer them in this way
+const lacks = found => (!TV ? 'no tizentvwasm' : !found ? 'missing, there is ' + Object.getOwnPropertyNames(TV).filter(name => /sock|track|source/i.test(name)).join(' ')
+  : 'without ' + SOCKET_NAMES.filter(name => typeof found[name] !== 'function').join(' '));
+
 function directSockets() {
   const found = TV && TV.SocketsHostBindings, out = {};
   if (!found) return null;
@@ -38,7 +42,8 @@ function scriptSockets(memory) {
   const address = at => new TV.NetAddress('af_inet', bytes.slice(at + 4, at + 8), bytes[at + 2] << 8 | bytes[at + 3]);
   const part = (at, length) => bytes.subarray(at, at + length);
   const receive = (fd, at, length) => attempt(() => S.recv(fd, part(at, length), 0));
-  const options = { 1: ['sol_socket', { 4: 'so_error', 6: 'so_broadcast', 8: 'so_rcvbuf' }], 6: ['ipproto_tcp', { 1: 'tcp_nodelay' }] };
+  const options = { 1: ['sol_socket', { 4: 'so_error', 6: 'so_broadcast', 8: 'so_rcvbuf', 9: 'so_keepalive' }],
+    6: ['ipproto_tcp', { 1: 'tcp_nodelay', 4: 'tcp_keepidle', 5: 'tcp_keepintvl', 6: 'tcp_keepcnt' }] };
   const option = (level, name) => options[level] && options[level][1][name];
   return {
     create: (family, kind) => attempt(() => S.create('af_inet', (kind & 15) === 1 ? 'sock_stream' : 'sock_dgram', kind & 2048 ? free : 0)),
@@ -62,7 +67,7 @@ function scriptSockets(memory) {
     setSockOpt: (fd, level, name, at) => attempt(() => {
       const known = option(level, name), value = view.getInt32(at, true);
       if (!known) return -1;
-      return S.setSockOpt(fd, options[level][0], known, known === 'so_rcvbuf' ? value : !!value);
+      return S.setSockOpt(fd, options[level][0], known, /buf|idle|intvl|cnt/.test(known) ? value : !!value);
     }),
     getSockOpt: (fd, level, name, at) => attempt(() => {
       const known = option(level, name);
@@ -84,7 +89,7 @@ async function startModule(module, pages, more, wish) {
     const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
     const sockets = way === 'direct' ? directSockets() : scriptSockets(memory);
     if (!sockets) {
-      report.push(way + ': missing');
+      report.push(`${way}: ${lacks(TV && (way === 'direct' ? TV.SocketsHostBindings : TV.SocketsManager))}`);
       continue;
     }
     try {

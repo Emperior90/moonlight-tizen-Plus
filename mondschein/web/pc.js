@@ -25,7 +25,7 @@ class Helper {
     const worker = this.worker = new Worker(this.name + '.js'), begun = performance.now();
     const other = text => {
       worker.terminate();
-      Log.say(`${this.name}: ${text}`);
+      Log.once(`${this.name}: ${text}`);
       if (this.forced) return this.failed('socket', text);
       this.forced = true;
       this.begin('script');
@@ -82,7 +82,16 @@ class PcWorker {
       if (reason) this.note(task.name, reason, text), task.broken(new PcError(reason, text));
       else if (result && result.trouble) this.note(task.name, result.trouble, result.text), task.done(result);
       else task.done(result);
+      if (this.aside && !this.waiting.size) this.helper.stop(), this.helper = null;
     }, (reason, text) => helper === this.helper && this.drop(reason, text));
+  }
+
+  // Somebody has left a start that isn't answered yet. Its connection may be dead, so nothing else shall wait behind it: from now
+  // on another one works. This one still hears whether the PC has started the game
+  leaveStart() {
+    if (![...this.waiting.values()].some(task => task.name === 'launch')) return this;
+    this.aside = true;
+    return Object.assign(new PcWorker(this.module), { timed: this.timed });
   }
 
   // Every task has its limit, and that counts from its turn on
