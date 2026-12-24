@@ -91,7 +91,12 @@ class PcWorker {
   leaveStart() {
     if (![...this.waiting.values()].some(task => task.name === 'launch')) return this;
     this.aside = true;
-    return Object.assign(new PcWorker(this.module), { timed: this.timed });
+    return Object.assign(new PcWorker(this.module), { timed: this.timed, left: this });
+  }
+
+  // The PC still works on a start that somebody has left. So it doesn't answer, and yet it is awake
+  get busy() {
+    return !!this.left && this.left.waiting.size > 0;
   }
 
   // Every task has its limit, and that counts from its turn on

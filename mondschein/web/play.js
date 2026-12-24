@@ -93,7 +93,7 @@ class Session {
     this.left = new Promise((_, broken) => (this.leave = () => {
       this.gone = true;
       if (this.errand && this.power !== 'sent') {
-        this.message = 'Abgebrochen. Der PC bleibt an.';
+        this.message = this.codecs ? 'Abgebrochen. Der PC bleibt an.' : 'Abgebrochen.';  // before its answer it may be off
         this.quits = !!this.stream && !this.wasThere;  // what only runs for the command needn't go on
       }
       broken(new Left());
@@ -176,7 +176,8 @@ class Session {
     }
     this.codecs = info.codecs;
     this.formats = wishedFormats(Settings.all, info.codecs);
-    this.running = this.wasThere = info.game === this.app.id;
+    this.running = info.game === this.app.id;
+    this.wasThere = !!info.game;
 
     this.tries = this.since = 0;
     for (;;) {
@@ -186,7 +187,7 @@ class Session {
       }
       const end = await this.once(this.running), next = this.judge(end);
       if (next === 'over') return;
-      const hint = 'Zurück bricht ab. Am PC läuft das Spiel weiter.';
+      const hint = this.errand && !this.wasThere ? undefined : 'Zurück bricht ab. Am PC läuft das Spiel weiter.';
       if (next === 'again') {
         if (this.total) this.begin('Zurück ins Spiel …', 0.3, hint);
         continue;
@@ -364,6 +365,7 @@ class Session {
     };
     this.begun = performance.now();
     Store.write('playing', { since: Date.now(), starts: true });
+    Log.keep();  // the TV may already kill the app when the player begins
     this.stream = new Stream({
       modules: App.modules, parent: document.body, rumble: new Rumble(s.rumble), family: s.family,
       ask: (task, more) => App.host.ask(task, more), tell: (what, more) => this.hear(what, more),

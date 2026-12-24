@@ -334,7 +334,7 @@ function home() {
       misses = 0;
     } catch (e) {
       // One lost answer doesn't mean that a PC is off
-      if (!state.here || misses++) Object.assign(state, { asked: true, here: false, game: 0, trouble: e.reason === 'refused' ? 'refused' : '' });
+      if (!App.host.busy && (!state.here || misses++)) Object.assign(state, { asked: true, here: false, game: 0, trouble: e.reason === 'refused' ? 'refused' : '' });
       else setTimeout(() => App.watching(), 1500);
     }
     busy = false;
@@ -435,13 +435,18 @@ function welcome() {
 function address() {
   const field = make('input', { class: 'choice field', type: 'text', value: App.ownAddress().replace(/\d+$/, ''), maxLength: 21, autocomplete: 'off', inputMode: 'decimal' });
   const text = make('p', null, 'Du findest sie am PC unter Einstellungen → Netzwerk und Internet → Eigenschaften, Zeile „IPv4-Adresse“.');
+  let asks = false;
   const check = async () => {
+    if (asks) return;  // the keyboard of the TV and the button may both say so
     const [, ip, port] = /^\s*(\d+\.\d+\.\d+\.\d+)(?::(\d+))?\s*$/.exec(field.value) || [];
     if (!ip) return void (text.textContent = 'Eine Adresse besteht aus vier Zahlen mit Punkten, zum Beispiel 192.168.1.20.');
+    asks = true;
     text.textContent = 'Ich frage nach …';
     // If the page gets no answer that it can read, the PC worker asks: the log then has its reason
     const http = +port || 47989, answered = found => (found.id ? { ip, id: found.id, name: found.name, http, https: found.https } : null);
     const pc = await glance(ip, http, 4000) || await App.loading.then(() => App.host.ask('info', { pc: { ip, http } })).then(answered, () => null);
+    asks = false;
+    if (!field.isConnected) return;  // somebody went back meanwhile
     if (!pc) return void (text.textContent = `Unter ${ip} antwortet kein Sunshine. Stimmt die Adresse, und ist der PC an?`);
     pairing(Object.assign(Pcs.all.find(one => one.id === pc.id) || {}, pc));
   };

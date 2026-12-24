@@ -77,7 +77,7 @@ Each of these cost somebody a long search, here or in another client.
 2. **Every PC has its own certificate of ours**, made when it is paired. Sunshine locks out a certificate that it has seen twice.
 3. **An unfinished start blocks the PC for ten seconds.** After an answer to `/launch` or `/resume` without a connection, the next
    start waits (`heldUntil`). That also counts for a start that somebody has left: its worker stays until the answer comes, and
-   another one does the rest (`leaveStart()` in `pc.js`).
+   another one does the rest (`leaveStart()` in `pc.js`). Until then the PC is busy and not asleep.
 4. **`ANNOUNCE` is never sent twice.** Everything before it may be repeated.
 5. **An interruption never ends the game.** `/cancel` only when somebody wants to quit.
 6. After every opening of the player, a new session number or a refused picture, **the next picture must be a complete one**.
@@ -122,6 +122,7 @@ gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/silence_test test/silence_test.c -
 /tmp/silence_test 1
 gcc -O2 -o /tmp/pace_test test/pace_test.c -lm && /tmp/pace_test   # how even the motion is
 node test/input_test.js
+NODE_PATH=../tests/node_modules CHROME=/path/to/chrome node test/page/cases.js   # the page with a made-up TV and PC
 ```
 
 `test/stand` runs the real worker scripts and modules on threads of Node with real sockets, against a PC with Sunshine:
