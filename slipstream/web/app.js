@@ -119,16 +119,16 @@ const App = {
 
   // The router may have given a PC another address. Its name is a cheap question, a look at the whole network is not
   async findAgain(pc, everywhere = true) {
-    let found = false;
-    const look = one => {
-      if (!one || one.id !== pc.id) return;
-      found = true;
-      Object.assign(pc, { ip: one.ip, http: one.http, https: one.https });
-      Pcs.save();
-    };
+    let found = null;
+    const look = one => one && one.id === pc.id && (found = found || one);
     if (pc.host) look(await glance(pc.host, pc.http, 4000));
     if (!found && everywhere && this.ownAddress()) await searchNetwork(this.ownAddress(), look, () => found, pc.http);
-    return found;
+    // A PC with a cable and Wi-Fi answers at two addresses. Then the one it had stays the right one
+    if (found && (found.ip === pc.ip || (await glance(pc.ip, pc.http, 2500) || {}).id !== pc.id)) {
+      Object.assign(pc, { ip: found.ip, http: found.http, https: found.https });
+      Pcs.save();
+    }
+    return !!found;
   },
 
   leave() {
@@ -397,8 +397,8 @@ function home() {
     App.changed();
     // The router may have given it another address since the last time, and this one to a thing that refuses
     if (state.trouble === 'other-pc' || !state.here) {
-      const everywhere = App.searched !== pc, { ip } = pc;
-      App.searched = pc;
+      const everywhere = App.searched !== pc && !!App.ownAddress(), { ip } = pc;
+      if (everywhere) App.searched = pc;
       App.findAgain(pc, everywhere).then(() => pc.ip !== ip && App.watching());
     }
     // Somebody may add a game at the PC while the app is open
@@ -454,7 +454,7 @@ async function powerQuestion(pc, begin) {
 
 function welcome() {
   const first = !Pcs.all.length, list = make('div', { class: 'found' }), text = make('p', null, 'Ich suche im Heimnetz nach deinem PC …');
-  const found = new Map();
+  const found = new Map(), pcs = () => new Set(found.values()).size;  // by address: a PC with a cable and Wi-Fi has two
   let stopped = false;
   const back = () => (first ? askToLeave() : home());
   const type = button('Adresse oder Name eingeben', () => (stopped = true, address()));
@@ -465,17 +465,17 @@ function welcome() {
   if (!own) return void (text.textContent = 'Der Fernseher ist mit keinem Netz verbunden, oder er verrät seine Adresse nicht. Die Adresse oder den Namen des PCs kannst du selbst eingeben.');
   const begun = performance.now();
   searchNetwork(own, pc => {
-    if (found.has(pc.id) || !list.isConnected) return;
+    if (found.has(pc.ip) || !list.isConnected) return;
     const known = Pcs.all.find(one => one.id === pc.id);
     const one = make('button', { class: 'choice', press: () => (stopped = true, pairing(Object.assign(known || {}, pc))) }, make('div', { class: 'name' }, pc.name || pc.ip),
       make('small', null, pc.ip + (known ? ' · schon gekoppelt' : '')), make('div', { class: 'go' }, known ? 'Neu koppeln' : 'Koppeln'));
-    found.set(pc.id, one);
+    found.set(pc.ip, pc.id);
     list.append(one);
-    text.textContent = found.size === 1 ? 'Diesen PC habe ich gefunden:' : 'Diese PCs habe ich gefunden:';
+    text.textContent = pcs() < found.size ? 'Ein PC mit Kabel und WLAN steht zweimal da. Nimm dann die Adresse des Kabels.' : found.size === 1 ? 'Diesen PC habe ich gefunden:' : 'Diese PCs habe ich gefunden:';
     if (found.size === 1 && UI.top.focus === type) UI.select(one);
   }, () => stopped).then(() => {
     if (stopped) return;
-    Log.say(`Suche im Heimnetz: ${found.size} PC nach ${comma((performance.now() - begun) / 1000)} s`);
+    Log.say(`Suche im Heimnetz: ${pcs()} PC nach ${comma((performance.now() - begun) / 1000)} s`);
     if (found.size) return;
     text.replaceChildren('Ich habe keinen PC gefunden. Läuft am PC ', make('b', null, 'Sunshine'), ', und ist er im selben Netz wie der Fernseher?');
   });
@@ -697,7 +697,7 @@ function lastGame() {
     ['Ergebnis', words[0], words[1]],
     ['Format', formatName(g) + ', ' + g.tone],
     ['Datenmenge', `${comma(g.mbits, 0)} von ${comma(g.bitrate / 1000, 0)} Mbit/s, kam mit ${comma(g.speed, 0)} Mbit/s an`],
-    ['Bilder', `${n(frames)} angekommen, ${n(g.shown)} gezeigt, ${n(p.lost)} verloren, ${n(p.skipped || 0)} vom PC und ${n(g.dropped)} vom Fernseher ausgelassen, ${n(p.asked)}-mal ein Vollbild nachbestellt`],
+    ['Bilder', `${n(frames)} angekommen${g.seconds > 60 ? ` (${comma(frames / g.seconds, 0)} pro Sekunde)` : ''}, ${n(g.shown)} gezeigt, ${n(p.lost)} verloren, ${n(p.skipped || 0)} vom PC und ${n(g.dropped)} vom Fernseher ausgelassen, ${n(p.asked)}-mal ein Vollbild nachbestellt`],
     ['Pakete', `${n(p.packets)}, davon ${n(p.missing)} verloren und ${n(p.repaired)} repariert`],
     ['Arbeit des PCs je Bild', `${comma(g.hostMs)} ms, höchstens ${comma(g.hostMaxMs)} ms`],
     pcRate && ['Bildwechsel', `PC ${comma(pcRate, 2)}-mal pro Sekunde` + (tvRate ? `, Fernseher ${comma(tvRate, 2)}-mal` : '') + (apart > 0.02 ? `. Darum kann es ${apart > 1 ? 'dauernd' : `etwa alle ${Math.round(1 / apart)} s kurz`} ruckeln` : ''), apart > 0.02 ? 'warn' : ''],
@@ -713,6 +713,8 @@ function lastGame() {
 // How a game went, in one sentence, whether that is good, and the data rate that would help
 function verdict(g) {
   const p = g.picture, all = (p.frames || 1) + p.lost, time = 1000 / g.fps, less = Math.max(40, Math.round(g.bitrate * 0.8 / 10000) * 10);
+  // Its screen changes 120 times per second, but it seems to show an app only 60 different pictures
+  if (g.fps > 60 && g.dropped / all > 0.2) return ['Dein Fernseher zeigt hier wohl nur 60 Bilder pro Sekunde. Mit 60 hat der PC weniger Arbeit.', 'warn'];
   if (p.lost >= 10 && p.lost / all >= 0.005) return ['Das WLAN hat viele Bilder verloren.', 'warn', less];
   if (p.refused >= 10 && p.refused / all >= 0.005) return ['Der Fernseher kam mit dem Bild nicht mit.', 'warn', less];
   if (g.hostMs > 0.75 * time) return [`Der PC brauchte ${comma(g.hostMs)} ms für jedes Bild und hat nur ${comma(time)} ms Zeit.`, 'warn'];
@@ -721,6 +723,9 @@ function verdict(g) {
     return ['Der Fernseher hat viele Bilder ausgelassen, die ankamen.' + (sound > 0.3 ? ' Der Ton kostet ihn viel Zeit. Mit Stereo wird das besser.' : ''), 'warn'];
   }
   if (g.sound.dry >= 10 && g.sound.dry * 20 > g.seconds) return ['Der Ton ist oft kurz ausgefallen. Mehr „Reserve beim Ton“ hilft (Einstellungen, Erweitert).', 'warn'];
+  // Now and then is normal: the clocks of PC and TV drift past each other
+  const every = Math.round(g.seconds / g.dropped);
+  if (g.dropped >= 10 && every < 10) return [`Der Fernseher hat ${every > 1 ? `etwa alle ${every} s` : 'jede Sekunde'} ein Bild ausgelassen. In ruhigen Schwenks kann das kurz ruckeln.`, 'warn'];
   return p.lost ? ['Fast alles lief glatt, die Verluste waren kaum zu sehen.', 'good'] : ['Kein Bild ging verloren.', 'good'];
 }
 

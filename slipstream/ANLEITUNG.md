@@ -28,7 +28,8 @@ installierte App entfernen darf, sag erst Nein: Dabei gehen beide verloren.
 
 ## 2. Zum ersten Mal starten
 
-1. Die App sucht deinen PC. Wähle ihn aus, oder gib seine Adresse oder seinen Namen selbst ein.
+1. Die App sucht deinen PC. Wähle ihn aus, oder gib seine Adresse oder seinen Namen selbst ein. Steht er zweimal da, ist er mit
+   Kabel und WLAN verbunden: Nimm die Adresse des Kabels. Du findest sie in Windows unter Netzwerk und Internet → Ethernet.
 2. Sie zeigt vier Zahlen. Öffne am PC `https://localhost:47990`, klicke auf „PIN“, tippe sie ein und gib dem Fernseher einen Namen.
 3. Wähle mit links und rechts ein Spiel und drücke OK. Mit runter kommst du zu „Favorit“, zum PC, zum Ausschalten und zu den
    Einstellungen.
@@ -54,11 +55,36 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
   dazu eine kleinere Auflösung: 1800p, 1440p, 1080p, 720p oder 480p.
 - **Den PC entlastet** eine kleinere Auflösung hier kaum. Dafür muss das Spiel selbst kleiner rechnen, zum Beispiel mit DLSS
   „Performance“.
-- **90 Bilder:** Der Fernseher zeigt 60 oder 120. Bei 90 ruckelt es darum leicht. Nimm 60 oder 120, wenn dein PC sie schafft.
+- **90 oder 120 Bilder:** Vermutlich zeigt der Fernseher aus einer App nur 60 verschiedene Bilder pro Sekunde, sicher ist das
+  nicht. Zum Ausprobieren muss auch der Bildschirm am PC auf 120 Hz stehen. Danach steht unter Einstellungen → „Letztes Spiel“, wie
+  viele Bilder der Fernseher ausgelassen hat. Ist es etwa die Hälfte, bleib bei 60, das spart dem PC Arbeit. Bei 90 ruckelt es immer
+  leicht.
 - **Voller Farbbereich:** bringt etwas feinere Abstufungen, wenn der Fernseher ihn versteht. Ob deiner das tut, zeigt erst der
   Versuch, und bei 10 Bit sieht man den Unterschied kaum. Werden dunkle Stellen schwarz oder das Bild blass, schalte ihn wieder aus.
 - Das alles kannst du auch im Spiel ändern: Menü → „Bild und Ton“, am Ende „Übernehmen“. Das Bild ist dabei kurz weg, das Spiel
   läuft weiter.
+
+**Bildeinstellungen am Fernseher:** Stelle sie ein, während ein HDR-Spiel läuft (Einstellungen → Alle Einstellungen → Bild →
+Experteneinstellungen). Hast du das für Moonlight Plus schon getan, schau nur kurz nach. Was der Spielemodus sperrt, lass so. Die
+Namen können leicht abweichen.
+
+| Einstellung | Für das Spielen |
+|---|---|
+| Bildmodus | Filmmaker oder Film, falls du wählen kannst |
+| Schärfe | 0 |
+| Kontrastverbesserer, Rauschunterdrückung, Energiesparen | Aus |
+| HDR-Dynamikkompression (HDR Tone Mapping) | Statisch |
+| Spitzenhelligkeit | Hoch |
+| Farbton | Warm2 |
+
+**HDR einmal abstimmen:** So behalten helle Lampen, Wolken und Feuer mehr Einzelheiten. Was du dafür am PC schon für Moonlight Plus
+eingestellt hast, gilt weiter.
+
+1. Schalte am PC HDR ein und starte in Slipstream den Desktop.
+2. Öffne dort die App „Windows HDR Calibration“ (kostenlos im Microsoft Store). Stelle ihre Muster nach dem Bild am Fernseher ein,
+   nicht nach Zahlen.
+3. Kommen weit mehr als 1.100 Nits heraus, nimm etwa 1.050. Heller wurde der S90C in Tests kaum.
+4. Trage diesen Wert als größte Helligkeit in den HDR-Einstellungen deiner Spiele ein.
 
 ## 5. Ton
 

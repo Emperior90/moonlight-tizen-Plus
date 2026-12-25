@@ -18,7 +18,7 @@ const CODECS = ['H.264', 'HEVC', 'AV1'];
 const CHOICES = {
   size: ['Auflösung', [[480, '480p', '854 × 480'], [720, '720p', '1280 × 720'], [1080, '1080p', '1920 × 1080'], [1440, '1440p', '2560 × 1440'], [1800, '1800p', '3200 × 1800'],
     [2160, '4K', '3840 × 2160, wie der Fernseher']]],
-  fps: ['Bilder pro Sekunde', [[30, '30'], [60, '60'], [90, '90', 'Der Fernseher zeigt 60 oder 120. Bei 90 ruckelt es darum leicht'], [120, '120']]],
+  fps: ['Bilder pro Sekunde', [[30, '30'], [60, '60'], [90, '90', 'Der Fernseher zeigt 60 oder 120. Bei 90 ruckelt es darum leicht'], [120, '120', 'Mehr Arbeit für den PC. Vermutlich zeigt der Fernseher in einer App nur 60 davon']]],
   mbits: ['Datenmenge', [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200].map(n => [n, n + ' Mbit/s'])],
   hdr: ['HDR', YES_NO],
   codec: ['Codec', [['auto', 'Automatisch', 'Nimmt AV1, wenn PC und Fernseher es können, sonst HEVC'], ['av1', 'AV1', 'Das beste Bild bei gleicher Datenmenge'],
@@ -350,12 +350,12 @@ class Session {
       if (why.reason !== 'refused' && pc.mac) {
         asleep = true;
         if (now - signalAt >= WAKE_EACH) wake();
-        // Perhaps the router gives it another address, and that only once it is awake
-        if (t - lookedAt > 12000) lookedAt = t, App.findAgain(pc);
         this.step(t < 90000 ? `Der PC wird geweckt … (${Math.round(t / 1000)} s)` : 'Der PC antwortet noch nicht. Ist Wake-on-LAN an, und startet Sunshine mit Windows?', 0.15 + Math.min(0.25, t / 200000));
       } else if (asleep) {
         this.step(`Der PC ist wach und startet Sunshine … (${Math.round(t / 1000)} s)`, 0.42);
       }
+      // Perhaps the router gives it another address, and that only once it is awake
+      if (asleep && t - lookedAt > 12000) lookedAt = t, App.findAgain(pc);
       await pause(1000);
     }
   }

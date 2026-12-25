@@ -342,7 +342,7 @@ const cases = {
     t.expect('a slip to the key beside it does not take the beginning of the address away', slip.typed === '192.168.1.30 ' && slip.pc === '192.168.1.30,,47989,Laptop', slip);
     // Later the router gives the PC another address
     const again = await t.do(async () => { const pc = { id: 'one', name: 'Spiele-PC', ip: '192.168.1.20', host: 'spiele-pc', http: 47989 }; Pcs.all = [pc]; net = { 'spiele-pc': ['Spiele-PC', '192.168.1.99', 'one'] }; asked.length = 0; const found = await App.findAgain(pc); return [found, pc.ip, asked.length]; });
-    t.expect('a PC with a name is found at its new address by one question', again[0] && again[1] === '192.168.1.99' && again[2] === 1, again);
+    t.expect('a PC with a name is found at its new address by one question, and one more to the old one', again[0] && again[1] === '192.168.1.99' && again[2] === 2, again);
     const other = await t.do(async () => { const pc = Pcs.all[0]; net = { 'spiele-pc': ['Anderer', '192.168.1.50', 'three'], '192.168.1.60': ['Spiele-PC', '192.168.1.60', 'one'] }; asked.length = 0; const found = await App.findAgain(pc); return [found, pc.ip]; });
     t.expect('… and not mistaken for another one that has the name now', other[0] && other[1] === '192.168.1.60', other);
   },
@@ -431,17 +431,21 @@ const cases = {
   // The router has given the PC another address. The old one belongs to a thing that refuses now, or to nobody
   async newAddress(t) {
     await t.until(() => App.host); await t.wait(700);
-    const begin = (host, net, old, watches, port = 47989) => t.do(([host, net, old, watches, port]) => {
+    const begin = (host, net, old, watches, port = 47989, own = '192.168.1.5') => t.do(([host, net, old, watches, port, own]) => {
       const xml = ([name, ip]) => `<root status_code="200"><hostname>${name}</hostname><uniqueid>${Pcs.active.id}</uniqueid><HttpsPort>47984</HttpsPort><LocalIP>${ip}</LocalIP></root>`;
-      Object.assign(window, { net, asked: [], begun: performance.now() }); App.ownAddress = () => '192.168.1.5'; App.searched = watches ? null : Pcs.active;
+      Object.assign(window, { net, asked: [], begun: performance.now() }); window.own = own; App.ownAddress = () => window.own; App.searched = watches ? null : Pcs.active;
       window.fetch = url => new Promise((done, no) => { const { hostname: name, port } = new URL(url); asked.push(name); setTimeout(() => (window.net[name] && +port === Pcs.active.http ? done({ text: () => Promise.resolve(xml(window.net[name])) }) : no(new TypeError('x'))), 10); });
       window.really = window.really || App.host.ask.bind(App.host); window.infos = 0; App.host.ask = (task, more) => { window.to = more && more.pc && more.pc.ip; infos += task === 'info'; return really(task, more); };
       sim.host = task => (task === 'info' && to !== '192.168.1.99' ? old : null); Object.assign(Pcs.active, { ip: '192.168.1.20', http: port }); if (host) Pcs.active.host = host; else delete Pcs.active.host;
       Object.assign(App.state, { asked: false, here: false, trouble: '' }); home(); if (!watches) App.watching = () => {}, setTimeout(() => (asked.length = 0), 350);
-    }, [host, net, old, watches, port]).then(() => t.wait(watches ? 0 : 400)), PC = { '192.168.1.99': ['PC', '192.168.1.99'] }, named = Object.assign({ 'spiele-pc': ['PC', '192.168.1.99'] }, PC), REFUSES = [10, 0, 'refused', 'refused 111'];
+    }, [host, net, old, watches, port, own]).then(() => t.wait(watches ? 0 : 400)), PC = { '192.168.1.99': ['PC', '192.168.1.99'] }, named = Object.assign({ 'spiele-pc': ['PC', '192.168.1.99'] }, PC), REFUSES = [10, 0, 'refused', 'refused 111'];
     await begin('spiele-pc', named, REFUSES, true); await t.until(() => App.state.here, 3000);
     const start = await t.do(() => [Pcs.active.ip, App.state.here, App.state.trouble, asked.join()]);
-    t.expect('something refuses at the old address: the start screen asks for the name and has the PC again', start.join(' ') === '192.168.1.99 true  spiele-pc', start);
+    t.expect('something refuses at the old address: the start screen asks for the name and has the PC again', start.join(' ') === '192.168.1.99 true  spiele-pc,192.168.1.20', start);
+    await begin('spiele-pc', Object.assign({ '192.168.1.20': ['PC', '192.168.1.20'] }, named), null); const both = await t.do(async () => [await App.findAgain(Pcs.active), Pcs.active.ip]);
+    t.expect('it answers at two addresses, by cable and by Wi-Fi: it stays at the one it had', both.join(' ') === 'true 192.168.1.20', both);
+    await begin('', PC, REFUSES, true, 47989, ''); await t.wait(400); const none = await t.do(() => { own = '192.168.1.5'; App.watching(); return asked.length; });
+    t.expect('the TV has no address of its own at first: it looks through the network as soon as it has one', none === 0 && await t.until(() => App.state.here && Pcs.active.ip === '192.168.1.99', 6000), [none, await t.do(() => [Pcs.active.ip, asked.length])]);
     await begin('spiele-pc', {}, REFUSES, true); await t.wait(500); const all = await t.do(() => asked.length); await t.do(() => { asked.length = 0; return App.watching(); }); await t.wait(500); const next = await t.do(() => asked.join());
     t.expect('nobody has the name: the whole network once, after that the name alone', all === 254 && next === 'spiele-pc', [all, next]);
     await begin('spiele-pc', { 'spiele-pc': ['PC', '192.168.1.20'] }, REFUSES, true); await t.wait(1500); const calm = await t.do(() => [infos, asked.length]);
@@ -457,15 +461,15 @@ const cases = {
     await t.do(() => {
       const xml = `<root status_code="200"><hostname>PC</hostname><uniqueid>${Pcs.active.id}</uniqueid><HttpsPort>47984</HttpsPort><LocalIP>192.168.1.99</LocalIP></root>`, really = App.host.ask.bind(App.host); let up = false, to; setTimeout(() => (up = true), 18000);
       window.asked = []; App.ownAddress = () => '192.168.1.5'; window.fetch = url => new Promise((done, no) => { asked.push(new URL(url).hostname); setTimeout(() => (up && /spiele-pc|\.99$/.test(new URL(url).hostname) ? done({ text: () => Promise.resolve(xml) }) : no(new TypeError('x'))), 10); });
-      App.host.ask = (task, more) => { to = more && more.pc && more.pc.ip; return really(task, more); }; sim.host = task => (task === 'info' && !(up && to === '192.168.1.99') ? [1500, 0, 'silent'] : null);
+      const begun = performance.now(); App.host.ask = (task, more) => { to = more && more.pc && more.pc.ip; return really(task, more); }; sim.host = task => (task !== 'info' || up && to === '192.168.1.99' ? null : performance.now() - begun < 8000 ? [1500, 0, 'silent'] : [10, 0, 'refused', 'refused 111']);
       Object.assign(Pcs.active, { ip: '192.168.1.20', host: 'spiele-pc' }); Object.assign(App.state, { asked: false, here: false, trouble: '' }); home(); App.watching = () => {};
     });
     await t.wait(300); await t.key('Enter'); const came = await t.until(() => document.body.classList.contains('streaming'), 42000), looks = await t.do(() => asked.filter(one => one === 'spiele-pc').length);
-    t.expect('the PC wakes slowly and has another address then: found by a later look', came && looks === 2, [came, looks, (await t.screen()).text]);
+    t.expect('the PC wakes slowly and has another address then, and something else refuses at the old one: found by a later look', came && looks === 2, [came, looks, (await t.screen()).text]);
   },
   // Sunshine can have the same name twice. The mark belongs to the name, so both lines have to say it
   async sameName(t) {
-    await t.wait(900); await games(t, ['Doppelt', 'Doppelt', 'Anderes']); await t.do(() => settings('games')); await t.wait(300);
+    await t.wait(900); await games(t, ['Doppelt', 'Doppelt', 'Anderes']); await t.do(() => settings('games')); await t.until(() => document.querySelectorAll('.list .choice').length === 4); await t.wait(300);
     const rows = () => t.do(() => [...document.querySelectorAll('.list .choice')].slice(1).map(one => one.innerText.trim().replace(/\s+/g, ' ')).join(', ')), before = await rows();
     await t.do(() => { const one = [...document.querySelectorAll('.list .choice')].filter(one => /Doppelt/.test(one.innerText))[1]; UI.select(one); one.press(); }); await t.wait(400); await t.do(() => { [...UI.top.root.querySelectorAll('.choice')].find(one => /^Ausgeblendet/.test(one.innerText.trim())).press(); }); await t.wait(200);
     const after = await rows(), at = await t.do(() => [...document.querySelectorAll('.list .choice')].indexOf(UI.top.focus));
@@ -555,6 +559,12 @@ const cases = {
     const lines = await t.do(names => names.map(name => { const title = headline(name, document.querySelector('.about h1')); return [Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight)), title.textContent === name]; }), names);
     t.expect('headlines with a hyphen take no more lines than they need', lines.join() === '2,true,2,true,1,true,1,true', lines);
   },
+  async twoWays(t) {
+    await t.until(() => App.host); await t.wait(700);
+    await t.do(() => { App.ownAddress = () => '192.168.1.5'; window.fetch = url => new Promise((done, no) => { const ip = new URL(url).hostname; setTimeout(() => (/\.(20|100)$/.test(ip) ? done({ text: () => Promise.resolve(`<root status_code="200"><hostname>PC</hostname><uniqueid>new</uniqueid><HttpsPort>47984</HttpsPort><LocalIP>${ip}</LocalIP></root>`) }) : no(new TypeError('x'))), 5); }); welcome(); });
+    await t.until(() => document.querySelectorAll('.found .choice').length > 1, 5000); await t.wait(800); const all = await t.do(() => [document.querySelector('.found').innerText, document.querySelector('.about p').innerText].join(' ').replace(/\s+/g, ' '));
+    t.expect('a PC with a cable and Wi-Fi: both ways are offered, with words that say which one is better', /192\.168\.1\.20\b/.test(all) && /192\.168\.1\.100\b/.test(all) && /Nimm dann die Adresse des Kabels/.test(all), all);
+  },
   async welcomeWords(t) {
     await t.wait(900); const seen = [];
     for (const n of [0, 1, 2]) {
@@ -581,7 +591,10 @@ const cases = {
       const show = one => { Store.write('last', Object.assign({ app: 'Spiel', breaks: 0 }, one)); return [verdict(one)[0], ...[...make('div', null, ...lastGame()).querySelectorAll('tr')].filter(row => /Bildwechsel|Arbeit des PCs|Bilder/.test(row.textContent)).map(row => row.textContent)].join(' | ').replace(/\u2060/g, ''); };
       return [show(addUp(part(60, 60, 9), part(120, 5, 5))), show(addUp(part(60, 60, 9), part(60, 5, 5)))];
     });
-    t.expect('another rate in the middle of a game: the times and the rate are those of the last part, the pictures those of both', /^Kein Bild/.test(g[0]) && /120,00-mal pro Sekunde, Fernseher 120,00-mal$/.test(g[0]) && !/ruckeln/.test(g[0]) && /5,0 ms, höchstens 10,0 ms/.test(g[0]) && /252\.000 angekommen/.test(g[0]) && /8,7 ms, höchstens 14,0 ms/.test(g[1]), g);
+    const half = await t.do(() => { const s = Store.read('last', null), one = (fps, share, ms) => verdict(Object.assign({}, s, { fps, hostMs: ms, dropped: s.picture.frames * share }))[0]; return [one(120, 0.5, 8), one(90, 0.33, 4), one(120, 0.02, 4), one(60, 0.5, 4), one(60, 0.004, 4), one(60, 0.0005, 4), one(120, 0.009, 4)]; });
+    t.expect('the TV leaves out half of 120 pictures: it says that 60 are enough', /wohl nur 60 Bilder/.test(half[0]) && /wohl nur 60 Bilder/.test(half[1]) && /viele Bilder ausgelassen/.test(half[2]) && /viele Bilder ausgelassen/.test(half[3]), half);
+    t.expect('… and it leaves out one every few seconds: no praise. One in half a minute is normal', /etwa alle 4 s ein Bild/.test(half[4]) && /^Kein Bild/.test(half[5]) && /etwa alle 2 s ein Bild/.test(half[6]), half.slice(4));
+    t.expect('another rate in the middle of a game: the times and the rate are those of the last part, the pictures those of both', /^Kein Bild/.test(g[0]) && /120,00-mal pro Sekunde, Fernseher 120,00-mal$/.test(g[0]) && !/ruckeln/.test(g[0]) && /5,0 ms, höchstens 10,0 ms/.test(g[0]) && /252\.000 angekommen \(65 pro Sekunde\)/.test(g[0]) && /8,7 ms, höchstens 14,0 ms/.test(g[1]), g);
   },
   // Losses before a change of the data rate are no reason to lower it once more
   async loweredRate(t) {
