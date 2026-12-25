@@ -10,6 +10,20 @@ const tracks = t => t.do(() => sim.log.filter(l => / track /.test(l)).map(l => (
 const starts = t => t.do(() => sim.log.filter(l => /ask launch/.test(l)).map(l => (/resume/.test(l) ? 'resume' : 'launch')).join(' '));
 const like400 = t => t.do(() => { sim.host = (task, { resume }) => task === 'launch' && !resume && sim.info.game ? [30, 0, 'pc-400', 'An app is already running on this host'] : null; });
 const press = (t, name) => t.do(name => { [...document.querySelectorAll('.choice')].find(one => one.innerText.trim() === name).press(); }, name);
+// Until nothing moves any more
+const still = async t => { while (await t.do(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(document.getAnimations().some(a => a.playState === 'running'))))))); };
+// The start screen with these games, and which one it shows: its slice, the words beside it and the line between them belong together
+const games = (t, names, running) => t.do(({ names, running }) => { Pcs.active.apps = names.map((name, i) => ({ id: 20 + i, name, hdr: true })); sim.info.game = running ? 20 + names.indexOf(running) : 0; return App.watching(); }, { names, running }).then(() => still(t));
+const shows = t => t.do(() => {
+  const words = e => e.textContent.trim().replace(/\s+/g, ' '), on = document.querySelector('.choice.on'), wide = document.querySelector('.tile.wide'), edge = document.querySelector('.edge').getBoundingClientRect(), name = words(wide.querySelector('.name'));
+  return { at: words(on.matches('.tile') ? on.querySelector('.name') : on), game: name, go: words(document.querySelector('.about .go')), line: words(document.querySelector('.state')),
+    fits: words(document.querySelector('.about h1')) === name && Math.abs(edge.left + 14 - wide.getBoundingClientRect().left) < 2 && /255, 98, 0/.test(getComputedStyle(document.querySelector('.edge')).backgroundColor) === on.matches('.tile') };
+});
+// The share of light dots at the place of an element: something else may lie over it
+const light = async (t, selector) => {
+  const clip = await t.do(selector => { const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect(); return { x, y, width, height }; }, selector), shot = (await t.page.screenshot({ clip })).toString('base64');
+  return t.do(async shot => { const image = new Image(); image.src = 'data:image/png;base64,' + shot; await image.decode(); const c = document.createElement('canvas'); c.width = image.width; c.height = image.height; const b = c.getContext('2d'); b.drawImage(image, 0, 0); const dots = b.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < dots.length; i += 4) n += dots[i] > 150; return n * 4 / dots.length; }, shot);
+};
 // The page for a typed address, whose PC the page itself can't read
 const typed = async (t, how) => {
   await t.wait(700);
@@ -109,6 +123,88 @@ const cases = {
     const colour = () => t.do(() => [...document.querySelector('.sky').getContext('2d').getImageData(24, 9, 1, 1).data].slice(0, 3).join());
     const first = await colour(); await t.key('ArrowRight'); await t.wait(1200); const second = await colour(); await t.key('ArrowLeft'); await t.wait(30); await t.key('ArrowRight'); await t.wait(30); await t.key('ArrowLeft'); await t.wait(1200);
     t.expect('… and changes with the game', first !== second && await colour() === first, [first, second, await colour()]);
+  },
+  // Through the games, to the ways at the bottom and back
+  async startKeys(t) {
+    await t.wait(900); await games(t, ['Eins', 'Zwei', 'Drei', 'Spiel 10', 'Spiel 2'], 'Zwei');
+    const way = async keys => { const out = []; let fine = true; for (const k of keys.split(' ')) { await t.key('Arrow' + k); await still(t); const r = await shows(t); out.push(r.at); fine = fine && r.fits; } return [out.join(' > '), fine]; };
+    const first = await shows(t), across = await way('Right Right Right Right Right Left Left'), down = await way('Down Down Right Right Right Right Left Up'), back = await way('Left Left Left Down Up');
+    t.expect('the running game is the first one, and OK goes back into it', first.at === 'Zwei' && first.fits && first.go === 'Weiterspielen' && /Läuft gerade/.test(first.line), first);
+    t.expect('left and right go through the games, sorted by their numbers', across[0] === 'Drei > Eins > Spiel 2 > Spiel 10 > Spiel 10 > Spiel 2 > Eins' && across[1], across);
+    t.expect('… down to the ways at the bottom, and up again to the same game', /^Spiel beenden > Spiel beenden > (\S.*) > PC ausschalten > Einstellungen > Einstellungen > PC ausschalten > Eins$/.test(down[0]) && down[1], down);
+    t.expect('… and from the first game', back[0] === 'Drei > Zwei > Zwei > Spiel beenden > Zwei' && back[1], back);
+    // The game ends at the PC while its button is chosen: the button goes, and the keys still have a place
+    await t.key('ArrowRight'); await t.key('ArrowDown'); await t.do(() => { sim.info.game = 0; return App.watching(); }); await still(t); const after = await shows(t);
+    t.expect('the running game ends while the button for that is chosen: the chosen game stays', after.at === 'Drei' && after.game === 'Drei' && after.fits && after.go === 'Starten', after);
+    // The PC has a new game that comes first in the list, while the keys are at the bottom
+    await t.key('ArrowDown'); await t.key('ArrowRight'); await t.do(() => { Pcs.active.apps = [{ id: 40, name: 'Aal', hdr: true }, ...Pcs.active.apps]; return App.watching(); }); await still(t); const later = await shows(t);
+    t.expect('the list changes while something else has the keys: the same game is still shown', later.at === 'PC ausschalten' && later.game === 'Drei' && later.fits, later);
+    await t.do(() => { sim.info.up = false; }); await t.until(() => /PC wecken/.test(document.querySelector('.bar').innerText), 20000); const asleep = await shows(t);
+    t.expect('the PC falls asleep: the same button wakes it, and OK on the game wakes and starts', asleep.at === 'PC wecken' && asleep.go === 'Wecken und starten' && /schläft/.test(asleep.line), asleep);
+    await t.do(() => { Pcs.active.apps = Pcs.active.apps.filter(app => app.name !== 'Drei'); return App.watching(); }); await still(t); await t.key('ArrowUp'); await still(t); const gone = await shows(t);
+    t.expect('the chosen game is gone from the list: another one takes its place', gone.game && gone.game !== 'Drei' && gone.fits && gone.at === gone.game, gone);
+  },
+  // Many quick presses, and a held key: what is shown at the end is what is chosen
+  async startQuick(t) {
+    await t.wait(900); await games(t, Array.from({ length: 14 }, (_, i) => 'Spiel ' + (i + 1)));
+    for (const k of 'Right Right Right Right Left Right Right Left Left Right Right Right Right Left'.split(' ')) await t.key('Arrow' + k), await t.wait(25);
+    await still(t); const quick = await shows(t); t.expect('fourteen presses within half a second', quick.at === 'Spiel 7' && quick.game === 'Spiel 7' && quick.fits, quick);
+    for (let i = 0; i < 12; i++) await t.page.keyboard.down('ArrowRight'), await t.wait(100); await t.page.keyboard.up('ArrowRight');
+    await still(t); const held = await shows(t); t.expect('a held key goes to the end and stays there', held.at === 'Spiel 14' && held.fits, held);
+    const places = await t.do(() => [...document.querySelectorAll('.tile')].filter(one => getComputedStyle(one).visibility !== 'hidden').map(one => one.querySelector('.name').textContent + (getComputedStyle(one.querySelector('.name')).visibility === 'hidden' ? '…' : '')).join());
+    t.expect('… with its four neighbours beside it, and one that only peeps out without its name', places === 'Spiel 9…,Spiel 10,Spiel 11,Spiel 12,Spiel 13,Spiel 14', places);
+  },
+  // A pointer: moving over the games changes nothing, a click chooses one, a click on the chosen one starts it
+  async pointer(t) {
+    await t.wait(900); await games(t, Array.from({ length: 9 }, (_, i) => 'Spiel ' + (i + 1)));
+    for (const k of 'Right Right Right'.split(' ')) await t.key('Arrow' + k); await still(t);
+    // The middle of a name on its strip, if nothing covers it
+    const place = name => t.do(name => { const one = [...document.querySelectorAll('.tile')].find(one => one.querySelector('.name').textContent === name), words = one.querySelector('.name'); if (getComputedStyle(words).visibility === 'hidden') return null; const box = words.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, top = document.elementFromPoint(x, y); return top && one.contains(top) ? [x, y] : null; }, name);
+    const places = []; for (const n of [3, 5, 6, 7]) places.push(await place('Spiel ' + n));
+    t.expect('every strip on the screen can be pointed at', (await shows(t)).at === 'Spiel 4' && places.every(Boolean), places);
+    for (let x = 20; x < 1900; x += 15) await t.page.mouse.move(x, 500);
+    const moved = await shows(t); t.expect('moving over the games chooses none', moved.at === 'Spiel 4' && moved.fits, moved);
+    await t.page.mouse.click(...(await place('Spiel 6'))); await still(t); const next = await shows(t);
+    t.expect('a click on a strip chooses that game and doesn’t start it yet', next.at === 'Spiel 6' && next.fits && !await t.do(() => Play.now), next);
+    await t.page.mouse.click(...(await place('Spiel 5'))); await still(t); const before = await shows(t);
+    t.expect('… on the left side as well', before.at === 'Spiel 5' && before.fits, before);
+    await t.page.mouse.click(1850, 1030); await t.wait(100); const beside = await shows(t);
+    t.expect('a click beside everything changes nothing', beside.at === 'Spiel 5' && beside.fits, beside);
+    for (let x = 900; x > 200; x -= 14) await t.page.mouse.move(x, 1026);
+    const below = await shows(t); t.expect('the buttons at the bottom are chosen by moving over them, and the line of the game goes out', below.game === 'Spiel 5' && below.at !== 'Spiel 5' && below.fits, below);
+    const go = await t.do(() => { const box = document.querySelector('.about .go').getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; });
+    await t.page.mouse.click(...go); await t.wait(300); t.expect('a click on “Starten” starts the game', await t.do(() => Play.now && Play.now.app.name) === 'Spiel 5', await t.screen());
+  },
+  // The PC no longer knows this TV, or another one answers at its address: OK mends that instead of failing to start a game
+  async lost(t) {
+    await t.wait(900); const as = (id, trouble) => t.do(({ id, trouble }) => { sim.host = task => (task === 'info' ? [10, { id, name: 'PC', mac: '', https: 47984, game: 0, paired: false, trouble }] : task === 'pair' ? [60000, 0, 'silent'] : null); return App.watching(); }, { id, trouble });
+    await as('x', 'unknown-here'); await still(t); const one = await shows(t);
+    t.expect('the PC doesn’t know this TV any more: OK pairs', one.go === 'Neu koppeln' && /kennt diesen Fernseher nicht/.test(one.line) && one.fits, one);
+    await t.key('Enter'); await t.wait(400); t.expect('… and the number for it comes', await t.until(() => document.querySelector('.pin') && /^\s*\d\s*\d\s*\d\s*\d\s*$/.test(document.querySelector('.pin').innerText), 3000), await t.screen());
+    await t.back(); await t.wait(400); await as('y', 'other-pc'); await still(t); const two = await shows(t); await t.key('Enter'); await t.wait(400); const { text } = await t.screen();
+    t.expect('another PC answers at its address: OK searches', two.go === 'PC suchen' && /antwortet ein anderer PC/.test(two.line) && /PC hinzufügen/.test(text), [two, text]);
+  },
+  // Sunshine sends a tiny grey picture if it has none
+  async tinyPicture(t) {
+    await t.wait(900);
+    const kept = await t.do(async () => {
+      const paint = async (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').fillRect(0, 0, w, h); return new Uint8Array(await (await new Promise(d => c.toBlob(d))).arrayBuffer()); };
+      const tiny = await Pictures.keep('x', 7, await paint(130, 180)), real = await Pictures.keep('x', 8, await paint(600, 900)), image = new Image(); image.src = real; await image.decode();
+      return [tiny, image.width + 'x' + image.height, await Pictures.url('x', 7)];
+    });
+    t.expect('the tiny picture that stands for none counts as none, a real one is kept at the size of the screen', kept[0] === '' && kept[1] === '600x800' && kept[2] === '', kept);
+  },
+  // The first screen of all: its words can be read whether no PC, one or two are found
+  async welcomeWords(t) {
+    await t.wait(900); const seen = [];
+    for (const n of [0, 1, 2]) {
+      await t.do(n => { Pcs.all = []; App.ownAddress = () => '192.168.1.5'; searchNetwork = async (own, found) => { for (let i = 0; i < n; i++) found({ id: 'pc' + i, name: 'RECHNER ' + i, ip: '192.168.1.2' + i }); }; welcome(); }, n); await t.wait(100); await still(t);
+      seen.push([n, +(await light(t, '.about h1')).toFixed(3), +(await light(t, '.about p')).toFixed(3), n ? +(await light(t, '.found .name')).toFixed(3) : 1, await t.do(() => document.querySelector('.about p').innerText)]);
+    }
+    t.expect('the words of the welcome screen are to be seen', seen.every(one => one[1] > 0.1 && one[2] > 0.02 && one[3] > 0.02) && /keinen PC gefunden/.test(seen[0][4]) && /Diesen PC/.test(seen[1][4]) && /Diese PCs/.test(seen[2][4]), seen);
+    const at = () => t.do(() => document.querySelector('.choice.on').innerText.trim().replace(/\s+/g, ' ')), way = [await at()];
+    for (const k of 'Right Down Up'.split(' ')) await t.key('Arrow' + k), await t.wait(80), way.push(await at());
+    t.expect('… and the keys reach every PC and the ways at the bottom', /^RECHNER 0/.test(way[0]) && /^RECHNER 1/.test(way[1]) && !/RECHNER/.test(way[2]) && /RECHNER/.test(way[3]), way);
   },
   async averages(t) {
     const g = await t.do(() => {

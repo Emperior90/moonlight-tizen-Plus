@@ -87,7 +87,7 @@ const Store = {
 const Shelf = {
   open() {
     return this.database = this.database || new Promise((done, broken) => {
-      const request = indexedDB.open('mondschein', 1);
+      const request = indexedDB.open('slipstream', 1);
       request.onupgradeneeded = () => ['copies', 'pictures'].forEach(name => request.result.createObjectStore(name));
       request.onsuccess = () => done(request.result);
       request.onerror = () => broken(request.error);
@@ -180,6 +180,7 @@ Pcs.reload();
 
 const Pictures = {
   urls: new Map(),
+  files: new Map(),  // address -> its file
 
   // The address of a stored picture; '' if the PC has none for this game, undefined if nobody asked it yet
   async url(pcId, appId) {
@@ -187,9 +188,14 @@ const Pictures = {
     if (!this.urls.has(key)) {
       const blob = await Shelf.act('pictures', 'readonly', all => all.get(key)).catch(() => undefined);
       if (blob === undefined) return undefined;
-      this.urls.set(key, blob ? URL.createObjectURL(blob) : '');
+      this.show(key, blob);
     }
     return this.urls.get(key);
+  },
+  show(key, blob) {
+    const url = blob ? URL.createObjectURL(blob) : '';
+    this.urls.set(key, url);
+    if (url) this.files.set(url, blob);
   },
 
   // Keeps a picture in the size in which the app shows it: a small file is there at once at the next start of the app
@@ -199,13 +205,15 @@ const Pictures = {
     if (data) {
       try {
         const image = await createImageBitmap(new Blob([data]));
+        // Sunshine sends a tiny grey one if it has none
+        if (image.width < 200) throw new Error('zu klein');
         const canvas = document.createElement('canvas');
-        canvas.width = 300;
-        canvas.height = 400;
-        const scale = Math.max(300 / image.width, 400 / image.height), w = image.width * scale, h = image.height * scale;
+        canvas.width = 600;
+        canvas.height = 800;
+        const scale = Math.max(600 / image.width, 800 / image.height), w = image.width * scale, h = image.height * scale;
         const brush = canvas.getContext('2d');
         brush.imageSmoothingQuality = 'high';
-        brush.drawImage(image, (300 - w) / 2, (400 - h) / 2, w, h);
+        brush.drawImage(image, (600 - w) / 2, (800 - h) / 2, w, h);
         image.close();
         blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.9));
       } catch (e) {
@@ -213,7 +221,7 @@ const Pictures = {
       }
     }
     await Shelf.act('pictures', 'readwrite', all => all.put(blob, key)).catch(e => Log.say('Bild nicht gespeichert: ' + e.message));
-    this.urls.set(key, blob ? URL.createObjectURL(blob) : '');
+    this.show(key, blob);
     return this.urls.get(key);
   },
 

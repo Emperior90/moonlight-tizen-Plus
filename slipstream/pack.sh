@@ -6,9 +6,9 @@ cd "$(dirname "$0")"
 version=$(sed -n 's/.*<widget .* version="\([0-9.]*\)".*/\1/p' config.xml)
 grep -q "VERSION = '$version'" web/app.js || { echo "config.xml says $version, web/app.js something else"; exit 1; }
 for name in audio control host video video-plain; do [ -f web/$name.wasm ] || { echo "web/$name.wasm is missing: run build.sh first"; exit 1; }; done
-out=$folder/Mondschein-$version.wgt
+out=$folder/Slipstream-$version.wgt
 rm -f "$out"
 zip -q -X -9 "$out" config.xml icon.png LICENSES.txt
-(cd web && zip -q -X -9 "$out" ./*)
+(cd web && zip -q -r -D -X -9 "$out" .)
 unzip -l "$out" | tail -1
 echo "$out"

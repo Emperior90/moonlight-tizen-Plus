@@ -3,7 +3,7 @@
 const { Worker } = require('worker_threads');
 const { execFileSync } = require('child_process');
 const fs = require('fs'), path = require('path');
-const web = path.join(__dirname, '../../web'), addon = path.join(process.env.STAND_TMP || '/tmp', 'mondschein-sockets.node');
+const web = path.join(__dirname, '../../web'), addon = path.join(process.env.STAND_TMP || '/tmp', 'slipstream-sockets.node');
 
 if (!fs.existsSync(addon) || fs.statSync(addon).mtimeMs < fs.statSync(__dirname + '/sockets.c').mtimeMs)
   execFileSync('gcc', ['-O2', '-shared', '-fPIC', '-I' + path.join(process.execPath, '../../include/node'), '-o', addon, __dirname + '/sockets.c'], { stdio: 'inherit' });

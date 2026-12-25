@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- The start screen in small: the chosen slice among the others, all cut at 12 degrees. Two slots of air and two cut corners make it an S -->
+  <path fill="#000" d="M0 0h512v512H0z"/>
+  <path fill="#211e1b" d="M-35.6,0 56.4,0 -52.4,512 -144.4,512zM564.4,0 656.4,0 547.6,512 455.6,512z"/>
+  <path fill="#332e2a" d="M70.4,0 162.4,0 53.6,512 -38.4,512zM458.4,0 550.4,0 441.6,512 349.6,512z"/>
+  <path fill="#ff6200" d="M236,0 444.4,0 417.8,125 237.8,125 226.6,178 406.6,178 348.4,452 276,512 67.6,512 94.2,387 274.2,387 285.4,334 105.4,334 163.6,60z"/>
+</svg>

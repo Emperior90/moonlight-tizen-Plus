@@ -4,7 +4,7 @@
 function make(tag, about, ...inside) {
   const element = document.createElement(tag);
   for (const [name, value] of Object.entries(about || {})) {
-    if (name === 'press' || name === 'look') element[name] = value;
+    if (name === 'press' || name === 'look' || name === 'stands') element[name] = value;
     else if (name in element && name !== 'style') element[name === 'class' ? 'className' : name] = value;
     else element.setAttribute(name, value);
   }
@@ -13,27 +13,87 @@ function make(tag, about, ...inside) {
 }
 
 const ICONS = {
-  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8"/>',
-  pc: '<rect x="2.8" y="4" width="18.4" height="12.2" rx="2.2"/><path d="M8.5 20h7M12 16.2V20"/>',
-  power: '<path d="M12 3.2v8.3M6.6 6.6a7.8 7.8 0 1 0 10.8 0"/>',
-  play: '<path d="M8 5.3v13.4l10.6-6.7z" fill="currentColor"/>',
-  stop: '<rect x="6" y="6" width="12" height="12" rx="2.4" fill="currentColor"/>',
-  leave: '<path d="M13.5 4H6.7A1.7 1.7 0 0 0 5 5.7v12.6A1.7 1.7 0 0 0 6.7 20h6.8M10 12h10.5M16.8 8.2l3.8 3.8-3.8 3.8"/>',
-  mouse: '<rect x="6.3" y="3" width="11.4" height="18" rx="5.7"/><path d="M12 6.8v3.4"/>',
-  keyboard: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.4"/><path d="M6.5 9.5h.1M10 9.5h.1M14 9.5h.1M17.5 9.5h.1M6.5 12.5h.1M17.5 12.5h.1M8.5 15h7"/>',
-  keys: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M9 15.5 12 8l3 7.5M10 13.2h4"/>',
-  chart: '<path d="M5 19.5v-6M10 19.5v-11M15 19.5v-8M20 19.5V4.5"/>',
-  rate: '<path d="M4 16.5a8.3 8.3 0 1 1 16 0M12 16.5l3.6-5.4"/>',
-  check: '<path d="M4.5 12.8 9.7 18 19.5 7"/>',
-  search: '<circle cx="10.6" cy="10.6" r="6.6"/><path d="m15.6 15.6 5 5"/>',
-  back: '<path d="M14.5 5 7.5 12l7 7"/>',
+  gear: '<path d="M2 7.5h20M2 16.5h20"/><path d="M13.5 3.5h5v8h-5zM5.5 12.5h5v8h-5z" fill="currentColor" stroke="none"/>',
+  power: '<path d="M12 2.5v9M6.3 6.4a8 8 0 1 0 11.4 0"/>',
+  play: '<path d="M7 4v16l13-8z" fill="currentColor" stroke="none"/>',
+  stop: '<path d="M5.5 5.5h13v13h-13z" fill="currentColor" stroke="none"/>',
+  leave: '<path d="M13 4H5v16h8M9.5 12H20M15.5 7l5 5-5 5"/>',
+  mouse: '<path d="M5.5 9.5a6.5 6.5 0 0 1 13 0v5a6.5 6.5 0 0 1-13 0zM12 3v7.5"/>',
+  keyboard: '<path d="M2.5 5.5h19v13h-19zM7 14.5h10M6.5 10h2M11 10h2M15.5 10h2"/>',
+  keys: '<path d="M3.5 3.5h17v17h-17zM8.5 16.5 12 7.5l3.5 9M10 13.2h4"/>',
+  chart: '<path d="M4.5 20v-6M9.5 20V9M14.5 20v-8M19.5 20V4"/>',
+  check: '<path d="M4 12.5 9.5 18 20 6.5"/>',
+  again: '<path d="M19.5 12a7.5 7.5 0 1 1-2.6-5.7"/><path d="M20.5 2.5v7h-7z" fill="currentColor" stroke="none"/>',
+  back: '<path d="M15 4.5 7.5 12l7.5 7.5"/>',
 };
 const icon = name => {
   const holder = document.createElement('span');
   holder.className = 'icon';
-  holder.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+  holder.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6">${ICONS[name]}</svg>`;
   return holder;
 };
+
+// ---- the cut: everything leans by 12 degrees, like the letters of the headlines ----
+
+const LEAN = Math.tan(12 * Math.PI / 180);
+const along = way => `translate3d(${way * LEAN}px,${-way}px,0)`;
+// Rows begin at the cut, so what stands lower begins further left. They all end at the same edge
+function slant(list) {
+  const rows = [...list.children].filter(one => one.matches('.choice, .row')), ways = rows.map(one => one.offsetTop + one.offsetHeight / 2);
+  rows.forEach((one, i) => (one.style.marginLeft = -ways[i] * LEAN + 'px'));
+}
+
+// Roughly how long a text is in the letters of the headlines, as a multiple of their size
+const extent = text => [...text].reduce((sum, one) => sum + (/[ijlI.:'’ ]/.test(one) ? 0.2 : /[frtJ1!-]/.test(one) ? 0.25 : /[mwMW]/.test(one) ? 0.6 : /[A-ZÄÖÜ]/.test(one) ? 0.4 : 0.35), 0);
+// A headline. Its lines follow the cut: the whole leans, and every word in it leans back. Long words and long names get smaller letters
+const headline = (text, title = make('h1')) => {
+  title.style.fontSize = Math.min(120, 490 / Math.max(...text.split(/[\s-]/).map(extent)), Math.sqrt(230000 / extent(text))) + 'px';
+  title.replaceChildren(...text.split(' ').flatMap((word, i) => [i ? ' ' : '', make('span', null, word)]));
+  return title;
+};
+
+// The two faces of a game. The chosen one shows its whole cover, or its first letter if there is none. All others show their name on the
+// colours of the cover, drawn out by the wind
+const cover = (name, url) => make('div', { class: 'cover', 'data-first': [...name][0] }, url && make('img', { class: 'picture', src: url }));
+const strip = name => make('div', { class: 'strip' }, make('div', { class: 'name', style: `--long:${860 / extent(name)}px` }, name));
+
+// The colours of a cover, only eight dots wide: the TV draws them out. None is brighter than what light letters can stand on
+const winds = new Map();
+function wind(url) {
+  if (!winds.has(url)) winds.set(url, blow(Pictures.files.get(url) || url).catch(e => Log.once('Farben eines Bildes: ' + e.message)));
+  return winds.get(url);
+}
+async function blow(picture) {
+  if (typeof picture === 'string') {
+    const url = picture;
+    picture = new Image();
+    picture.src = url;
+    await picture.decode();
+  }
+  const canvas = make('canvas', { class: 'wind', width: 8, height: 162 }), brush = canvas.getContext('2d', { willReadFrequently: true });
+  brush.drawImage(await createImageBitmap(picture, { resizeWidth: 8, resizeHeight: 162, resizeQuality: 'medium' }), 0, 0);
+  const dots = brush.getImageData(0, 0, 8, 162), { data } = dots, MOST = 0.1, real = value => (value / 255) ** 2.2;
+  for (let i = 0; i < data.length; i += 4) {
+    const light = 0.2126 * real(data[i]) + 0.7152 * real(data[i + 1]) + 0.0722 * real(data[i + 2]), less = (MOST / (MOST + light)) ** (1 / 2.2);
+    for (const k of [0, 1, 2]) data[i + k] *= less;
+  }
+  brush.putImageData(dots, 0, 0);
+  return canvas;
+}
+
+// The wake of the chosen game: the colours at the left side of its cover, drawn out until they are gone
+function wake(sky, colours) {
+  const brush = sky.getContext('2d'), { width: w, height: h } = sky, fade = brush.createLinearGradient(0, 0, w, 0);
+  fade.addColorStop(0, 'rgba(0,0,0,0)');
+  fade.addColorStop(1, '#000');
+  brush.globalCompositeOperation = 'copy';
+  brush.fillStyle = '#2b2622';
+  if (colours) brush.drawImage(colours, 0, 0, 1, h, 0, 0, w, h);
+  else brush.fillRect(0, 0, w, h);
+  brush.globalCompositeOperation = 'destination-in';
+  brush.fillStyle = fade;
+  brush.fillRect(0, 0, w, h);
+}
 
 // ---- layers: the screen, and above it what lies over it. The top one has the keys ----
 
@@ -50,6 +110,7 @@ const UI = {
     const layer = { root, back, key, closed, remote, focus: null, since: performance.now() };
     this.layers.push(layer);
     document.body.appendChild(root);
+    root.querySelectorAll('.slant').forEach(slant);
     this.select(first || this.choices(layer)[0]);
     return layer;
   },
@@ -85,6 +146,7 @@ const UI = {
     layer.focus = element || null;
     if (!element) return;
     element.classList.add('on');
+    layer.root.classList.toggle('lead', element.matches('.tile'));
     // A field that gets the focus of the browser opens the keyboard of the TV: that waits until somebody presses it
     if (element.tagName !== 'INPUT') element.focus({ preventScroll: true });
     else if (document.activeElement !== element) document.activeElement.blur();
@@ -92,18 +154,19 @@ const UI = {
     if (element.look) element.look();
   },
 
-  // Lists longer than the screen move by themselves: only as far as needed, or (data-rows) so that the chosen row stands on top
+  // Lists longer than the screen move by themselves, up along the cut, only as far as needed. In a list of values the chosen one
+  // stays about in the middle
   reveal(element) {
     const list = element.closest('.scroll');
     if (!list) return;
-    const inner = list.firstElementChild, height = list.clientHeight, margin = 120;
+    const inner = list.firstElementChild, height = list.clientHeight, margin = list.closest('.menu') ? 420 : 120;
     let top = 0, at = list.at || 0;
     for (let one = element; one && one !== inner; one = one.offsetParent) top += one.offsetTop;
-    if (list.dataset.rows) at = top - list.dataset.rows;
+    if (element === inner.querySelector('.choice')) at = 0;  // with the words above it
     else if (top - margin < at) at = top - margin;
     else if (top + element.offsetHeight + margin > at + height) at = top + element.offsetHeight + margin - height;
     list.at = Math.max(0, Math.min(inner.scrollHeight - height, at));
-    inner.style.transform = `translate3d(0,${-list.at}px,0)`;
+    inner.style.transform = along(list.at);
   },
 
   // To the nearest choice in the direction of the key. What lies straight ahead comes before what lies aside. `among` can leave
@@ -190,17 +253,19 @@ const Keys = {
       UI.hear('key', name, e.repeat);
     });
     // A pointer (the remote as a mouse, or a real one) chooses and presses as well. The touchpad of a controller moves it too: a
-    // touch by accident is too short to count
+    // touch by accident is too short to count. The games would run away below it: they wait for a click, which chooses one, and a
+    // click on the chosen one starts it
+    const under = e => { const one = e.target.closest && e.target.closest('.choice, .go'); return one && UI.top && UI.top.root.contains(one) && (one.stands || one); };
     let far = 0, before = 0;
     document.addEventListener('mousemove', e => {
       far = e.timeStamp - before < 300 ? far + Math.abs(e.movementX) + Math.abs(e.movementY) : 0;
       before = e.timeStamp;
-      const one = far > 20 && e.target.closest && e.target.closest('.choice');
-      if (one && UI.top && one !== UI.top.focus && UI.top.root.contains(one)) UI.select(one);
+      const one = far > 20 && under(e);
+      if (one && one !== UI.top.focus && !one.matches('.tile')) UI.select(one);
     });
     document.addEventListener('click', e => {
-      const one = e.target.closest && e.target.closest('.choice');
-      if (one && UI.top && UI.top.root.contains(one) && one.press && e.detail) UI.select(one), one.press();
+      const one = under(e), waits = one && one.matches('.tile:not(.wide)');
+      if (one && one.press && e.detail) UI.select(one), waits || one.press();
     });
   },
 };
@@ -289,7 +354,7 @@ function selection(title, values, now) {
       done(one);
     };
     const lines = values.map(one => make('button', { class: 'choice line', press: () => end(one) }, make('span', { class: 'words' }, one[1], one[2] && make('small', null, one[2])), one === now && icon('check')));
-    const layer = UI.open(make('div', { class: 'menu' }, make('h2', null, title), make('div', { class: 'scroll' }, make('div', null, lines))), {
+    const layer = UI.open(make('div', { class: 'menu' }, make('div', { class: 'scroll' }, make('div', { class: 'rows slant' }, make('h2', null, title), lines))), {
       back: () => end(), first: lines[values.indexOf(now)], key: name => name === 'left' && (end(), true),
     });
   });

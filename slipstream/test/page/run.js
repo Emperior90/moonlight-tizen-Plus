@@ -15,6 +15,7 @@ exports.main = async (scenarios, only) => {
     const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } }), page = await context.newPage(), out = [];
     const expect = (what, fine, seen = '') => { if (!fine) bad++; out.push(`  ${fine ? 'ok  ' : 'BAD '}${what}${fine && !process.env.LOUD ? '' : '   ' + (typeof seen === 'string' ? seen : JSON.stringify(seen))}`); };
     page.on('pageerror', e => expect('no error in the page', false, e.message));
+    page.on('response', r => r.status() === 404 && !/webapis/.test(r.url()) && expect('every file is there', false, r.url()));
     await page.addInitScript({ path: __dirname + '/fake.js' });
     await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);
     const t = { page, out, expect, wait: ms => page.waitForTimeout(ms), do: (f, a) => page.evaluate(f, a), key: k => page.keyboard.press(k),

@@ -1,4 +1,4 @@
-# Mondschein
+# Slipstream
 
 A game stream client written from scratch for one setup: a Samsung S90C (2023, Tizen 9) and a PC with
 [Sunshine](https://github.com/LizardByte/Sunshine). It is a normal web app for the TV, installs next to Moonlight Plus (the app
@@ -27,6 +27,7 @@ core/      what has to be fast or needs a library, in C: one file per module, no
 lib/       Mbed TLS (only the files that the modules use, unchanged)
 test/      tests without a TV
 config.xml what the TV has to know        build.sh  C -> web/*.wasm        pack.sh  everything -> one .wgt
+icon.png   drawn from icon.svg
 ```
 
 | Thread | Script | Module | Task |
@@ -68,6 +69,20 @@ packet to itself and gives the module the one that works. A worker that isn't re
 functions: another one takes its place and tries the other way first (`Helper` in `pc.js`). The names of these functions are the
 ones that Samsung's open compiler library uses. Samsung documents only the C++ headers above it, so a firmware could change them.
 
+### The look (`web/style.css`)
+
+A slipstream is what a car leaves behind it, and whoever drives there hardly needs any power. That is what this app does: the PC
+does the work, the TV follows. So the start screen is the grid before a race. Everything is a slice, cut at 12 degrees, the angle at
+which the letters of the headlines lean.
+
+- Orange means only one thing: here. That is the chosen thing, and what OK does with it.
+- The chosen game shows its whole cover. All others are strips in the colours of theirs, with their names. The slices lie under each
+  other, so a step moves them by one strip only, and hardly anything has to be painted.
+- Only place and opacity ever move, for at most a quarter of a second, and never during a stream. No blur, no shadows.
+- The smallest letters have 24 px on a screen of 1920 x 1080 (the log 18 px), and every text a contrast of at least 5 to 1.
+- The colours stand at the top of the file. Saira is for headlines and everything one can press, Titillium Web for the rest. Both
+  hold only the letters of western Europe: a game with others in its name gets those from the fonts of the TV.
+
 ## Rules that must not be broken
 
 Each of these cost somebody a long search, here or in another client.
@@ -101,7 +116,7 @@ Emscripten 7.0.5); the same version makes the same files again.
 
 ```
 CLANG=/path/to/clang ./build.sh     # C -> web/*.wasm
-./pack.sh [folder]                  # -> Mondschein-<version>.wgt
+./pack.sh [folder]                  # -> Slipstream-<version>.wgt
 ```
 
 ENet and Opus come from this repository (`../moonlight-common-c/enet`, `../opus`), Mbed TLS 3.6.8 (82e69999f911) lies in
@@ -130,9 +145,10 @@ NODE_PATH=../tests/node_modules CHROME=/path/to/chrome node test/page/cases.js  
 
 ## Licences and rights
 
-GPL 3.0 like the rest of the repository. The texts of the libraries are in `LICENSES.txt`, which the app carries with it: ENet (MIT),
-Opus (BSD), Mbed TLS (Apache 2.0). The protocol is the one of Moonlight and Sunshine, which are projects of their own; no code of
-Samsung is in here, and the app has nothing to do with Samsung or NVIDIA.
+GPL 3.0 like the rest of the repository. The licences of what it uses are in `LICENSES.txt`, which the app carries with it: ENet
+(MIT), Opus (BSD), Mbed TLS (Apache 2.0), and the fonts Saira and Titillium Web (SIL Open Font License 1.1). The protocol is the one
+of Moonlight and Sunshine, which are projects of their own; no code of Samsung is in here, and the app has nothing to do with Samsung
+or NVIDIA.
 
 ## Left out on purpose
 

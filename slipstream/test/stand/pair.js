@@ -6,7 +6,7 @@ const stand = require('./stand');
 const { HOST: ip, LOGIN: login } = process.env;
 if (!ip) throw new Error('Which PC? HOST=<address>');
 const ca = process.env.CERT && fs.readFileSync(process.env.CERT);
-const keep = process.env.KEEP || '/tmp/mondschein-pair.json';
+const keep = process.env.KEEP || '/tmp/slipstream-pair.json';
 
 const web = (method, path, body) => new Promise((done, fail) => {
   const request = https.request({ host: ip, port: 47990, path, method, auth: login, ca, checkServerIdentity: () => undefined, headers: { 'Content-Type': 'application/json' } }, answer => {
@@ -18,7 +18,7 @@ const web = (method, path, body) => new Promise((done, fail) => {
 exports.givePin = async pin => {
   for (let i = 0; i < 100; i++) {
     const { pairings } = await web('GET', '/api/pin');
-    if (pairings && pairings.length) return web('POST', '/api/pin', { pairing_id: pairings[pairings.length - 1].id || pairings[pairings.length - 1].pairing_id, pin, name: 'Mondschein' });
+    if (pairings && pairings.length) return web('POST', '/api/pin', { pairing_id: pairings[pairings.length - 1].id || pairings[pairings.length - 1].pairing_id, pin, name: 'Slipstream' });
     await new Promise(r => setTimeout(r, 50));
   }
   throw new Error('no pairing waits');
@@ -52,7 +52,7 @@ exports.paired = async host => {
     if (state.paired) return { pc, state };
   }
   const pc = { ip }, attempt = Math.random().toString(16).slice(2, 14);
-  const [mine] = await Promise.all([host.ask('pair', { pc, pin: '4711', name: 'Mondschein', attempt }), exports.givePin('4711')]);
+  const [mine] = await Promise.all([host.ask('pair', { pc, pin: '4711', name: 'Slipstream', attempt }), exports.givePin('4711')]);
   Object.assign(pc, mine);
   fs.writeFileSync(keep, JSON.stringify({ pc }));
   return { pc, state: await host.ask('info', { pc }) };

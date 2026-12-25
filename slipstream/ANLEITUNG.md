@@ -1,6 +1,6 @@
-# Mondschein: Kurzanleitung
+# Slipstream: Kurzanleitung
 
-Mondschein holt deine PC-Spiele auf den Fernseher. Die App steht neben Moonlight Plus und teilt nichts mit ihr. Du kannst also
+Slipstream holt deine PC-Spiele auf den Fernseher. Die App steht neben Moonlight Plus und teilt nichts mit ihr. Du kannst also
 jederzeit zurück.
 
 **Bisher lief sie nur auf einem Prüfstand und noch auf keinem Fernseher.** Der erste Test bei dir zeigt, was noch angepasst
@@ -11,7 +11,9 @@ werden muss. Er steht unten in Abschnitt 6.
 1. Ist Moonlight Plus schon auf dem Fernseher, ist der Entwicklermodus an. Sonst: Apps → App-Einstellungen öffnen, auf der
    Fernbedienung 1 2 3 4 5 drücken, den Entwicklermodus einschalten und die Adresse deines PCs eintragen. Danach die
    Einschalttaste halten, bis der Fernseher neu startet. Kurz drücken reicht nicht.
-2. Am PC in Apps2Samsung die Datei `Mondschein-1.0.0.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
+2. Am PC in Apps2Samsung die Datei `Slipstream-1.0.0.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
+3. Hast du die App schon unter ihrem ersten Namen „Mondschein“ installiert, lösche diese am Fernseher. Für ihn sind das zwei
+   verschiedene Apps. Kopple den PC in Slipstream neu.
 
 **Update:** Nimm „Install over installed version“, dann bleiben Einstellungen und Kopplung. Fragt das Programm, ob es die
 installierte App entfernen darf, sag erst Nein: Dabei gehen beide verloren.
@@ -28,7 +30,7 @@ installierte App entfernen darf, sag erst Nein: Dabei gehen beide verloren.
 
 1. Die App sucht deinen PC. Wähle ihn aus, oder gib seine Adresse selbst ein.
 2. Sie zeigt vier Zahlen. Öffne am PC `https://localhost:47990`, klicke auf „PIN“, tippe sie ein und gib dem Fernseher einen Namen.
-3. Wähle ein Spiel und drücke OK.
+3. Wähle mit links und rechts ein Spiel und drücke OK. Mit runter kommst du zum PC, zum Ausschalten und zu den Einstellungen.
 
 Danach merkt sich die App den PC. Ist er aus, weckt sie ihn. Dafür muss am PC Wake-on-LAN an sein.
 
@@ -76,7 +78,7 @@ bleiben die hinteren bei Stereo still.
 - Über das Menü schaltest du auch den PC aus. Das Spiel endet zuerst, und nach 1,5 Minuten geht der PC aus. So lange hat er Zeit,
   seinen Bildschirm zurückzustellen.
 - Reißt das WLAN kurz ab, verbindet sich die App von selbst wieder.
-- Gehst du kurz zu einer anderen App, bringt dich Mondschein danach zurück ins Spiel.
+- Gehst du kurz zu einer anderen App, bringt dich Slipstream danach zurück ins Spiel.
 
 ## 6. Der erste Test
 

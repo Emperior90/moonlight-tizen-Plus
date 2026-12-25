@@ -52,7 +52,7 @@ const App = {
     this.firmware = tv('Firmware', () => webapis.productinfo.getFirmware(), '');
     this.about = [tv('Modell', () => webapis.productinfo.getModel()), 'Tizen ' + tv('Version', () => tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version'), '?'),
       this.firmware, (/Chrome\/(\d+)/.exec(navigator.userAgent) || ['?'])[0]].filter(Boolean).join(' · ');
-    Log.say(`Mondschein ${VERSION} · ${this.about}`);
+    Log.say(`Slipstream ${VERSION} · ${this.about}`);
   },
 
   // The modules of the workers. The page fetches them once and hands them on
@@ -154,8 +154,7 @@ async function readFile(name) {
 }
 
 function fatal(e) {
-  UI.show(make('div', { class: 'screen' }, make('div', { class: 'center' }, make('h1', null, 'Die App kann nicht starten'),
-    make('p', null, 'Installiere sie bitte noch einmal. Der Fernseher meldet: ' + e.message), make('div', { class: 'answers' }, button('App beenden', App.leave)))), { back: App.leave });
+  UI.show(sheet('fatal', 'Die App kann nicht starten', [make('p', null, 'Installiere sie bitte noch einmal. Der Fernseher meldet: ' + e.message)], null, button('App beenden', App.leave)), { back: App.leave });
 }
 
 // ---- words ----
@@ -172,7 +171,7 @@ function day(when) {
   return days < 14 ? `vor ${days} Tagen` : new Date(when).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
 }
 
-const brand = () => make('div', { class: 'brand' }, make('div', { class: 'moon' }), 'Mondschein');
+const brand = () => make('div', { class: 'brand' }, make('i', { class: 'mark' }), 'Slipstream');
 function clock() {
   const shown = make('div', { class: 'clock' });
   const tick = () => {
@@ -184,83 +183,117 @@ function clock() {
   return shown;
 }
 
+// A screen built like the start screen: words on the left, slices beside them, and below what one can do
+const sheet = (kind, title, words, slices, ...answers) => make('div', { class: 'screen ' + kind }, make('div', { class: 'about' }, headline(title), ...words), slices,
+  make('div', { class: 'foot' }, make('div', { class: 'answers' }, ...answers), make('div', { class: 'bar' }, brand(), clock())));
+
 // ---- start screen ----
+
+const WIDE = 680, WORDS = 744;  // px: a whole cover, and the place for words beside it
 
 function home() {
   const pc = Pcs.active;
   if (!pc) return welcome();
   const { state } = App;
-  const title = make('h1'), line = make('div', { class: 'state' }), actions = make('div', { class: 'actions' });
-  const sky = make('canvas', { class: 'sky', width: 48, height: 19 }), shelf = make('div'), dot = make('i', { class: 'dot' });
-  const machine = button(pc.name || 'PC', () => settings('pc'), { kind: 'small' });
+  const title = make('h1'), line = make('div', { class: 'state' }), go = make('div', { class: 'go' }), words = make('div', { class: 'about' }, title, line, go);
+  const shelf = make('div', { class: 'shelf' }), sky = make('canvas', { class: 'sky', width: 48, height: 162 }), stage = make('div', { class: 'stage' }, sky, make('i', { class: 'edge' }));
+  const dot = make('i', { class: 'dot' }), actions = make('div', { class: 'actions' });
+  const machine = button(pc.name || 'PC', () => settings('pc')), power = button('', () => powerQuestion(pc, begin));
   machine.prepend(dot);
   const tiles = new Map();
-  let chosen = null, timer = 0, painted;
+  let chosen = null, timer = 0, painted = null;
 
   const order = () => {
     const when = app => (pc.played && pc.played[app.name] || { when: 0 }).when;
-    return (pc.apps || []).slice().sort((a, b) => (b.id === state.game) - (a.id === state.game) || when(b) - when(a) || a.name.localeCompare(b.name, 'de'));
+    return (pc.apps || []).slice().sort((a, b) => (b.id === state.game) - (a.id === state.game) || when(b) - when(a) || a.name.localeCompare(b.name, 'de', { numeric: true }));
+  };
+  // The chosen game shows its whole cover and has a place for words beside it, the others are strips. Each lies under its left neighbour:
+  // so a step moves them by one strip only, and the TV has nothing to paint. With more than five games the row goes sideways
+  const place = () => {
+    const all = [...shelf.children], n = all.length, at = Math.max(0, all.indexOf(tiles.get(chosen && chosen.id)));
+    const beside = Math.min(n - 1, n > 4 ? 4 : 3), step = (1920 - WORDS - WIDE) / Math.max(1, beside), left = at - Math.max(0, Math.min(at - 1, n - 1 - beside));
+    if (shelf.step !== step) shelf.style.setProperty('--strip', (shelf.step = step) + 'px');
+    all.forEach((one, i) => {
+      const from = one.x, x = one.x = (left + i - at) * step + (i < at ? step - WIDE : WORDS), jumps = from !== undefined && from < 0 !== x < 0;
+      const was = one.seen, seen = one.seen = x < 1920 + step && x + WIDE > -step, way = (x, opacity, offset) => ({ transform: `translate3d(${x}px,0,0)`, opacity, offset });
+      one.className = `choice tile${i === at ? ' wide' : i < at ? ' before' : ''}${i < at - left || i > at - left + beside ? ' beyond' : ''}${jumps || !was || !seen ? ' jumps' : ''}${one.matches('.on') ? ' on' : ''}`;
+      Object.assign(one.style, { zIndex: n - i, transform: `translate3d(${x}px,0,0)`, visibility: seen ? '' : 'hidden' });
+      if (one.way) one.way.cancel();
+      // To the other side of the words: it leaves on this side and comes in on that one
+      one.way = jumps && one.animate(x < 0 ? [way(from, 1, 0), way(from - 90, 0, 0.5), way(x + 90, 0, 0.5), way(x, 1, 1)] : [way(x - 90, 0, 0), way(x, 1, 1)], { duration: 180, easing: 'ease-out' });
+      if (seen && one.url && !one.windy) one.windy = true, wind(one.url).then(colours => colours && one.lastChild.prepend(colours));
+    });
+    words.x = left * step;
+    stage.style.transform = words.style.transform = `translate3d(${words.x}px,0,0)`;
   };
   const say = () => {
+    const away = state.asked && !state.here;
     dot.className = 'dot ' + (!state.asked ? '' : state.trouble ? 'bad' : state.here ? 'good' : 'warn');
-    line.textContent = '';
+    machine.lastChild.textContent = pc.name || 'PC';
+    power.lastChild.textContent = away ? 'PC wecken' : 'PC ausschalten';
+    line.textContent = go.textContent = '';
     if (!chosen) {
-      title.textContent = pc.name || 'Dein PC';
-      line.textContent = state.trouble ? 'Dieser Fernseher ist noch nicht gekoppelt.' : state.asked && !state.here ? 'Der PC ist aus oder nicht im Netz.' : 'Ich hole die Spiele vom PC …';
+      headline(pc.name || 'Dein PC', title);
+      line.textContent = state.trouble ? 'Dieser Fernseher ist noch nicht gekoppelt.' : away ? 'Der PC ist aus oder nicht im Netz.' : 'Ich hole die Spiele vom PC …';
       return;
     }
-    const played = pc.played && pc.played[chosen.name], runs = chosen.id === state.game;
-    title.textContent = chosen.name;
+    const played = pc.played && pc.played[chosen.name], runs = chosen.id === state.game, off = state.asked && pc.offUntil > Date.now();
+    headline(chosen.name, title);
     line.textContent = !state.asked ? (played ? past(played) : '')
       : state.trouble === 'refused' ? 'Der PC ist an, aber Sunshine läuft dort nicht.'
-        : pc.offUntil > Date.now() ? (pc.offKind === '/r' ? 'Der PC startet gerade neu.' : 'Der PC geht gerade aus. Danach weckt OK ihn wieder.')
-        : !state.here ? (!App.online() ? 'Der Fernseher hat gerade keine Netzwerkverbindung.' : pc.mac ? 'Der PC schläft. OK weckt ihn und startet das Spiel.' : 'Der PC antwortet nicht. Ist er an?')
+        : off ? (pc.offKind === '/r' ? 'Der PC startet gerade neu.' : 'Der PC geht gerade aus. Danach weckt OK ihn wieder.')
+        : away ? (!App.online() ? 'Der Fernseher hat gerade keine Netzwerkverbindung.' : pc.mac ? 'Der PC schläft.' : 'Der PC antwortet nicht. Ist er an?')
           : state.trouble === 'other-pc' ? `Unter der Adresse von ${pc.name || 'deinem PC'} antwortet ein anderer PC.`
-            : state.trouble ? 'Der PC kennt diesen Fernseher nicht mehr.'
-              : runs ? 'Läuft gerade am PC. OK bringt dich zurück ins Spiel.' : played ? past(played) : 'OK startet das Spiel';
+            : state.trouble ? 'Der PC kennt diesen Fernseher nicht\u00a0mehr.'
+              : runs ? 'Läuft gerade am PC.' : played ? past(played) : '';
+    if (runs && !state.trouble) line.prepend(make('i', { class: 'runs' }));
+    // What OK does. Nothing stands there while OK can't start a game
+    go.textContent = lost() || (state.trouble || off || away && !App.online() ? '' : away && pc.mac ? 'Wecken und starten' : runs ? 'Weiterspielen' : 'Starten');
+    go.stands = tiles.get(chosen.id);
   };
-  const past = ({ when, seconds }) => `Zuletzt ${day(when)}, insgesamt ${span(seconds)} gespielt`;
+  const past = ({ when, seconds }) => `Zuletzt ${day(when)}, insgesamt ${span(seconds).replace(/ (?=\S+$)/, '\u00a0')} gespielt`;  // the number stays with its unit
+  // The PC is there, but it isn't ours any more. Then OK mends that first
+  const lost = () => (!state.here ? '' : state.trouble === 'other-pc' ? 'PC suchen' : state.trouble ? 'Neu koppeln' : '');
+  const mend = () => (state.trouble === 'other-pc' ? welcome() : pairing(pc));
   const buttons = () => {
-    const running = (pc.apps || []).find(app => app.id === state.game);
-    const wanted = state.trouble === 'other-pc' ? 'search' : state.trouble && state.here ? 'pair' : state.game ? 'quit ' + (running ? running.name : '') : '';
+    const running = (pc.apps || []).find(app => app.id === state.game), wanted = !chosen && lost() || state.game && 'quit ' + (running ? running.id : '') || '';
     if (actions.dataset.shows === wanted) return;
     actions.dataset.shows = wanted;
     const had = UI.top && actions.contains(UI.top.focus);
-    actions.replaceChildren(...(wanted === 'pair' ? [button('Neu koppeln', () => pairing(pc), { kind: 'main' })]
-      : wanted === 'search' ? [button('PC suchen', welcome, { kind: 'main' })]
-      : wanted ? [button((running ? running.name : 'Laufendes Programm') + ' beenden', () => quitGame(pc, running), { image: 'stop' })] : []));
-    if (had) UI.select(null);
+    actions.replaceChildren(...(!wanted ? [] : [wanted === lost() ? button(wanted, mend)
+      : button(running ? 'Spiel beenden' : 'Laufendes Programm beenden', () => quitGame(pc, running), { image: 'stop' })]));
+    if (had) UI.select(chosen && tiles.get(chosen.id));
   };
   const paint = url => {
     if (url === painted) return;
     painted = url;
     clearTimeout(timer);
     sky.classList.remove('seen');
-    if (!url) return;
-    timer = setTimeout(() => {
-      const image = new Image();
-      image.onload = () => {
-        if (!sky.isConnected || url !== painted) return;
-        const brush = sky.getContext('2d'), h = 48 / image.width * image.height;
-        brush.drawImage(image, 0, (19 - h) * 0.3, 48, h);
-        sky.classList.add('seen');
-      };
-      image.src = url;
+    timer = setTimeout(async () => {
+      const colours = url && await wind(url);
+      if (url !== painted) return;
+      wake(sky, colours);
+      sky.classList.add('seen');
     }, 180);
   };
   const tile = app => {
     let one = tiles.get(app.id);
     if (!one) {
-      tiles.set(app.id, one = make('button', { class: 'choice tile', press: () => begin(app) }, make('div', { class: 'name' }, app.name)));
+      tiles.set(app.id, one = make('button', { class: 'choice tile' }, cover(app.name), strip(app.name)));
       Pictures.url(pc.id, app.id).then(url => url && App.pictureCame(app, url));
     }
+    one.press = () => (lost() ? mend() : begin(app));
     one.look = () => {
+      const all = [...shelf.children], from = all.indexOf(tiles.get(chosen && chosen.id)), to = all.indexOf(one);
       chosen = app;
+      place();
       say();
-      paint(Pictures.urls.get(pc.id + '/' + app.id));
+      const at = x => `translate3d(${words.x + x}px,0,0)`;
+      if (from !== to) words.animate({ opacity: [0, 1], transform: [at(from > to ? -48 : 48), at(0)] }, { duration: 180, easing: 'ease-out' });
+      paint(one.url);
     };
-    const sign = one.querySelector('.runs');
-    if (app.id === state.game && !sign) one.append(make('div', { class: 'runs' }, 'Läuft'));
+    const name = one.querySelector('.name'), sign = one.querySelector('.runs');
+    if (app.id === state.game && !sign) name.prepend(make('i', { class: 'runs' }));
     else if (app.id !== state.game && sign) sign.remove();
     return one;
   };
@@ -297,30 +330,37 @@ function home() {
     if (!screen.isConnected) return;
     const list = order(), open = UI.top.root === screen, now = open && UI.top.focus;
     for (const [id, one] of tiles) if (!list.some(app => app.id === id)) one.remove(), tiles.delete(id);
+    shelf.classList.toggle('new', !shelf.firstChild);  // the first ones drive in
     const all = list.map(tile);
     if (all.some((one, i) => shelf.children[i] !== one)) shelf.append(...all);
-    buttons();
-    const gone = chosen && !list.includes(chosen);
-    if (gone) chosen = list.find(app => app.id === chosen.id) || null;
+    if (chosen && !list.includes(chosen)) chosen = list.find(app => app.id === chosen.id) || null;
+    place();
     if (!chosen && list.length && !open) UI.layers[0].focus = shelf.firstElementChild;  // behind a question
     else if (!chosen && list.length) UI.select(shelf.firstElementChild);
     else if (now) UI.select(now.isConnected ? now : chosen && tiles.get(chosen.id));
+    buttons();
     say();
   };
   App.pictureCame = (app, url) => {
     const one = tiles.get(app.id);
-    if (!one || one.querySelector('.picture')) return;
-    one.append(make('img', { class: 'picture', src: url }));
-    const sign = one.querySelector('.runs');
-    if (sign) one.append(sign);
-    if (chosen === app) paint(url);
+    if (!one || one.url) return;
+    one.url = url;
+    one.firstChild.append(make('img', { class: 'picture', src: url }));
+    place();
+    if (chosen && chosen.id === app.id) paint(url);
   };
 
-  const power = button('', () => powerQuestion(pc, begin), { image: 'power', kind: 'small round' });
-  const screen = make('div', { class: 'screen' }, sky, make('div', { class: 'dusk' }),
-    make('div', { class: 'bar' }, brand(), machine, power, button('', () => settings(), { image: 'gear', kind: 'small round' }), clock()),
-    make('div', { class: 'about' }, title, line, actions), make('div', { class: 'shelf scroll', 'data-rows': 26 }, shelf));
-  UI.show(screen, { back: askToLeave, closed: () => clearInterval(watch) });
+  const screen = make('div', { class: 'screen' }, shelf, stage, words, make('div', { class: 'foot' }, actions,
+    make('div', { class: 'bar' }, machine, power, button('Einstellungen', () => settings()), brand(), clock())));
+  UI.show(screen, { back: askToLeave, closed: () => clearInterval(watch), key: name => {
+    // The slices overlap, so their order counts and not their place. Up from the ways below always leads back to the chosen one
+    const at = UI.top.focus, inside = shelf.contains(at), next = name === 'left' ? at.previousElementSibling : name === 'right' ? at.nextElementSibling : null;
+    if (inside && name === 'down') return UI.select(UI.choices(UI.top).find(one => !shelf.contains(one))), true;
+    if (inside && (name === 'left' || name === 'right')) return next && UI.select(next), true;
+    if (inside || name !== 'up' || !chosen) return false;
+    UI.select(tiles.get(chosen.id));
+    return true;
+  } });
   App.changed();
 
   // Asks the PC now and again how it is
@@ -365,7 +405,7 @@ function home() {
 }
 
 async function askToLeave() {
-  if (await question('Mondschein beenden?', '', [['Beenden', true], ['Bleiben', false]])) App.leave();
+  if (await question('Slipstream beenden?', '', [['Beenden', true], ['Bleiben', false]])) App.leave();
 }
 
 async function quitGame(pc, app) {
@@ -410,8 +450,7 @@ function welcome() {
   const back = () => (first ? askToLeave() : home());
   const type = button('Adresse selbst eingeben', () => (stopped = true, address()));
   const again = button('Nochmal suchen', () => (stopped = true, welcome())), test = button('Diagnose', () => (stopped = true, settings('test')));
-  UI.show(make('div', { class: 'screen' }, make('div', { class: 'bar' }, brand(), clock()),
-    make('div', { class: 'center' }, make('h1', null, first ? 'Willkommen' : 'PC hinzufügen'), text, list, make('div', { class: 'answers' }, again, type, test))), { back, closed: () => (stopped = true) });
+  UI.show(sheet('welcome', first ? 'Willkommen' : 'PC hinzufügen', [text], list, again, type, test), { back, closed: () => (stopped = true) });
   UI.select(type);
   const own = App.ownAddress();
   if (!own) return void (text.textContent = 'Der Fernseher ist mit keinem Netz verbunden, oder er verrät seine Adresse nicht. Die Adresse des PCs kannst du selbst eingeben.');
@@ -419,7 +458,8 @@ function welcome() {
   searchNetwork(own, pc => {
     if (found.has(pc.id) || !list.isConnected) return;
     const known = Pcs.all.find(one => one.id === pc.id);
-    const one = button(pc.name || pc.ip, () => (stopped = true, pairing(Object.assign(known || {}, pc))), { image: 'pc', note: pc.ip + (known ? ' · schon gekoppelt, neu koppeln' : '') });
+    const one = make('button', { class: 'choice', press: () => (stopped = true, pairing(Object.assign(known || {}, pc))) }, make('div', { class: 'name' }, pc.name || pc.ip),
+      make('small', null, pc.ip + (known ? ' · schon gekoppelt' : '')), make('div', { class: 'go' }, known ? 'Neu koppeln' : 'Koppeln'));
     found.set(pc.id, one);
     list.append(one);
     text.textContent = found.size === 1 ? 'Diesen PC habe ich gefunden:' : 'Diese PCs habe ich gefunden:';
@@ -452,8 +492,7 @@ function address() {
   };
   field.press = () => (field.focus(), field.click());
   field.done = () => (field.blur(), check());
-  UI.show(make('div', { class: 'screen' }, make('div', { class: 'bar' }, brand(), clock()), make('div', { class: 'center' }, make('h1', null, 'Adresse des PCs'), text, field,
-    make('div', { class: 'answers' }, button('Verbinden', check, { kind: 'main' }), button('Zurück', welcome)))), { back: welcome });
+  UI.show(sheet('address', 'Adresse des\u00a0PCs', [text], make('div', { class: 'slab' }, field), button('Verbinden', check), button('Zurück', welcome)), { back: welcome, first: field });
   field.press();
 }
 
@@ -468,15 +507,14 @@ async function pairing(pc) {
     App.host.drop('left');
     Pcs.active ? home() : welcome();
   };
-  UI.show(make('div', { class: 'screen' }, make('div', { class: 'bar' }, brand(), clock()), make('div', { class: 'center' },
-    make('h1', null, `Mit ${pc.name || pc.ip} koppeln`), make('div', { class: 'pin' }, pin),
-    make('p', null, 'Öffne am PC im Browser die Seite von Sunshine: ', make('b', null, 'https://localhost:47990'), '. Klicke dort auf ', make('b', null, 'PIN'), ', tippe diese vier Zahlen ein und gib dem Fernseher einen Namen.'),
+  UI.show(sheet('pairing', `Mit ${pc.name || pc.ip} koppeln`, [
+    make('p', null, 'Öffne am PC im Browser die Seite von Sunshine: ', make('b', null, 'https://localhost:47990'), '. Klicke dort auf ', make('b', null, 'PIN'), ', tippe diese vier Zahlen ein und gib dem Fernseher einen\u00a0Namen.'),
     make('p', null, 'Das ist nur einmal nötig. Danach geht es hier von selbst weiter.'),
-    make('div', { class: 'answers' }, button('Abbrechen', leave)))), { back: leave });
+  ], make('div', { class: 'pin' }, [...pin].map(digit => make('span', null, digit))), button('Abbrechen', leave)), { back: leave });
   const begun = performance.now();
   try {
     await App.loading;
-    const keys = await App.host.ask('pair', { pc, pin, name: 'Mondschein', attempt });
+    const keys = await App.host.ask('pair', { pc, pin, name: 'Slipstream', attempt });
     if (over) return;
     over = true;
     Pcs.put(Object.assign(pc, keys, { apps: pc.apps || [] }));
@@ -544,16 +582,18 @@ function settings(section = 'picture') {
     ]],
     last: ['Letztes Spiel', () => lastGame()],
     test: ['Diagnose', () => selfTest()],
-    about: ['Über', () => [make('div', { class: 'hint' }, `Mondschein ${VERSION}. Freie Software unter der GNU GPL Version 3, ohne jede Garantie.`),
+    about: ['Über', () => [make('div', { class: 'hint' }, `Slipstream ${VERSION}. Freie Software unter der GNU GPL Version 3, ohne jede Garantie.`),
       make('div', { class: 'hint' }, 'Enthält ENet (MIT), Mbed TLS (Apache 2.0) und Opus (BSD). Das Protokoll stammt von Moonlight und Sunshine. Beide sind eigenständige Projekte: Die App gehört weder zu ihnen noch zu Samsung oder NVIDIA.'),
+      make('div', { class: 'hint' }, 'Die Schriften Saira und Titillium Web stehen unter der SIL Open Font License.'),
       make('div', { class: 'hint' }, 'Die Lizenztexte liegen der App bei (Datei LICENSES.txt).')]],
   };
-  const list = make('div'), box = make('div', { class: 'list scroll' }, list), side = make('div', { class: 'side' }, make('h1', null, 'Einstellungen'));
+  const list = make('div', { class: 'rows slant' }), box = make('div', { class: 'list scroll' }, list), side = make('div', { class: 'side' }, make('h1', null, 'Einstellungen'));
   const entries = {};
   let now = section;
   const draw = () => {
     const at = [...list.children].indexOf(UI.top && UI.top.focus);
     list.replaceChildren(...sections[now][1]().filter(Boolean));
+    slant(list);
     if (at >= 0) UI.select(list.children[at] && list.children[at].classList.contains('choice') ? list.children[at] : list.querySelector('.choice'));
   };
   settings.draw = draw;
@@ -570,7 +610,7 @@ function settings(section = 'picture') {
   }
   entries[now].classList.add('here');
   const back = () => (list.contains(UI.top.focus) ? UI.select(entries[now]) : home());
-  UI.show(make('div', { class: 'screen' }, make('div', { class: 'bar' }, brand(), clock()), make('div', { class: 'page' }, side, box)), { back, first: entries[now],
+  UI.show(make('div', { class: 'screen' }, make('div', { class: 'page' }, side, box), make('div', { class: 'bar' }, brand(), clock())), { back, first: entries[now],
     // To the right always leads into the section and to the left back to the list of sections, however far up or down they are.
     // Up and down stay on their side
     key: name => {
@@ -630,7 +670,7 @@ async function pcMenu(pc) {
 
 // ---- what the app tells about itself ----
 
-const table = rows => make('table', { class: 'facts' }, make('tbody', null, rows.filter(Boolean).map(([name, value, kind]) => make('tr', null, make('td', null, name), make('td', { class: kind || '' }, value)))));
+const table = rows => make('table', { class: 'facts' }, make('tbody', null, rows.filter(Boolean).map(([name, value, kind]) => make('tr', null, make('td', null, name), make('td', { class: kind || '' }, String(value).replace(/-mal/g, '-\u2060mal'))))));  // "3-mal" stays in one line
 
 function lastGame() {
   const g = Store.read('last', null);
@@ -742,7 +782,7 @@ function selfTest() {
     Log.keep();
   };
   return [
-    make('div', { class: 'pair' }, button('Fernseher prüfen', () => run().catch(e => tell('Fehler', e.message, 'bad'))), button('Protokoll zeigen', logScreen)),
+    make('div', { class: 'row pair' }, button('Fernseher prüfen', () => run().catch(e => tell('Fehler', e.message, 'bad'))), button('Protokoll zeigen', logScreen)),
     make('div', { class: 'hint' }, 'Die Prüfung zeigt in ein paar Sekunden, was der Fernseher der App erlaubt. Im Protokoll steht, was die App zuletzt getan hat: Ein Foto davon hilft bei der Fehlersuche.'), holder,
   ];
 }

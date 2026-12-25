@@ -57,8 +57,8 @@ EXPORT int identity_new(void) {
   mbedtls_x509write_crt_set_subject_key(&c, &key);
   mbedtls_x509write_crt_set_issuer_key(&c, &key);
   r = mbedtls_x509write_crt_set_serial_raw(&c, serial, sizeof serial);
-  if (!r) r = mbedtls_x509write_crt_set_subject_name(&c, "CN=Mondschein");
-  if (!r) r = mbedtls_x509write_crt_set_issuer_name(&c, "CN=Mondschein");
+  if (!r) r = mbedtls_x509write_crt_set_subject_name(&c, "CN=Slipstream");
+  if (!r) r = mbedtls_x509write_crt_set_issuer_name(&c, "CN=Slipstream");
   if (!r) r = mbedtls_x509write_crt_set_validity(&c, "20200101000000", "20500101000000");
   if (!r) r = mbedtls_x509write_crt_pem(&c, work, 8192, rng, 0);
   mbedtls_x509write_crt_free(&c);

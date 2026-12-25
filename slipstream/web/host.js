@@ -104,7 +104,7 @@ const TASKS = {
   info({ pc, patience }) {
     if (pc.certificate) {
       try {
-        return state(secure(pc, '/serverinfo?uniqueid=mondschein', patience || 4000, patience ? Math.min(patience, 2000) : 2000));
+        return state(secure(pc, '/serverinfo?uniqueid=slipstream', patience || 4000, patience ? Math.min(patience, 2000) : 2000));
       } catch (e) {
         if (!['tls', 'other-pc', 'unknown-here', 'refused'].includes(e.reason)) throw e;
         const open = state(ask(pc.ip, pc.http || HTTP, false, '/serverinfo', 4000));
@@ -166,7 +166,7 @@ const TASKS = {
     const key = random(16), number = new DataView(random(4).buffer).getInt32(0) & 0x7fffffff;
     const sound = { 2: 0x3, 6: 0x3f, 8: 0x63f }[order.channels] << 16 | order.channels;
     const query = [
-      'uniqueid=mondschein', resume ? '' : `appid=${app}`, `mode=${order.width}x${order.height}x${order.fps}`, `sops=${order.adapt ? 1 : 0}`,
+      'uniqueid=slipstream', resume ? '' : `appid=${app}`, `mode=${order.width}x${order.height}x${order.fps}`, `sops=${order.adapt ? 1 : 0}`,
       `rikey=${hex(key)}`, `rikeyid=${number}`, `hdrMode=${order.hdr ? 1 : 0}`, 'localAudioPlayMode=0', 'continuousAudio=1',
       `surroundAudioInfo=${sound}`, 'gcmap=1', 'corever=1',
     ].filter(Boolean).join('&');

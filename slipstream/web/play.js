@@ -392,7 +392,7 @@ class Session {
     if (what === 'step') {
       const again = this.total;
       if (more === 'held') this.step('Der PC gibt den vorigen Start noch frei …', 0.4);
-      else if (more === 'launch') this.step(this.running ? 'Zurück ins Spiel …' : `${this.app.name} wird gestartet …`, 0.55);
+      else if (more === 'launch') this.step(this.running ? 'Zurück ins Spiel …' : 'Wird gestartet …', 0.55);
       else if (!again) this.step('Verbindung steht, das Bild kommt gleich …', 0.8);
     } else if (what === 'playing') {
       this.running = true;
@@ -432,19 +432,24 @@ class Session {
     this.numberBox && this.numberBox.remove();
     this.numberBox = null;
     document.body.classList.remove('streaming');
-    const picture = Pictures.urls.get(this.pc.id + '/' + this.app.id), again = this.power === 'restart' || this.power === 'sent' && this.pc.offKind === '/r';
+    const again = this.power === 'restart' || this.power === 'sent' && this.pc.offKind === '/r', url = Pictures.urls.get(this.pc.id + '/' + this.app.id);
+    const sky = make('canvas', { class: 'sky seen', width: 48, height: 162 });
+    Promise.resolve(url && wind(url)).then(colours => wake(sky, colours));
+    // The place and the wake of the chosen game stay. Beside it now stand the five lights of a race: the more are lit, the nearer is the start
     this.stepText = make('div', { class: 'step' }, text);
-    this.stepBar = make('div');
-    this.waiting = UI.show(make('div', { class: 'begin' },
-      picture && make('img', { src: picture }), make('h1', null, this.power ? (again ? 'PC neu starten' : 'PC ausschalten') : this.app.name),
-      this.stepText, make('div', { class: 'way' }, this.stepBar), make('div', { class: 'hint' }, hint)), { back: () => this.leave() });
+    this.lights = make('div', { class: 'lights' }, Array.from({ length: 5 }, () => make('i')));
+    this.waiting = UI.show(make('div', { class: 'begin' }, make('div', { class: 'track' }, make('div', { class: 'car' }, cover(this.app.name, url)), this.lights), make('div', { class: 'stage' }, sky),
+      make('div', { class: 'about' }, headline(this.power ? (again ? 'PC neu starten' : 'PC ausschalten') : this.app.name), this.stepText),
+      make('div', { class: 'foot' }, make('div', { class: 'hint' }, hint))), { back: () => this.leave() });
     MenuPads.start();
     this.step(text, part);
   }
 
   step(text, part) {
-    if (this.stepText) this.stepText.textContent = text;
-    if (this.stepBar) this.stepBar.style.transform = `scaleX(${part})`;
+    const [, words, end] = /^(.*?)(\S+ ….*|\S*)$/s.exec(text);
+    if (this.stepText) this.stepText.replaceChildren(words, make('span', null, end));  // the end stays on one line
+    const now = Math.min(4, Math.ceil(part * 5 - 0.5));
+    if (this.lights) [...this.lights.children].forEach((one, i) => (one.className = i < now ? 'past' : i === now ? 'lit' : ''));
   }
 
   // The picture is there: everything else goes away
@@ -459,7 +464,7 @@ class Session {
         return name !== 'back';
       },
     });
-    this.stepText = this.stepBar = null;
+    this.stepText = this.lights = null;
     this.sending = false;
     MenuPads.stop();
     this.setNumbers(this.numbers);
@@ -561,7 +566,7 @@ class Session {
       entry('power', 'PC ausschalten', () => this.openMenu('power')),
     ];
     this.menuLine = panel ? null : make('div', { class: 'now' }, this.shortly());
-    this.menu = UI.open(make('div', { class: 'menu' }, title, this.menuLine, ...body), {
+    this.menu = UI.open(make('div', { class: 'menu' }, make('div', { class: 'rows slant' }, title, this.menuLine, ...body)), {
       back: () => (panel ? this.openMain() : this.closeMenu()), key: name => name === 'play' && (this.closeMenu(), true),
     });
   }
@@ -598,13 +603,13 @@ class Session {
         changed.forEach(name => Settings.set(name, wish[name]));
         this.closeMenu();
         if (changed.length) this.stream.end('change');
-      }, 'Das Bild ist dafür kurz weg. Das Spiel läuft weiter'),
+      }, 'Das Bild ist dafür kurz\u00a0weg. Das\u00a0Spiel\u00a0läuft\u00a0weiter'),
       entry('back', 'Zurück', () => this.openMain()),
     ];
   }
 
   textPanel() {
-    const field = make('input', { class: 'choice field', type: 'text', maxLength: 400, autocomplete: 'off', spellcheck: false });
+    const field = make('input', { class: 'choice field', type: 'text', placeholder: ' ', maxLength: 400, autocomplete: 'off', spellcheck: false });
     const send = enter => {
       if (field.value) this.stream.input.type(field.value);
       if (enter) this.stream.input.press(0x0d);
@@ -617,7 +622,7 @@ class Session {
     };
     const first = button('Senden', () => send(false), { kind: 'main' });
     setTimeout(() => field.isConnected && field.press());
-    return [field, make('div', { class: 'stack' }, first, button('Senden und Enter', () => send(true)))];
+    return [make('div', { class: 'row well' }, field), first, button('Senden und Enter', () => send(true))];
   }
 
   keysPanel() {
@@ -626,12 +631,14 @@ class Session {
       this.chord(codes);
       toast(text + ' gesendet');
     }, { kind: wide ? 'wide' : '' });
-    return [make('div', { class: 'keys' },
-      one('Esc', [0x1b]), one('Enter', [0x0d]), one('Tab', [0x09]), one('Leer', [0x20]),
-      one('Windows', [WIN]), one('Alt + Tab', [ALT, 0x09]), one('Win + D', [WIN, 0x44]), one('Win + G', [WIN, 0x47]),
-      one('Alt + Enter', [ALT, 0x0d], true), one('Win + Alt + B (HDR)', [WIN, ALT, 0x42], true),
-      one('Alt + F4', [ALT, 0x73], true), one('Strg + Umschalt + Esc', [CTRL, SHIFT, 0x1b], true),
-      ...Array.from({ length: 12 }, (_, i) => one('F' + (i + 1), [0x70 + i])))];
+    const F = first => [0, 1, 2, 3].map(i => one('F' + (first + i), [0x6f + first + i]));
+    return [
+      [one('Esc', [0x1b]), one('Enter', [0x0d]), one('Tab', [0x09]), one('Leer', [0x20])],
+      [one('Windows', [WIN]), one('Alt + Tab', [ALT, 0x09]), one('Win + D', [WIN, 0x44]), one('Win + G', [WIN, 0x47])],
+      [one('Alt + Enter', [ALT, 0x0d], true), one('Win + Alt + B (HDR)', [WIN, ALT, 0x42], true)],
+      [one('Alt + F4', [ALT, 0x73], true), one('Strg + Umschalt + Esc', [CTRL, SHIFT, 0x1b], true)],
+      F(1), F(5), F(9),
+    ].map(keys => make('div', { class: 'row keys' }, keys));
   }
 
   // Presses several keys together, the way a person does it
@@ -652,7 +659,7 @@ class Session {
       make('div', { class: 'now' }, `Das Spiel wird beendet, und nach ${comma(SHUTDOWN_AFTER / 60)} Minuten geht der PC aus. So lange hat er Zeit, seinen Bildschirm zurückzustellen.`),
       entry('back', 'Zurück', () => this.openMain()),
       entry('power', 'Ausschalten', off('shutdown'), 'Nicht gespeicherter Fortschritt geht verloren'),
-      entry('power', 'Neu starten', off('restart')),
+      entry('again', 'Neu starten', off('restart')),
     ];
   }
 

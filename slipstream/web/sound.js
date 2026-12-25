@@ -80,8 +80,8 @@ const Speakers = {
         settings('sound');
         done(result);
       };
-      UI.show(make('div', { class: 'screen' }, make('div', { class: 'bar' }, brand(), clock()),
-        make('div', { class: 'center' }, room, make('div', { class: 'answers' }, button('Abbrechen', () => end('left'))))), { back: () => end('left') });
+      UI.show(sheet('speakers', (rear ? TONES.rear.name : toneOf(outputs, outputs)) + ' prüfen', [make('p', null, rear ? 'Es rauscht zweimal: erst vorn in der Mitte, dann hinten.' : 'Ein Lautsprecher nach dem anderen rauscht. Hier leuchtet, von wo es kommen soll.')],
+        room, button('Abbrechen', () => end('left'))), { back: () => end('left') });
       const start = async () => {
         player = new Player(document.body, session, (what, text) => what === 'broken' && end(text));
         player.video.className = 'behind';

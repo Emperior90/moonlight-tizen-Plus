@@ -1,0 +1,247 @@
+/* The grid before the race. Everything is a slice, cut at 12 degrees: the angle at which the letters of the headlines lean. Orange means
+   only one thing: here. Nothing costs the TV much: no blur, no shadows, and only place and opacity ever move. */
+@font-face { font-family: Saira; src: url(saira.woff2) format("woff2"); font-style: italic; font-weight: 100 900; font-stretch: 50% 125%; font-display: block; }
+@font-face { font-family: Titillium; src: url(titillium-400.woff2) format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: Titillium; src: url(titillium-600.woff2) format("woff2"); font-weight: 600; font-display: block; }
+:root {
+  --tar: #161412; --band: #24211e; --text: #f6f3ee; --dim: #b1aaa1; --faint: #8d867d;
+  --here: #ff6200; --past: #7a3406; --ink: #0c0400; --good: #52d66b; --warn: #ffc53d; --bad: #ff4b3e;
+  --lean: skewX(-12deg); --upright: skewX(12deg);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; outline: none; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+body { color: var(--text); font: 400 30px/1.4 Titillium, SamsungOne, "Noto Sans", sans-serif; cursor: default; -webkit-user-select: none; user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; text-align: left; }
+small { display: block; font: 400 26px/1.3 Titillium, SamsungOne, "Noto Sans", sans-serif; color: var(--dim); text-wrap: balance; }
+b { font-weight: 600; }
+/* What one can press and what is chosen speaks in Saira, what explains it in Titillium */
+h1, h2, h3, .choice, .go, .pin, .brand, .name, .cover { font-family: Saira, SamsungOne, "Noto Sans", sans-serif; font-style: italic; }
+h1 { font-size: 120px; line-height: 1.03; font-weight: 800; font-stretch: 62%; }
+h2 { font-size: 60px; line-height: 1.08; font-weight: 800; font-stretch: 66%; }
+h3 { font-size: 34px; line-height: 1.2; font-weight: 700; font-stretch: 75%; }
+.icon { display: inline-flex; flex: none; width: 36px; height: 36px; transform: var(--lean); }
+.icon svg { width: 100%; height: 100%; }
+.words { min-width: 0; }
+
+/* ---- a full screen: the grid, 972 px high, and the line below it with what one can do ---- */
+/* `clip` and not `hidden`: a field that gets the keyboard would push the page aside */
+.screen, .begin { position: fixed; inset: 0; background: #000; overflow: clip; }
+.foot, .screen > .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 108px; padding: 0 64px; display: flex; align-items: center; gap: 14px; }
+.foot .bar { flex: 1; display: flex; align-items: center; gap: 14px; }
+.actions, .foot .answers { display: flex; gap: 14px; }
+.actions:empty { display: none; }
+.brand { margin-left: auto; display: flex; align-items: center; gap: 16px; font-size: 32px; font-weight: 700; font-stretch: 75%; color: var(--faint); }
+/* The mark of the icon: a slice that two slots of air make into an S */
+.mark { width: 25px; height: 34px; background: var(--faint); clip-path: polygon(11px 0, 25px 0, 23.3px 8.3px, 11.5px 8.3px, 10.7px 11.8px, 22.5px 11.8px, 18.6px 30px, 14px 34px, 0 34px, 1.8px 25.7px, 13.6px 25.7px, 14.3px 22.2px, 2.5px 22.2px, 6.4px 4px); }
+.clock { width: 104px; text-align: right; font-size: 32px; font-weight: 600; color: var(--dim); }
+
+/* ---- what can be chosen: bands with leaning ends ---- */
+.button { position: relative; z-index: 0; display: inline-flex; align-items: center; gap: 16px; min-height: 68px; padding: 8px 32px; font-size: 34px; line-height: 1.15; font-weight: 700; font-stretch: 75%; white-space: nowrap; }
+.button::before, .go::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--band); transform: var(--lean); }
+.choice.on::before { background: var(--here); }
+.choice.on { color: var(--ink); }
+.choice.on small { color: #3a1500; }
+.button.danger.on { color: #fff; }
+.button.danger.on::before { background: #c8102e; }
+.dot, .runs { display: inline-block; flex: none; width: 13px; height: 28px; background: var(--faint); transform: var(--lean); }
+.dot.good, .runs { background: var(--good); }
+.dot.warn { background: var(--warn); }
+.dot.bad { background: var(--bad); }
+
+/* ---- the slices. The whole row leans, so in it every slice is a plain box. All places are those in the middle of the height ---- */
+.shelf, .track { position: absolute; left: 0; top: 0; width: 1920px; height: 972px; transform: var(--lean); }
+/* Hardly any games yet: the grid is still empty */
+.shelf:not(:has(.tile + .tile)), .found:not(:has(.choice + .choice))::before { background: linear-gradient(90deg, transparent 744px, var(--tar) 0 1412px, #000 0 1424px, var(--tar) 0 1577px, #000 0 1589px, var(--tar) 0 1742px, #000 0 1754px, var(--tar) 0 1908px, #000 0 1920px, var(--tar) 0) 0 0 / 2100px 100%; width: 2100px; }
+/* The TV only has to move and to blend these: nothing in them changes while they do */
+.tile, .car { position: absolute; left: 0; top: 0; width: 682px; height: 972px; padding-right: 2px; background: #000 content-box; }  /* a clear edge: beside a leaning one without it the browser draws bright dots */
+.car { left: 744px; }
+.tile { will-change: transform; transition: transform .18s cubic-bezier(.2, .7, .3, 1); }
+.tile.jumps { transition: none; }
+@starting-style { .new .tile { transform: translate3d(1900px, 0, 0) !important; } }  /* they drive in from the right */
+.cover { position: absolute; left: 0; top: 0; width: 668px; height: 972px; background: var(--tar); overflow: clip; }
+/* The cover leans by half as much as its slice: so nothing at its corners is lost, and nothing on it seems to fall over */
+.picture { position: absolute; left: -53px; top: -30px; width: 774px; height: 1032px; object-fit: cover; transform: skewX(6.13deg); }
+.cover::before { content: attr(data-first); position: absolute; left: 0; right: 0; top: 50%; text-align: center; font-size: 800px; line-height: 0; font-weight: 800; font-stretch: 70%; color: #302b27; transform: var(--upright); }
+/* It is a little wider than what is to be seen of it: at the left edge of the screen its corner would show the cover */
+.strip { position: absolute; right: 12px; top: 0; width: calc(var(--strip) + 100px); height: 972px; padding-right: 2px; background: var(--band) content-box; will-change: opacity; transition: opacity .18s linear; }
+.wide .strip { opacity: 0; }
+.tile.on { color: var(--text); }
+.jumps .strip { transition: none; }
+.wind { position: absolute; left: 0; top: 0; width: calc(100% - 2px); height: 100%; }
+.strip .name { position: absolute; left: calc(var(--strip) / 2 + 104px); bottom: 44px; width: 0; font-size: min(calc(var(--strip) * .55), 190px, var(--long)); line-height: 0; font-weight: 800; font-stretch: 66%; white-space: nowrap; transform-origin: 0 50%; transform: var(--upright) rotate(-78deg); }
+/* On the left the row leans out of the screen at the bottom: there the names end at the top */
+.before .name { left: auto; right: calc(var(--strip) / 2 - 4px); bottom: auto; top: 44px; width: max-content; font-size: min(calc(var(--strip) * .55), 190px, calc(var(--long) * .65)); transform-origin: 100% 50%; }
+.beyond .name { visibility: hidden; }  /* only a corner of these is on the screen: its colours show that there is more */
+/* … and on the right the last one goes on to the edge */
+.tile:last-child { width: 790px; }
+.tile:last-child .cover { width: 790px; }
+.tile:last-child .picture { width: 890px; height: 1187px; top: -107px; }
+.tile:last-child .strip { right: 0; width: calc(var(--strip) + 208px); }
+.strip .runs { width: .16em; height: .62em; margin: -.31em .3em -.31em 0; vertical-align: -.02em; }
+
+/* The place beside the chosen cover: its wake, and the line that says "here" */
+.stage { position: absolute; left: 0; top: 0; width: 744px; height: 972px; pointer-events: none; transition: transform .18s cubic-bezier(.2, .7, .3, 1); will-change: transform; }
+.sky { position: absolute; left: 0; top: 0; width: 100%; height: 972px; transform: var(--lean); opacity: 0; will-change: opacity; }
+.sky.seen { opacity: 1; transition: opacity .25s linear; }
+.edge { position: absolute; left: 730px; top: 0; width: 14px; height: 972px; transform: var(--lean); }
+.lead .edge { background: var(--here); }
+/* Its words. The lines of the name follow the cut: the whole leans, and every word leans back. Below it always at the same height how the
+   game stands, and at the bottom what OK does */
+.about { position: absolute; left: 64px; bottom: 172px; width: 590px; }
+.stage + .about { will-change: transform; }
+.about h1 { margin-left: -6px; transform: var(--lean); transform-origin: 0 100%; overflow-wrap: anywhere; }
+h1 span { display: inline-block; max-width: 100%; transform: var(--upright); }
+.about p { margin-top: 22px; font-size: 32px; color: var(--dim); text-wrap: pretty; }
+.about p b { color: var(--text); }
+.state { height: 94px; margin-top: 14px; font-size: 32px; line-height: 1.38; text-wrap: balance; }
+.state .runs { height: 26px; margin: 0 16px -3px 4px; }
+.go { display: inline-block; position: relative; z-index: 0; height: 70px; margin-top: 18px; padding: 0 34px; font: italic 700 38px/70px Saira, SamsungOne, "Noto Sans", sans-serif; font-stretch: 75%; color: var(--dim); white-space: nowrap; }
+.go:empty { visibility: hidden; }
+/* Orange only where the focus is */
+.lead .go, .choice.on .go { color: var(--ink); }
+.lead .go::before, .choice.on .go::before { background: var(--here); }
+
+/* ---- a stream begins, or comes back: the chosen slice stays, and beside it are the lights of the start ---- */
+.begin { z-index: 10; }
+.step { height: 196px; margin-top: 14px; font-size: 32px; line-height: 1.38; text-wrap: pretty; }
+.step span { white-space: nowrap; }
+.begin .hint { padding: 0; }
+.lights { position: absolute; left: 1474px; top: 0; height: 972px; display: flex; gap: 48px; }
+.lights i { width: 24px; background: var(--band); }
+.lights .past { background: var(--past); }
+.lights .lit { background: var(--here); }
+
+/* ---- finding and pairing a PC: the same grid, still empty. What is found drives into it ---- */
+.found, .pin, .slab { position: absolute; left: 744px; right: 0; top: 0; height: 972px; }
+.found { display: flex; gap: 12px; }
+.found::before { content: ""; position: absolute; left: -744px; top: 0; height: 972px; transform: var(--lean); }
+.found .choice { position: relative; z-index: 0; flex: 1; padding: 0 40px 172px 0; display: flex; flex-direction: column; justify-content: flex-end; will-change: transform; transition: transform .18s cubic-bezier(.2, .7, .3, 1); }
+@starting-style { .found .choice { transform: translate3d(1300px, 0, 0); } }
+.found .choice:only-child { flex: none; width: 668px; }
+.found .choice::before, .slab::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--tar); transform: var(--lean); border-left: 14px solid var(--tar); }
+.found .choice:not(:only-child):last-child::before, .slab::before { right: -110px; }
+.found .choice.on { color: var(--text); }
+.found .choice.on small { color: var(--dim); }
+.found .choice.on::before { background: #302b27; border-color: var(--here); }
+.found .name { font-size: 100px; line-height: 1.03; font-weight: 800; font-stretch: 62%; overflow-wrap: anywhere; }
+.found small { margin: 20px 0 0 -8px; font-size: 32px; }
+.found .choice:not(.on) { color: var(--dim); }
+.found .go { position: absolute; left: -16px; bottom: 64px; margin: 0; }
+.found .choice:not(.on) .go { visibility: hidden; }
+.pairing b { font-kerning: none; }
+.pin { white-space: nowrap; font-size: 560px; line-height: 972px; font-weight: 800; font-stretch: 54%; font-feature-settings: "tnum"; }
+.pin span { position: relative; z-index: 0; display: inline-block; width: 273px; margin-right: 12px; height: 972px; text-align: center; }
+.pin span::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--tar); transform: var(--lean); }
+.pin span:last-child::before { right: -110px; }
+
+/* ---- the room of the loudspeaker test, from above ---- */
+.room { position: absolute; left: 726px; top: 60px; display: grid; grid-template-columns: repeat(3, 344px); grid-auto-rows: 272px; gap: 14px; }
+.room div { position: relative; left: 61px; z-index: 0; display: flex; align-items: center; justify-content: center; text-align: center; font: italic 700 36px/1.2 Saira, SamsungOne, "Noto Sans", sans-serif; font-stretch: 75%; color: var(--dim); }
+.room div:nth-child(n+4) { left: 0; }
+.room div:nth-child(n+7) { left: -61px; }
+.room div::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--tar); transform: var(--lean); }
+.room .ME { color: var(--faint); }
+.room .ME::before { background: none; }
+.room .nothing { visibility: hidden; }
+.room .lit { color: var(--ink); }
+.room .lit::before { background: var(--text); }
+
+/* ---- lists: on the left the sections, cut on the right. On the right rows that begin at the cut ---- */
+.page { position: absolute; left: 0; top: 0; width: 1920px; height: 972px; }
+.side { position: absolute; left: 0; top: 0; width: 663px; height: 972px; padding-top: 54px; background: var(--tar); clip-path: polygon(0 0, 100% 0, calc(100% - 206.6px) 100%, 0 100%); display: flex; flex-direction: column; gap: 6px; }
+.side h1 { font-size: 104px; margin: 0 0 40px 64px; }
+.side .choice { height: 78px; padding-left: 64px; font-size: 40px; font-weight: 700; font-stretch: 75%; color: var(--dim); }
+.side .choice.here { background: #38332e; color: var(--text); }
+.side .choice.on { background: var(--here); color: var(--ink); }
+.scroll { overflow: hidden; }
+.scroll > div { transition: transform .14s ease-out; will-change: transform; }
+.list { position: absolute; left: 0; top: 0; width: 1920px; height: 972px; pointer-events: none; }
+.list .choice { pointer-events: auto; }
+/* A row begins at the cut and goes to the edge of the screen. `slant()` sets where it begins, by its height */
+.rows { position: relative; display: flex; flex-direction: column; padding: 64px 0 60px 675px; }
+.rows > .choice, .row { display: flex; margin-bottom: 8px; }
+.rows .choice { position: relative; z-index: 0; align-items: center; gap: 28px; min-height: 92px; padding: 12px 72px 12px 40px; font-size: 38px; line-height: 1.15; font-weight: 700; font-stretch: 78%; white-space: normal; }
+.rows .choice::before, .well::before { content: ""; position: absolute; inset: 0 -200px 0 0; z-index: -1; background: var(--band); transform: var(--lean); }
+.rows .choice.on::before { background: var(--here); }
+.rows .choice .words { flex: 1; }
+.value { flex: none; max-width: 640px; text-align: right; }
+.rows h3 { margin: 34px 0 14px 40px; color: var(--faint); }
+.hint { width: 1090px; padding: 6px 0 22px 40px; font-size: 28px; line-height: 1.5; color: var(--dim); text-wrap: pretty; }
+.rows > .choice + .hint, .row + .hint { margin-top: 22px; }
+.facts { width: 1180px; margin-bottom: 20px; border-collapse: collapse; font-size: 26px; line-height: 1.32; text-wrap: pretty; }
+.facts td { padding: 6px 0 6px 40px; vertical-align: top; }
+.facts td:first-child { color: var(--dim); width: 390px; }
+.facts .good { color: var(--good); }
+.facts .warn { color: var(--warn); }
+.facts .bad { color: var(--bad); }
+.row { gap: 8px; }
+.pair .choice { display: flex; flex: 1; }
+.pair .choice:first-child { flex: none; width: 560px; }
+.row .choice:not(:last-child)::before { right: 0; }
+.log { position: absolute; left: 60px; right: 60px; top: 34px; height: 1012px; overflow: hidden; font: 400 18px/23px "Noto Sans Mono", monospace; color: #e4dfd8; }
+.log div { padding-left: 100px; text-indent: -100px; overflow-wrap: anywhere; }
+.log b { display: inline-block; width: 100px; text-indent: 0; color: #ff8a3d; font-weight: 400; }
+
+/* The address. Everything stands in the upper half, because the keyboard of the TV covers the lower one */
+.address .about { left: 64px; top: 64px; bottom: auto; }
+.address .about h1 { transform: none; }
+.address .about h1 span { transform: none; }
+.field { background: none; border: 0; color: var(--text); font: 600 64px/1 Titillium, SamsungOne, "Noto Sans", sans-serif; caret-color: var(--here); }
+.choice.field.on { color: var(--text); }
+.slab { z-index: 0; }
+.slab:has(.on)::before { background: var(--band); border-color: var(--here); }
+.slab .field { width: 100%; height: 972px; padding: 0 60px 494px 120px; font: italic 800 150px/1 Saira, SamsungOne, "Noto Sans", sans-serif; font-stretch: 62%; }
+
+/* ---- questions and messages over the screen ---- */
+.veil { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: flex; align-items: center; justify-content: center; z-index: 20; }
+.box { position: relative; z-index: 0; width: 960px; padding: 60px 70px 64px 86px; }
+.box::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #1f1c19; border-left: 14px solid var(--here); transform: var(--lean); }
+.box h2 { text-wrap: balance; }
+.box p { color: var(--dim); font-size: 31px; line-height: 1.45; margin-top: 20px; text-wrap: pretty; }
+.box .answers { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 44px; }
+.box .button { max-width: 100%; white-space: normal; }
+.box .button:not(.on)::before { background: #35302b; }
+/* A message comes at the bottom right, where nothing is but the clock */
+.toast { position: fixed; right: 0; bottom: 0; z-index: 40; max-width: 700px; min-height: 108px; padding: 14px 64px 14px 52px; display: flex; align-items: center; color: #0c0a08; font-size: 28px; line-height: 1.32; font-weight: 600; text-wrap: balance; }
+.toast::before, .numbers::before, .notice::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: var(--lean); }
+.toast::before { right: -60px; background: #f0ebe2; }
+.toast.bad { color: #fff; }
+.toast.bad::before { background: #c8102e; }
+body:has(> .menu) .toast { left: 0; right: auto; padding: 14px 52px 14px 64px; }
+body:has(> .menu) .toast::before { left: -60px; right: 0; }
+
+/* ---- the picture of the PC. While it runs nothing else is there ---- */
+.clear { background: transparent; }
+video { position: fixed; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+video.behind { z-index: -1; }
+.streaming .screen { display: none; }
+.numbers { position: fixed; left: 0; top: 0; padding: 12px 56px 14px 28px; color: #ece7df; font-size: 24px; line-height: 1.4; white-space: pre; z-index: 5; }
+.numbers::before { left: -40px; background: rgba(0,0,0,.76); }
+.notice { position: fixed; left: 50%; top: 0; transform: translateX(-50%); padding: 18px 60px; font-size: 32px; font-weight: 600; z-index: 6; }
+.notice::before { background: rgba(0,0,0,.84); }
+.numbers ~ .notice { top: 150px; }
+
+/* ---- the slice that comes in from the right: the menu over the picture, and the values of a setting ---- */
+.menu { position: fixed; right: 0; top: 0; bottom: 0; width: 860px; overflow: clip; z-index: 15; }
+.menu::before { content: ""; position: absolute; left: 230px; right: -240px; top: 0; bottom: 0; background: var(--tar); border-left: 14px solid var(--here); transform: var(--lean); transform-origin: 0 0; }
+.screen ~ .menu { width: 1920px; background: rgba(0,0,0,.6); }
+.screen ~ .menu::before { left: 1290px; }
+.menu .rows { position: absolute; left: 0; right: 0; top: 0; padding: 48px 0 60px 264px; }
+.screen ~ .menu .rows { position: relative; padding-left: 1324px; }
+.menu h2 { margin: 0 56px 14px 24px; padding-right: 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }  /* so that the last row stays on the screen */
+.now { margin: 0 56px 20px 24px; color: var(--dim); font-size: 26px; line-height: 1.45; white-space: pre-line; min-height: 76px; }
+.menu .choice { min-height: 78px; padding: 8px 64px 8px 28px; gap: 20px; margin-bottom: 6px; font-size: 36px; }
+.menu .value { max-width: 280px; }
+.menu .scroll { position: absolute; inset: 0; }
+.menu .scroll .words { flex: none; }  /* the sign of the present value stands behind it: a long list moves to the right on its way */
+.menu .gap { height: 16px; }
+.row.keys { gap: 6px; margin-bottom: 6px; }
+.keys .choice { display: flex; justify-content: center; flex: none; width: 142px; margin: 0; padding: 6px; font-size: 28px; text-align: center; }
+.keys .wide { width: 290px; }
+.keys .choice:last-child { flex: 1; }
+.keys .choice .words { flex: none; }
+.row.well { position: relative; z-index: 0; margin-bottom: 20px; }
+.well::before { border-left: 10px solid var(--faint); }
+.well:has(.on)::before { background: #38332e; border-color: var(--here); }
+.menu .well .field { width: 100%; min-height: 104px; margin: 0; padding: 0 64px 0 36px; font-size: 38px; }
+.menu .field.on:placeholder-shown { background: linear-gradient(var(--here), var(--here)) 36px 50% / 4px 48px no-repeat; }  /* a caret: here one can write */
