@@ -16,15 +16,17 @@ const visible = () => new Promise(done => {
 
 const CODECS = ['H.264', 'HEVC', 'AV1'];
 const CHOICES = {
-  size: ['Auflösung', [[1080, '1080p'], [1440, '1440p'], [2160, '4K']]],
-  fps: ['Bilder pro Sekunde', [[30, '30'], [60, '60'], [120, '120']]],
-  mbits: ['Datenmenge', [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200].map(n => [n, n + ' Mbit/s'])],
+  size: ['Auflösung', [[480, '480p', '854 × 480'], [720, '720p', '1280 × 720'], [1080, '1080p', '1920 × 1080'], [1440, '1440p', '2560 × 1440'], [1800, '1800p', '3200 × 1800'],
+    [2160, '4K', '3840 × 2160, wie der Fernseher']]],
+  fps: ['Bilder pro Sekunde', [[30, '30'], [60, '60'], [90, '90', 'Der Fernseher zeigt 60 oder 120. Bei 90 ruckelt es darum leicht'], [120, '120']]],
+  mbits: ['Datenmenge', [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200].map(n => [n, n + ' Mbit/s'])],
   hdr: ['HDR', YES_NO],
   codec: ['Codec', [['auto', 'Automatisch', 'Nimmt AV1, wenn PC und Fernseher es können, sonst HEVC'], ['av1', 'AV1', 'Das beste Bild bei gleicher Datenmenge'],
     ['hevc', 'HEVC', 'Fast so gut wie AV1'], ['h264', 'H.264', 'Für alte Grafikkarten. Ohne HDR, ohne 10 Bit und höchstens 1440p']]],
+  full: ['Voller Farbbereich', YES_NO],
 };
-const sizeName = lines => ({ 2160: '4K', 1440: '1440p', 1080: '1080p', 720: '720p' }[lines] || lines + 'p');
-const formatName = ({ height, fps, codec, tenBit, hdr }) => `${sizeName(height)} · ${fps} Bilder/s · ${CODECS[codec]}${tenBit ? ' 10 Bit' : ''}${hdr ? ' HDR' : ''}`;
+const sizeName = lines => (lines === 2160 ? '4K' : lines + 'p');
+const formatName = ({ height, fps, codec, tenBit, hdr, full }) => `${sizeName(height)} · ${fps} Bilder/s · ${CODECS[codec]}${tenBit ? ' 10 Bit' : ''}${hdr ? ' HDR' : ''}${full ? ' · voller Farbbereich' : ''}`;
 const comma = (value, places = 1) => value.toFixed(places).replace('.', ',');
 
 // What the user reads when something doesn't work: a reason in plain words, and what helps
@@ -40,7 +42,7 @@ const troubleOf = {
   silent: () => new Trouble('Der PC antwortet nicht', ['Ist er an und im selben Netz wie der Fernseher?', 'Falls er gerade erst startet: noch einen Moment warten und dann nochmal versuchen.']),
   asleep: () => new Trouble('Der PC ist nicht aufgewacht', ['Der Fernseher hat ihm drei Minuten lang Wecksignale geschickt.', 'Prüfe am PC: Ist Wake-on-LAN im BIOS und beim Netzwerkadapter eingeschaltet, und startet Sunshine mit Windows?']),
   stuck: name => new Trouble(`Der PC hat ${name} nicht gestartet`, 'Er hat zwei Minuten lang nicht geantwortet. Vielleicht wartet dort ein Befehl, den Sunshine vor dem Spiel ausführt, zum Beispiel für einen Bildschirmwechsel.'),
-  goingOff: seconds => new Trouble('Der PC geht gleich aus', `Das dauert noch etwa ${seconds} Sekunden. Danach weckt OK ihn wieder.`, { anyway: true }),
+  goingOff: seconds => new Trouble('Der PC geht gleich aus', `In etwa ${seconds} Sekunden ist er ganz aus. Danach weckt OK ihn wieder.`, { anyway: true }),
   goingRound: seconds => new Trouble('Der PC startet gerade neu', `Das dauert noch etwa ${seconds} Sekunden, und dann etwas, bis Windows bereit ist.`, { anyway: true }),
   gone: name => new Trouble(`${name} gibt es am PC nicht mehr`, 'Die Liste der Spiele ist jetzt wieder auf dem neuesten Stand.', { final: true }),
   refused: () => new Trouble('Sunshine läuft am PC nicht', 'Der PC ist an, aber Sunshine nimmt keine Verbindung an. Starte Sunshine oder den PC neu.'),
@@ -73,7 +75,7 @@ function wishedFormats({ codec, size, fps, hdr, tenBit }, codecs) {
   const fits = lines => Math.ceil(lines / 9) * Math.ceil(lines / 16) * fps <= 983040, most = number => (number ? size : [size, 1440, 1080].find(lines => lines <= size && fits(lines)) || 720);
   const all = [ten && known.av110 && [2, true], ten && known.hevc10 && [1, true], known.av1 && [2, false], known.hevc && [1, false], [0, false]].filter(Boolean);
   return all.filter(one => one[0] === wish).concat(all.filter(one => one[0] !== wish))
-    .map(([number, deep]) => ({ codec: number, tenBit: deep, width: Math.round(most(number) * 16 / 9), height: most(number), fps }));
+    .map(([number, deep]) => ({ codec: number, tenBit: deep, width: 2 * Math.round(most(number) * 8 / 9), height: most(number), fps }));  // no codec takes an odd width
 }
 
 const Play = {
@@ -127,7 +129,7 @@ class Session {
         Log.say('Aufräumen: ' + e.message);
       }
     }
-    return { trouble, total: this.errand ? null : this.total, message: this.message };
+    return { trouble, total: this.errand ? null : this.total, message: this.message, played: this.app };
   }
 
   remember() {
@@ -320,7 +322,7 @@ class Session {
       signalAt = performance.now();
       App.wake(pc).then(n => Log.say(`${n} Wecksignale gesendet`), e => Log.say('Kein Wecksignal: ' + e.message));
     };
-    let refused = 0, asleep = false, signalAt = -WAKE_EACH;
+    let refused = 0, asleep = false, signalAt = -WAKE_EACH, lookedAt = 0, search = null;
     // The signal costs nothing if the PC is awake, and otherwise it wins the time until the first question has failed
     if (pc.mac && !App.state.here) wake();
     for (;;) {
@@ -338,14 +340,18 @@ class Session {
       }
       const now = performance.now(), t = now - begun;
       if (why.reason === 'socket' && t > 8000) throw why;
-      if (why.reason === 'refused' && !asleep && ++refused > 4) throw why;
+      if (why.reason === 'refused' && !asleep) {
+        // Sunshine is starting anew, or isn't there. Or the router has given the PC another address, and this one to somebody else
+        search = search || App.findAgain(pc).then(found => found && (refused = 0));
+        if (++refused > 4 && (await search, refused)) throw why;
+      }
       if (!pc.mac && t > 6000) throw troubleOf.silent();
       if (t > PC_STARTS) throw why.reason === 'refused' ? why : troubleOf.asleep();
       if (why.reason !== 'refused' && pc.mac) {
         asleep = true;
         if (now - signalAt >= WAKE_EACH) wake();
-        // Perhaps the router has given it another address
-        if (t > 12000 && !this.searched) this.searched = true, App.findAgain(pc);
+        // Perhaps the router gives it another address, and that only once it is awake
+        if (t - lookedAt > 12000) lookedAt = t, App.findAgain(pc);
         this.step(t < 90000 ? `Der PC wird geweckt … (${Math.round(t / 1000)} s)` : 'Der PC antwortet noch nicht. Ist Wake-on-LAN an, und startet Sunshine mit Windows?', 0.15 + Math.min(0.25, t / 200000));
       } else if (asleep) {
         this.step(`Der PC ist wach und startet Sunshine … (${Math.round(t / 1000)} s)`, 0.42);
@@ -361,13 +367,13 @@ class Session {
     const order = {
       formats: this.formats, channels, outputs, hdr: s.hdr, bitrate: s.mbits * 1000, packetSize: 1392, soundMs: 5,
       lead: s.reserve, hold: Math.max(3, s.reserve - 18),
-      even: s.even, colors: 1, fullRange: 0, adapt: s.adapt, skip: s.skip, light: s.light,
+      even: s.even, colors: 1, fullRange: s.full ? 1 : 0, adapt: s.adapt, skip: s.skip, light: s.light,
     };
     this.begun = performance.now();
     Store.write('playing', { since: Date.now(), starts: true });
     Log.keep();  // the TV may already kill the app when the player begins
     this.stream = new Stream({
-      modules: App.modules, parent: document.body, rumble: new Rumble(s.rumble), family: s.family,
+      modules: App.modules, parent: document.body, rumble: new Rumble(s.rumble), family: s.family, pads: s.pads,
       ask: (task, more) => App.host.ask(task, more), tell: (what, more) => this.hear(what, more),
     });
     const end = await Promise.race([this.stream.run({ pc: this.pc, app: this.app.id, resume, order }), this.left.catch(e => this.stream.stop().then(() => ({ reason: 'app', summary: null, own: e })))]);
@@ -433,14 +439,15 @@ class Session {
     this.numberBox = null;
     document.body.classList.remove('streaming');
     const again = this.power === 'restart' || this.power === 'sent' && this.pc.offKind === '/r', url = Pictures.urls.get(this.pc.id + '/' + this.app.id);
-    const sky = make('canvas', { class: 'sky seen', width: 48, height: 162 });
+    const sky = make('canvas', { class: 'sky seen', width: 48, height: 162 }), before = document.querySelector('.screen .stage'), x = before ? before.getBoundingClientRect().left : 0;
     Promise.resolve(url && wind(url)).then(colours => wake(sky, colours));
-    // The place and the wake of the chosen game stay. Beside it now stand the five lights of a race: the more are lit, the nearer is the start
+    // The chosen game and its wake stay. Beside them now stand the five lights of a race: the more are lit, the nearer is the start
     this.stepText = make('div', { class: 'step' }, text);
     this.lights = make('div', { class: 'lights' }, Array.from({ length: 5 }, () => make('i')));
     this.waiting = UI.show(make('div', { class: 'begin' }, make('div', { class: 'track' }, make('div', { class: 'car' }, cover(this.app.name, url)), this.lights), make('div', { class: 'stage' }, sky),
       make('div', { class: 'about' }, headline(this.power ? (again ? 'PC neu starten' : 'PC ausschalten') : this.app.name), this.stepText),
       make('div', { class: 'foot' }, make('div', { class: 'hint' }, hint))), { back: () => this.leave() });
+    if (x) this.waiting.root.animate({ transform: [`translate3d(${x}px,0,0)`, 'none'] }, { duration: 180, easing: 'ease-out' });  // from its place in the row
     MenuPads.start();
     this.step(text, part);
   }
@@ -507,21 +514,22 @@ class Session {
     if (this.menuLine) this.menuLine.textContent = this.shortly();
   }
 
-  format() {
-    return formatName(Object.assign({}, this.stream.order, { hdr: !!this.stream.hdr }));
+  format(full) {
+    return formatName(Object.assign({}, this.stream.order, { hdr: !!this.stream.hdr, full }));
   }
 
   describe() {
     const f = this.latest;
-    return `${this.format()} · ${comma(f.mbits, 0)} Mbit/s\n` +
+    return `${this.format(this.stream.order.fullRange)} · ${comma(f.mbits, 0)} Mbit/s\n` +
       `${f.rate < 2 ? 'Das Bild steht' : comma(f.rate) + ' Bilder/s'} · verloren ${f.lost} · vom PC ausgelassen ${f.skipped} · vom TV ausgelassen ${f.dropped} · repariert ${f.repaired}\n` +
       `PC ${comma(f.pcMs)} ms · Weg ${f.trip} ms · ${f.arriveMs >= 0.05 ? `Bild kommt an in ${comma(f.arriveMs)} ms · ` : ''}Reserve Bild ${comma(f.waitMs, 0)} ms, Ton ${comma(f.soundMs, 0)} ms`;
   }
 
+  // Two lines, and a third one for what isn't as it should be
   shortly() {
     const f = this.latest, { order, hdr } = this.stream;
-    return this.format() + (order.hdr && !hdr ? ' · HDR ist am PC aus' : '') +
-      (f ? `\n${f.rate < 2 ? 'Das Bild steht' : comma(f.rate, 0) + ' Bilder/s'} · ${comma(f.mbits, 0)} Mbit/s · PC ${comma(f.pcMs)} ms${f.lost ? ' · verloren ' + f.lost : ''}` : '');
+    return [this.format(), f && `${f.rate < 2 ? 'Das Bild steht' : comma(f.rate, 0) + ' Bilder/s'} · ${comma(f.mbits, 0)} Mbit/s · PC ${comma(f.pcMs)} ms`,
+      [order.hdr && !hdr && 'HDR ist am PC aus', f && f.lost && 'verloren ' + f.lost].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
   }
 
   // For the log: a line for each of the first ten minutes, then every ten minutes
@@ -577,8 +585,9 @@ class Session {
   }
 
   hideMenu() {
+    if (this.wish && Object.keys(this.wish).some(name => this.wish[name] !== Settings.all[name])) toast('Es bleibt, wie es war. Neue Werte gelten erst mit „Übernehmen“.');
     if (this.menu) UI.close(this.menu);
-    this.menu = this.menuLine = null;
+    this.menu = this.menuLine = this.wish = null;
   }
 
   closeMenu() {
@@ -589,10 +598,10 @@ class Session {
 
   // Other settings without leaving the game. They count from the moment the last line is pressed
   formatPanel(entry) {
-    const wish = Object.assign({}, Settings.all), set = name => value => (wish[name] = value);
+    const wish = this.wish = Object.assign({}, Settings.all), set = name => value => (wish[name] = value);
     const tones = Speakers.values().filter(([name]) => Speakers.usable(name));  // for the others somebody has to listen first
     return [
-      ...['mbits', 'size', 'codec', 'hdr'].map(name => {
+      ...['mbits', 'size', 'fps', 'codec', 'hdr', 'full'].map(name => {
         const [title, values] = CHOICES[name];
         return pick(title, '', values, wish[name], set(name));
       }),

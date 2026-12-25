@@ -27,9 +27,11 @@ h3 { font-size: 34px; line-height: 1.2; font-weight: 700; font-stretch: 75%; }
 /* `clip` and not `hidden`: a field that gets the keyboard would push the page aside */
 .screen, .begin { position: fixed; inset: 0; background: #000; overflow: clip; }
 .foot, .screen > .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 108px; padding: 0 64px; display: flex; align-items: center; gap: 14px; }
-.foot .bar { flex: 1; display: flex; align-items: center; gap: 14px; }
+.foot .bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
+.machine, .machine .words { min-width: 0; }  /* only a long name of the PC gives way */
+.machine .words { padding-right: 4px; overflow: hidden; text-overflow: ellipsis; }
 .actions, .foot .answers { display: flex; gap: 14px; }
-.actions:empty { display: none; }
+.actions:empty, .button[hidden] { display: none; }
 .brand { margin-left: auto; display: flex; align-items: center; gap: 16px; font-size: 32px; font-weight: 700; font-stretch: 75%; color: var(--faint); }
 /* The mark of the icon: a slice that two slots of air make into an S */
 .mark { width: 25px; height: 34px; background: var(--faint); clip-path: polygon(11px 0, 25px 0, 23.3px 8.3px, 11.5px 8.3px, 10.7px 11.8px, 22.5px 11.8px, 18.6px 30px, 14px 34px, 0 34px, 1.8px 25.7px, 13.6px 25.7px, 14.3px 22.2px, 2.5px 22.2px, 6.4px 4px); }
@@ -71,13 +73,16 @@ h3 { font-size: 34px; line-height: 1.2; font-weight: 700; font-stretch: 75%; }
 .strip .name { position: absolute; left: calc(var(--strip) / 2 + 104px); bottom: 44px; width: 0; font-size: min(calc(var(--strip) * .55), 190px, var(--long)); line-height: 0; font-weight: 800; font-stretch: 66%; white-space: nowrap; transform-origin: 0 50%; transform: var(--upright) rotate(-78deg); }
 /* On the left the row leans out of the screen at the bottom: there the names end at the top */
 .before .name { left: auto; right: calc(var(--strip) / 2 - 4px); bottom: auto; top: 44px; width: max-content; font-size: min(calc(var(--strip) * .55), 190px, calc(var(--long) * .65)); transform-origin: 100% 50%; }
+/* The last strip leans out of the screen at the top: its name ends before */
+.last .name { font-size: min(calc(var(--strip) * .55), 190px, calc(var(--long) * var(--end))); }
 .beyond .name { visibility: hidden; }  /* only a corner of these is on the screen: its colours show that there is more */
-/* … and on the right the last one goes on to the edge */
-.tile:last-child { width: 790px; }
-.tile:last-child .cover { width: 790px; }
-.tile:last-child .picture { width: 890px; height: 1187px; top: -107px; }
-.tile:last-child .strip { right: 0; width: calc(var(--strip) + 208px); }
+/* … and on the right the last one goes on to the edge. The only one keeps to its place */
+.tile + .tile:last-child { width: 790px; }
+.tile + .tile:last-child .cover { width: 790px; }
+.tile + .tile:last-child .picture { width: 790px; height: 1053px; top: -40px; }
+.tile + .tile:last-child .strip { right: 0; width: calc(var(--strip) + 208px); }
 .strip .runs { width: .16em; height: .62em; margin: -.31em .3em -.31em 0; vertical-align: -.02em; }
+.liked { display: inline-block; width: .68em; height: .68em; margin: -.34em .22em -.34em 0; vertical-align: -.05em; background: var(--text); clip-path: polygon(50% 0, 63% 33%, 98% 35%, 71% 57%, 79% 91%, 50% 72%, 21% 91%, 29% 57%, 2% 35%, 37% 33%); }
 
 /* The place beside the chosen cover: its wake, and the line that says "here" */
 .stage { position: absolute; left: 0; top: 0; width: 744px; height: 972px; pointer-events: none; transition: transform .18s cubic-bezier(.2, .7, .3, 1); will-change: transform; }
@@ -95,7 +100,7 @@ h1 span { display: inline-block; max-width: 100%; transform: var(--upright); }
 .about p b { color: var(--text); }
 .state { height: 94px; margin-top: 14px; font-size: 32px; line-height: 1.38; text-wrap: balance; }
 .state .runs { height: 26px; margin: 0 16px -3px 4px; }
-.go { display: inline-block; position: relative; z-index: 0; height: 70px; margin-top: 18px; padding: 0 34px; font: italic 700 38px/70px Saira, SamsungOne, "Noto Sans", sans-serif; font-stretch: 75%; color: var(--dim); white-space: nowrap; }
+.go { display: inline-block; vertical-align: top; position: relative; z-index: 0; height: 70px; margin-top: 18px; padding: 0 34px; font: italic 700 38px/70px Saira, SamsungOne, "Noto Sans", sans-serif; font-stretch: 75%; color: var(--dim); white-space: nowrap; }
 .go:empty { visibility: hidden; }
 /* Orange only where the focus is */
 .lead .go, .choice.on .go { color: var(--ink); }
@@ -103,7 +108,7 @@ h1 span { display: inline-block; max-width: 100%; transform: var(--upright); }
 
 /* ---- a stream begins, or comes back: the chosen slice stays, and beside it are the lights of the start ---- */
 .begin { z-index: 10; }
-.step { height: 196px; margin-top: 14px; font-size: 32px; line-height: 1.38; text-wrap: pretty; }
+.step { height: 182px; margin-top: 14px; font-size: 32px; line-height: 1.38; text-wrap: pretty; }
 .step span { white-space: nowrap; }
 .begin .hint { padding: 0; }
 .lights { position: absolute; left: 1474px; top: 0; height: 972px; display: flex; gap: 48px; }
@@ -124,6 +129,7 @@ h1 span { display: inline-block; max-width: 100%; transform: var(--upright); }
 .found .choice.on small { color: var(--dim); }
 .found .choice.on::before { background: #302b27; border-color: var(--here); }
 .found .name { font-size: 100px; line-height: 1.03; font-weight: 800; font-stretch: 62%; overflow-wrap: anywhere; }
+.found:has(> :nth-child(4)) .name { font-size: 56px; }
 .found small { margin: 20px 0 0 -8px; font-size: 32px; }
 .found .choice:not(.on) { color: var(--dim); }
 .found .go { position: absolute; left: -16px; bottom: 64px; margin: 0; }
@@ -133,6 +139,16 @@ h1 span { display: inline-block; max-width: 100%; transform: var(--upright); }
 .pin span { position: relative; z-index: 0; display: inline-block; width: 273px; margin-right: 12px; height: 972px; text-align: center; }
 .pin span::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--tar); transform: var(--lean); }
 .pin span:last-child::before { right: -110px; }
+
+/* ---- the two sticks of a controller, and the sides they have been to ---- */
+.rings { position: absolute; left: 744px; right: 0; top: 0; height: 972px; z-index: 0; }
+.rings::before { content: ""; position: absolute; inset: 0 -110px 0 0; z-index: -1; background: var(--tar); transform: var(--lean); }
+.ring { position: absolute; left: 80px; top: 200px; width: 500px; height: 500px; }
+.ring + .ring { left: 600px; }
+.ring i, .ring b { position: absolute; left: 50%; top: 50%; width: 20px; height: 60px; margin: -30px -10px; background: #302b27; }
+.ring .lit { background: var(--text); }
+.ring b { width: 72px; height: 72px; margin: -36px; border-radius: 50%; background: var(--faint); will-change: transform; }
+.ring span { position: absolute; left: 0; right: 0; top: 530px; text-align: center; font: italic 700 36px/1.2 Saira, SamsungOne, "Noto Sans", sans-serif; font-stretch: 75%; color: var(--dim); }
 
 /* ---- the room of the loudspeaker test, from above ---- */
 .room { position: absolute; left: 726px; top: 60px; display: grid; grid-template-columns: repeat(3, 344px); grid-auto-rows: 272px; gap: 14px; }
@@ -150,7 +166,7 @@ h1 span { display: inline-block; max-width: 100%; transform: var(--upright); }
 .page { position: absolute; left: 0; top: 0; width: 1920px; height: 972px; }
 .side { position: absolute; left: 0; top: 0; width: 663px; height: 972px; padding-top: 54px; background: var(--tar); clip-path: polygon(0 0, 100% 0, calc(100% - 206.6px) 100%, 0 100%); display: flex; flex-direction: column; gap: 6px; }
 .side h1 { font-size: 104px; margin: 0 0 40px 64px; }
-.side .choice { height: 78px; padding-left: 64px; font-size: 40px; font-weight: 700; font-stretch: 75%; color: var(--dim); }
+.side .choice { height: 74px; padding-left: 64px; font-size: 40px; font-weight: 700; font-stretch: 75%; color: var(--dim); }
 .side .choice.here { background: #38332e; color: var(--text); }
 .side .choice.on { background: var(--here); color: var(--ink); }
 .scroll { overflow: hidden; }
@@ -160,14 +176,15 @@ h1 span { display: inline-block; max-width: 100%; transform: var(--upright); }
 /* A row begins at the cut and goes to the edge of the screen. `slant()` sets where it begins, by its height */
 .rows { position: relative; display: flex; flex-direction: column; padding: 64px 0 60px 675px; }
 .rows > .choice, .row { display: flex; margin-bottom: 8px; }
-.rows .choice { position: relative; z-index: 0; align-items: center; gap: 28px; min-height: 92px; padding: 12px 72px 12px 40px; font-size: 38px; line-height: 1.15; font-weight: 700; font-stretch: 78%; white-space: normal; }
+.rows .choice { position: relative; z-index: 0; align-items: center; gap: 28px; min-height: 92px; padding: 12px calc(72px + var(--off, 0px)) 12px 40px; font-size: 38px; line-height: 1.15; font-weight: 700; font-stretch: 78%; white-space: normal; }
 .rows .choice::before, .well::before { content: ""; position: absolute; inset: 0 -200px 0 0; z-index: -1; background: var(--band); transform: var(--lean); }
 .rows .choice.on::before { background: var(--here); }
 .rows .choice .words { flex: 1; }
 .value { flex: none; max-width: 640px; text-align: right; }
+.choice:not(.on) .quiet { color: var(--faint); }
 .rows h3 { margin: 34px 0 14px 40px; color: var(--faint); }
 .hint { width: 1090px; padding: 6px 0 22px 40px; font-size: 28px; line-height: 1.5; color: var(--dim); text-wrap: pretty; }
-.rows > .choice + .hint, .row + .hint { margin-top: 22px; }
+.rows > .choice + .hint, .told { margin-top: 22px; }
 .facts { width: 1180px; margin-bottom: 20px; border-collapse: collapse; font-size: 26px; line-height: 1.32; text-wrap: pretty; }
 .facts td { padding: 6px 0 6px 40px; vertical-align: top; }
 .facts td:first-child { color: var(--dim); width: 390px; }
@@ -227,14 +244,20 @@ video.behind { z-index: -1; }
 .screen ~ .menu { width: 1920px; background: rgba(0,0,0,.6); }
 .screen ~ .menu::before { left: 1290px; }
 .menu .rows { position: absolute; left: 0; right: 0; top: 0; padding: 48px 0 60px 264px; }
+.menu > .rows { max-height: 100%; padding-bottom: 36px; }
+.menu > .rows > .choice { flex: 0 1 78px; min-height: auto; }  /* below a long name the rows give way, so that the last one stays on the screen */
 .screen ~ .menu .rows { position: relative; padding-left: 1324px; }
-.menu h2 { margin: 0 56px 14px 24px; padding-right: 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }  /* so that the last row stays on the screen */
-.now { margin: 0 56px 20px 24px; color: var(--dim); font-size: 26px; line-height: 1.45; white-space: pre-line; min-height: 76px; }
+.menu h2 { flex: none; margin: -3px 56px 14px 24px; padding-right: 10px; line-height: 1.18; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-wrap: balance; }
+.now { flex: none; height: 122px; margin: -8px 56px 0 24px; color: var(--dim); font-size: 26px; line-height: 38px; white-space: pre-line; }  /* room for three lines: what stands below never moves */
 .menu .choice { min-height: 78px; padding: 8px 64px 8px 28px; gap: 20px; margin-bottom: 6px; font-size: 36px; }
 .menu .value { max-width: 280px; }
 .menu .scroll { position: absolute; inset: 0; }
-.menu .scroll .words { flex: none; }  /* the sign of the present value stands behind it: a long list moves to the right on its way */
+.menu .scroll .words { flex: none; max-width: 500px; }  /* a long list moves to the right on its way: its words stay on the screen, and behind them the sign of the present value */
 .menu .gap { height: 16px; }
+.menu .hint { width: 500px; padding: 0 0 18px 24px; font-size: 26px; line-height: 1.4; }
+/* Two columns that both follow the cut */
+.menu .buttons .words { width: 230px; }
+.menu .buttons .value { max-width: 300px; }
 .row.keys { gap: 6px; margin-bottom: 6px; }
 .keys .choice { display: flex; justify-content: center; flex: none; width: 142px; margin: 0; padding: 6px; font-size: 28px; text-align: center; }
 .keys .wide { width: 290px; }

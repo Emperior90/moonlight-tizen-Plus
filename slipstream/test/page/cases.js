@@ -19,21 +19,21 @@ const shows = t => t.do(() => {
   return { at: words(on.matches('.tile') ? on.querySelector('.name') : on), game: name, go: words(document.querySelector('.about .go')), line: words(document.querySelector('.state')),
     fits: words(document.querySelector('.about h1')) === name && Math.abs(edge.left + 14 - wide.getBoundingClientRect().left) < 2 && /255, 98, 0/.test(getComputedStyle(document.querySelector('.edge')).backgroundColor) === on.matches('.tile') };
 });
-// The share of light dots at the place of an element: something else may lie over it
+// The share of light dots at the place of an element, where something else may lie over it, or at any place
 const light = async (t, selector) => {
-  const clip = await t.do(selector => { const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect(); return { x, y, width, height }; }, selector), shot = (await t.page.screenshot({ clip })).toString('base64');
+  const clip = typeof selector === 'object' ? selector : await t.do(selector => { const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect(); return { x, y, width, height }; }, selector), shot = (await t.page.screenshot({ clip })).toString('base64');
   return t.do(async shot => { const image = new Image(); image.src = 'data:image/png;base64,' + shot; await image.decode(); const c = document.createElement('canvas'); c.width = image.width; c.height = image.height; const b = c.getContext('2d'); b.drawImage(image, 0, 0); const dots = b.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < dots.length; i += 4) n += dots[i] > 150; return n * 4 / dots.length; }, shot);
 };
 // The page for a typed address, whose PC the page itself can't read
 const typed = async (t, how) => {
-  await t.wait(700);
+  await t.until(() => App.host); await t.wait(700);
   await t.do(how => {
     Pcs.all = []; App.ownAddress = () => '192.168.1.5'; window.fetch = () => Promise.reject(new TypeError('Failed to fetch')); window.pairs = [];
     const real = App.host.ask.bind(App.host); App.host.ask = (task, more) => (task === 'pair' && pairs.push(more.pin), real(task, more));
     sim.host = task => (task === 'info' ? (how ? [600, 0, how] : [1500, { id: 'new', name: 'Rechner', https: 47984 }]) : task === 'pair' ? [60000, 0, 'silent'] : null);
     welcome();
   }, how);
-  await t.wait(200); await press(t, 'Adresse selbst eingeben'); await t.wait(100); await t.do(() => { document.querySelector('.field').value = '192.168.1.20'; });
+  await t.wait(200); await press(t, 'Adresse oder Name eingeben'); await t.wait(100); await t.do(() => { document.querySelector('.field').value = '192.168.1.20'; });
 };
 const cases = {
   async formatFirst(t) {
@@ -117,7 +117,7 @@ const cases = {
   async sky(t) {
     await t.wait(1200);
     await t.do(() => { const c = document.createElement('canvas'); c.width = 60; c.height = 80; const b = c.getContext('2d'); b.fillStyle = '#e0a040'; b.fillRect(0, 0, 60, 80); const url = c.toDataURL(), c2 = c.getContext('2d'); c2.fillStyle = '#2060c0'; c2.fillRect(0, 0, 60, 80); const other = c.toDataURL(); window.urls = [url, other]; Pcs.active.apps.forEach((a, i) => { Pictures.urls.set(Pcs.active.id + '/' + a.id, urls[i]); App.pictureCame(a, urls[i]); }); });
-    await t.wait(2500); await t.do(() => { window.op = []; (function step() { op.push(+(+getComputedStyle(document.querySelector('.sky')).opacity).toFixed(2)); requestAnimationFrame(step); })(); });
+    await t.until(() => +getComputedStyle(document.querySelector('.sky')).opacity === 1); await t.wait(100); await t.do(() => { window.op = []; (function step() { op.push(+(+getComputedStyle(document.querySelector('.sky')).opacity).toFixed(2)); requestAnimationFrame(step); })(); });
     await t.wait(11500); const seen = await t.do(() => [Math.min(...op), Math.max(...op), sim.asks.filter(a => a[1] === 'info').length]);
     t.expect('the background of the start screen stays calm while the PC is asked', seen[0] === seen[1] && seen[0] > 0.3 && seen[2] >= 2, seen);
     const colour = () => t.do(() => [...document.querySelector('.sky').getContext('2d').getImageData(24, 9, 1, 1).data].slice(0, 3).join());
@@ -128,28 +128,40 @@ const cases = {
   async startKeys(t) {
     await t.wait(900); await games(t, ['Eins', 'Zwei', 'Drei', 'Spiel 10', 'Spiel 2'], 'Zwei');
     const way = async keys => { const out = []; let fine = true; for (const k of keys.split(' ')) { await t.key('Arrow' + k); await still(t); const r = await shows(t); out.push(r.at); fine = fine && r.fits; } return [out.join(' > '), fine]; };
-    const first = await shows(t), across = await way('Right Right Right Right Right Left Left'), down = await way('Down Down Right Right Right Right Left Up'), back = await way('Left Left Left Down Up');
+    const first = await shows(t), across = await way('Right Right Right Right Right Left Left'), down = await way('Down Down Right Right Right Right Right Left Up'), back = await way('Left Left Left Down Up');
     t.expect('the running game is the first one, and OK goes back into it', first.at === 'Zwei' && first.fits && first.go === 'Weiterspielen' && /Läuft gerade/.test(first.line), first);
     t.expect('left and right go through the games, sorted by their numbers', across[0] === 'Drei > Eins > Spiel 2 > Spiel 10 > Spiel 10 > Spiel 2 > Eins' && across[1], across);
-    t.expect('… down to the ways at the bottom, and up again to the same game', /^Spiel beenden > Spiel beenden > (\S.*) > PC ausschalten > Einstellungen > Einstellungen > PC ausschalten > Eins$/.test(down[0]) && down[1], down);
+    t.expect('… down to the ways at the bottom, and up again to the same game', /^Spiel beenden > Spiel beenden > Favorit > (\S.*) > PC ausschalten > Einstellungen > Einstellungen > PC ausschalten > Eins$/.test(down[0]) && down[1], down);
     t.expect('… and from the first game', back[0] === 'Drei > Zwei > Zwei > Spiel beenden > Zwei' && back[1], back);
     // The game ends at the PC while its button is chosen: the button goes, and the keys still have a place
     await t.key('ArrowRight'); await t.key('ArrowDown'); await t.do(() => { sim.info.game = 0; return App.watching(); }); await still(t); const after = await shows(t);
     t.expect('the running game ends while the button for that is chosen: the chosen game stays', after.at === 'Drei' && after.game === 'Drei' && after.fits && after.go === 'Starten', after);
     // The PC has a new game that comes first in the list, while the keys are at the bottom
-    await t.key('ArrowDown'); await t.key('ArrowRight'); await t.do(() => { Pcs.active.apps = [{ id: 40, name: 'Aal', hdr: true }, ...Pcs.active.apps]; return App.watching(); }); await still(t); const later = await shows(t);
-    t.expect('the list changes while something else has the keys: the same game is still shown', later.at === 'PC ausschalten' && later.game === 'Drei' && later.fits, later);
+    await t.key('ArrowDown'); await t.key('ArrowRight'); await t.key('ArrowRight'); await t.do(() => { Pcs.active.apps = [{ id: 40, name: 'Aal', hdr: true }, ...Pcs.active.apps]; return App.watching(); }); await still(t); const later = await shows(t), places = await t.do(() => [...document.querySelectorAll('.tile')].map(one => Math.round(one.getBoundingClientRect().left)));
+    t.expect('the list changes while something else has the keys: the same game is still shown', later.at === 'PC ausschalten' && later.game === 'Drei' && later.fits && new Set(places).size === 6 && places[0] < -500, [later, places]);
     await t.do(() => { sim.info.up = false; }); await t.until(() => /PC wecken/.test(document.querySelector('.bar').innerText), 20000); const asleep = await shows(t);
     t.expect('the PC falls asleep: the same button wakes it, and OK on the game wakes and starts', asleep.at === 'PC wecken' && asleep.go === 'Wecken und starten' && /schläft/.test(asleep.line), asleep);
-    await t.do(() => { Pcs.active.apps = Pcs.active.apps.filter(app => app.name !== 'Drei'); return App.watching(); }); await still(t); await t.key('ArrowUp'); await still(t); const gone = await shows(t);
-    t.expect('the chosen game is gone from the list: another one takes its place', gone.game && gone.game !== 'Drei' && gone.fits && gone.at === gone.game, gone);
+    await t.do(() => { Pcs.active.apps = Pcs.active.apps.filter(app => app.name !== 'Drei'); return App.watching(); }); await still(t); const now = await shows(t); await t.key('ArrowUp'); await still(t); const gone = await shows(t);
+    t.expect('the chosen game is gone from the list: another one takes its place', now.game && now.game !== 'Drei' && now.fits && gone.game === now.game && gone.fits && gone.at === gone.game, [now, gone]);
+  },
+  // Who comes back finds the same game: from another page, or from playing, whatever the order is. If another game still ran and was played instead, it is that one
+  async stays(t) {
+    await t.wait(900); await t.do(() => Settings.set('sort', 'name')); await games(t, ['Anton', 'Berta', 'Cäsar', 'Dora', 'Emil']); for (let i = 0; i < 3; i++) await t.key('ArrowRight'); await still(t);
+    const seen = [], look = async () => { await t.wait(300); await still(t); const { at, game, fits } = await shows(t); seen.push(at === game && fits ? at : [at, game, fits]); }, playing = async () => { await t.until(() => document.body.classList.contains('streaming')); await t.wait(300); };
+    const leave = async ends => { await t.do(ends => { if (ends) sim.info.game = 0; void Play.now.leave(); }, ends); await t.until(() => !Play.now); };
+    await look(); await t.do(() => settings('sound')); await t.wait(200); await t.back(); await look();
+    await t.key('Enter'); await playing(); await leave(true); await look();
+    await t.do(() => { sim.info.game = 21; return App.watching(); }); await look(); await t.key('Enter'); await t.until(() => /Berta läuft noch/.test(document.body.innerText)); await press(t, 'Mit Berta weiterspielen'); await playing(); await leave(); await look();
+    t.expect('the chosen game stays chosen', seen.join() === 'Dora,Dora,Dora,Dora,Berta', seen);
+    const wide = () => t.do(() => [...document.querySelectorAll('.tile')].map(one => one.offsetWidth).join()), widths = []; for (const names of [['Anton'], ['Anton', 'Berta']]) await games(t, names), widths.push(await wide());
+    t.expect('the last slice goes on to the edge, a single one keeps to its place', widths.join(' ') === '682 682,790', widths);
   },
   // Many quick presses, and a held key: what is shown at the end is what is chosen
   async startQuick(t) {
     await t.wait(900); await games(t, Array.from({ length: 14 }, (_, i) => 'Spiel ' + (i + 1)));
     for (const k of 'Right Right Right Right Left Right Right Left Left Right Right Right Right Left'.split(' ')) await t.key('Arrow' + k), await t.wait(25);
     await still(t); const quick = await shows(t); t.expect('fourteen presses within half a second', quick.at === 'Spiel 7' && quick.game === 'Spiel 7' && quick.fits, quick);
-    for (let i = 0; i < 12; i++) await t.page.keyboard.down('ArrowRight'), await t.wait(100); await t.page.keyboard.up('ArrowRight');
+    for (let i = 0, before = '', same = 0; i < 60 && same < 5; i++) { await t.page.keyboard.down('ArrowRight'); await t.wait(100); const now = (await shows(t)).at; same = now === before ? same + 1 : 0; before = now; } await t.page.keyboard.up('ArrowRight');
     await still(t); const held = await shows(t); t.expect('a held key goes to the end and stays there', held.at === 'Spiel 14' && held.fits, held);
     const places = await t.do(() => [...document.querySelectorAll('.tile')].filter(one => getComputedStyle(one).visibility !== 'hidden').map(one => one.querySelector('.name').textContent + (getComputedStyle(one.querySelector('.name')).visibility === 'hidden' ? '…' : '')).join());
     t.expect('… with its four neighbours beside it, and one that only peeps out without its name', places === 'Spiel 9…,Spiel 10,Spiel 11,Spiel 12,Spiel 13,Spiel 14', places);
@@ -175,16 +187,290 @@ const cases = {
     const go = await t.do(() => { const box = document.querySelector('.about .go').getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; });
     await t.page.mouse.click(...go); await t.wait(300); t.expect('a click on “Starten” starts the game', await t.do(() => Play.now && Play.now.app.name) === 'Spiel 5', await t.screen());
   },
+  // What stands below the pointer is what a click takes, also in a long list and on the words of a PC that was found
+  async pointedAt(t) {
+    await t.wait(900); const taken = [];
+    for (const aim of [330, 860]) {
+      await t.do(() => { Settings.set('mbits', 150); settings('picture'); [...document.querySelectorAll('.list .choice')].find(one => /^Datenmenge/.test(one.innerText)).press(); }); await t.wait(400); await still(t);
+      const row = await t.do(aim => { const one = [...document.querySelectorAll('.menu .choice')].find(one => one.getBoundingClientRect().bottom > aim), box = one.getBoundingClientRect(); return [one.innerText.trim(), (box.top + box.bottom) / 2]; }, aim);
+      for (let i = 0; i <= 20; i++) await t.page.mouse.move(1000 + 35 * i, 540 + (row[1] - 540) * i / 20), await t.wait(16);
+      await t.page.mouse.down(); await t.wait(60); await t.page.mouse.up(); await t.wait(100); taken.push([row[0], await t.do(() => Settings.all.mbits)]);
+    }
+    t.expect('a list of values stays below the pointer, and the value that was aimed at is taken', taken.every(([words, value]) => parseInt(words) === value), taken);
+    await t.do(() => { Settings.set('mbits', 150); Pcs.all = []; App.ownAddress = () => '192.168.1.5'; window.paired = []; pairing = pc => paired.push(pc.name); searchNetwork = async (own, found) => found({ id: 'n', name: 'RECHNER', ip: '192.168.1.20' }); welcome(); }); await t.wait(500);
+    const go = await t.do(() => { const box = document.querySelector('.found .go').getBoundingClientRect(); return [(box.left + box.right) / 2, (box.top + box.bottom) / 2]; });
+    for (let i = 10; i >= 0; i--) await t.page.mouse.move(go[0] - 6 * i, go[1]), await t.wait(16);
+    await t.page.mouse.click(...go); t.expect('a click on “Koppeln” pairs', (await t.do(() => paired.join())) === 'RECHNER', await t.do(() => [paired, UI.top.focus.className]));
+    const click = async name => { const at = await t.do(name => { const box = UI.choices(UI.top).find(one => one.innerText.trim() === name).getBoundingClientRect(); return [(box.left + box.right) / 2, (box.top + box.bottom) / 2]; }, name); await t.page.mouse.click(...at); await t.wait(400); return t.do(() => UI.top.root.innerText.replace(/\s+/g, ' ')); };
+    await t.do(() => { Pcs.reload(); home(); }); await t.wait(500); const ways = [await click('Einstellungen'), await click('Erweitert'), await click('Alles auf Anfang'), await click('Abbrechen')];
+    t.expect('… and so do the buttons at the bottom, the sections of the settings, a line in them and a question', /^Einstellungen Bild/.test(ways[0]) && /Reserve beim Ton/.test(ways[1]) && /^Alle Einstellungen zurücksetzen/.test(ways[2]) && /^Einstellungen Bild/.test(ways[3]), ways);
+  },
+  // The first games drive in from the right, whenever the start screen appears
+  async driveIn(t) {
+    await t.wait(900); const at = await t.do(async () => { home(); const seen = []; for (let i = 0; i < 25; i++) await new Promise(requestAnimationFrame), seen.push(Math.round(new DOMMatrix(getComputedStyle(document.querySelectorAll('.tile')[1]).transform).m41)); return seen; });
+    t.expect('the games drive in from the right', at[0] > at[24] + 200, at);
+  },
+  // Whoever hurries past “Steuerung” leaves nothing behind that reads the controllers for ever
+  async padsRead(t) {
+    await t.wait(900); const left = await t.do(async () => {
+      const readers = new Set(), read = Pads.prototype.read, wait = ms => new Promise(done => setTimeout(done, ms)); Pads.prototype.read = function () { readers.add(this); return read.call(this); };
+      for (const ms of [0, 20, 500]) settings('control'), await wait(ms), settings('sound'), await wait(ms);
+      home(); await wait(300); readers.clear(); await wait(500); return readers.size;
+    });
+    t.expect('only the menu still reads the controllers', left === 1, left);
+  },
+  // What the start screen says about the PC is true, and its words stand still whatever they say
+  async pcState(t) {
+    await t.wait(900); const bar = () => t.do(() => [...document.querySelectorAll('.bar .choice')].map(one => one.innerText.trim()).join()), line = () => t.do(() => document.querySelector('.state').innerText.trim());
+    const places = () => t.do(() => ['h1', '.state'].map(one => document.querySelector('.about ' + one).getBoundingClientRect().top)), before = await places();
+    await t.do(() => { sim.host = task => (task === 'info' ? [10, 0, 'refused'] : null); return App.watching(); }); await t.until(() => /Sunshine läuft dort nicht/.test(document.body.innerText)); const after = await places();
+    t.expect('the words stand still when there is nothing to press', String(before) === String(after), [before, after]);
+    const asked = await t.do(() => sim.asks.length), refused = await bar(); await press(t, 'PC ausschalten').catch(() => {}); await t.wait(100);
+    t.expect('a PC without Sunshine is not woken, for it is on', /PC ausschalten/.test(refused) && /muss Sunshine am PC laufen/.test(await t.toast()) && !await t.do(n => sim.asks.slice(n).some(one => one[1] === 'wake'), asked), [refused, await t.toast()]);
+    await t.do(() => { sim.host = null; sim.info.up = false; Object.assign(Pcs.active, { offUntil: Date.now() + 60000, offKind: '/s' }); return App.watching(); }); await t.until(() => /PC wecken/.test(document.body.innerText)); const goes = await line();
+    await press(t, 'PC wecken'); await t.wait(100); const woken = await line(); t.expect('it goes off, and whoever wakes it reads that no longer', /geht gerade aus/.test(goes) && woken === 'Der PC schläft.', [goes, woken]);
+    await t.do(() => { sim.info.up = true; let ask = 0; sim.host = task => (task === 'apps' ? [ask++ ? 10 : 600, []] : null); delete Pcs.active.apps; App.gamesAt = 0; home(); return App.watching(); }); await t.wait(100); const asks = await line();
+    await t.until(() => /kein Spiel/.test(document.body.innerText), 3000); const none = await line(); t.expect('a PC without games: first the app asks, then it says so', /Ich hole die Spiele/.test(asks) && /kein Spiel eingetragen/.test(none), [asks, none]);
+    await press(t, 'PC ausschalten'); await t.wait(100); t.expect('… and switching off tells what is missing', /Eintrag „Desktop“/.test(await t.toast()), await t.toast());
+  },
   // The PC no longer knows this TV, or another one answers at its address: OK mends that instead of failing to start a game
   async lost(t) {
-    await t.wait(900); const as = (id, trouble) => t.do(({ id, trouble }) => { sim.host = task => (task === 'info' ? [10, { id, name: 'PC', mac: '', https: 47984, game: 0, paired: false, trouble }] : task === 'pair' ? [60000, 0, 'silent'] : null); return App.watching(); }, { id, trouble });
+    await t.wait(900); const as = (id, trouble) => t.do(({ id, trouble }) => { sim.host = task => (task === 'info' ? [10, { id, name: id === 'x' ? 'PC' : 'FREMDER', mac: id === 'x' ? '' : '66:55:44:33:22:11', https: id === 'x' ? 47984 : 1, game: 0, paired: false, trouble }] : task === 'pair' ? [60000, 0, 'silent'] : null); return App.watching(); }, { id, trouble });
     await as('x', 'unknown-here'); await still(t); const one = await shows(t);
     t.expect('the PC doesn’t know this TV any more: OK pairs', one.go === 'Neu koppeln' && /kennt diesen Fernseher nicht/.test(one.line) && one.fits, one);
     await t.key('Enter'); await t.wait(400); t.expect('… and the number for it comes', await t.until(() => document.querySelector('.pin') && /^\s*\d\s*\d\s*\d\s*\d\s*$/.test(document.querySelector('.pin').innerText), 3000), await t.screen());
     await t.back(); await t.wait(400); await as('y', 'other-pc'); await still(t); const two = await shows(t); await t.key('Enter'); await t.wait(400); const { text } = await t.screen();
     t.expect('another PC answers at its address: OK searches', two.go === 'PC suchen' && /antwortet ein anderer PC/.test(two.line) && /PC hinzufügen/.test(text), [two, text]);
+    const kept = await t.do(() => [Pcs.active.name, Pcs.active.mac, Pcs.active.https].join()); t.expect('… and what it says about itself is not taken for ours', /von PC antwortet/.test(two.line) && kept === 'PC,00:11:22:33:44:55,47984', [two.line, kept]);
   },
   // Sunshine sends a tiny grey picture if it has none
+  // It doesn't know this TV any more, and something runs there: nothing is offered that it refuses. Without a list of games the pairing is chosen at once
+  async lostGame(t) {
+    await t.wait(900); await t.do(() => { const game = Pcs.active.apps[0].id; sim.host = task => (task === 'info' ? [10, { id: 'x', name: 'PC', mac: '', https: 47984, game, paired: false, trouble: 'unknown-here' }] : null); return App.watching(); }); await still(t);
+    const ways = () => t.do(() => [UI.choices(UI.top).filter(one => one.closest('.foot')).map(one => one.innerText.trim()).join(), document.querySelectorAll('.tile .runs').length, UI.top.focus.innerText.trim()]), one = await ways();
+    t.expect('the PC doesn’t know this TV any more, and a game runs there: its end isn’t offered', one[0] === 'Favorit,PC,PC ausschalten,Einstellungen' && one[1] === 0, one);
+    await t.do(() => { Pcs.active.apps = []; home(); }); await t.wait(400); await t.do(() => App.watching()); await t.wait(200); const two = await ways();
+    t.expect('… and without a list of games "Neu koppeln" is chosen', two[0] === 'Neu koppeln,PC,PC ausschalten,Einstellungen' && two[2] === 'Neu koppeln', two);
+  },
+  // Favourites stand in front, hidden games are gone, and the row can be sorted in three ways. The running game is always there, as the first one
+  async favourites(t) {
+    await t.wait(900); await games(t, ['Zebra', 'Affe', 'Igel', 'Bär', 'Wal']);
+    const row = () => t.do(() => [...document.querySelectorAll('.shelf .tile')].map(one => (one.querySelector('.liked') ? '*' : one.querySelector('.runs') ? '>' : '') + one.querySelector('.name').textContent).join(' '));
+    const star = () => t.do(() => { const one = [...document.querySelectorAll('.bar .choice')].find(one => /Favorit/.test(one.innerText)); return one.hidden ? 'none' : one.querySelector('.icon').innerHTML === icon('starred').innerHTML ? 'full' : 'empty'; });
+    const list = async (...keys) => { for (const k of keys) { if (k === 'Enter') await t.wait(330); await t.key(k); } await still(t); };
+    const before = await row(); await list('ArrowRight', 'ArrowRight', 'ArrowDown'); const empty = await star(); await list('Enter'); const one = [await row(), await star(), await shows(t)];
+    t.expect('a star for the chosen game: it goes to the front, stays chosen, and the button keeps the keys', before === 'Affe Bär Igel Wal Zebra' && empty === 'empty' && one[0] === '*Igel Affe Bär Wal Zebra' && one[1] === 'full' && one[2].at === 'Favorit' && one[2].game === 'Igel' && one[2].fits, [before, empty, one]);
+    await list('ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'Enter'); const two = await row(); await list('ArrowUp', 'ArrowRight'); const next = await shows(t);
+    t.expect('… a second one stands beside it, and the keys follow the new order', two === '*Igel *Zebra Affe Bär Wal' && next.at === 'Affe' && next.fits, [two, next]);
+    t.expect('… the star shows what the chosen game is', await star() === 'empty', await star());
+    // The same rows as somebody would change them in the settings
+    const mark = (name, how) => t.do(([name, how]) => Pcs.mark(Pcs.active, { name }, how), [name, how]), sorted = async how => { await t.do(how => { Settings.set('sort', how); home(); }, how); await still(t); return row(); };
+    await t.do(() => settings('games')); await t.wait(100); await list('ArrowRight', 'ArrowDown', 'ArrowDown', 'Enter'); await t.wait(300);
+    const values = await t.do(() => [...UI.top.root.querySelectorAll('.choice')].map(one => one.innerText.trim().split('\n')[0]).join()); await list('ArrowDown', 'Enter');
+    const shown = await t.do(() => [...document.querySelectorAll('.list .line')].map(one => one.querySelector('.words').firstChild.textContent + '=' + one.querySelector('.value').textContent).join()); await t.back(); await t.wait(100); await t.back(); await still(t);
+    t.expect('hiding a game in the settings: from then on it is missing', values === 'Favorit,Normal,Ausgeblendet' && /^Reihenfolge=Zuletzt gespielte zuerst,Affe=Normal,Bär=Ausgeblendet,Igel=Favorit,Wal=Normal,Zebra=Favorit$/.test(shown) && await row() === '*Igel *Zebra Affe Wal', [values, shown, await row()]);
+    await t.do(() => { Pcs.active.played = { Wal: { when: 5, seconds: 60 }, Zebra: { when: 9, seconds: 60 } }; }); const ways = [await sorted('last'), await sorted('name'), await sorted('pc')];
+    t.expect('the three orders', ways[0] === '*Zebra *Igel Wal Affe' && ways[1] === '*Igel *Zebra Affe Wal' && ways[2] === '*Zebra *Igel Affe Wal', ways);
+    await t.do(() => { sim.info.game = 23; return App.watching(); }); await still(t); const runs = await row(); await t.do(() => { sim.info.game = 0; return App.watching(); }); await still(t); const ended = await row();
+    t.expect('a hidden game that runs is there, before all others, and gone again afterwards', runs === '>Bär *Zebra *Igel Affe Wal' && ended === '*Zebra *Igel Affe Wal', [runs, ended]);
+    for (const name of ['Affe', 'Igel', 'Wal', 'Zebra']) await mark(name, 'hidden'); const none = await sorted('name');
+    t.expect('nobody ends up without games: with all of them hidden, all are there', none === 'Affe Bär Igel Wal Zebra', none);
+    const keys = () => t.do(() => UI.top.focus.innerText.trim()), none2 = [];
+    await t.do(() => home()); await t.wait(300); await list('ArrowDown'); none2.push(await keys()); await t.do(() => { Pcs.active.apps = []; App.changed(); }); await t.wait(200); none2.push(await star(), await keys()); await t.do(() => home()); await t.wait(200); none2.push(await star(), await keys());
+    t.expect('without games no star is offered, and the keys are not on it', none2.join() === 'Favorit,none,PC,none,PC', none2);
+    await t.do(() => Pcs.reload()); t.expect('the marks are kept', await t.do(() => JSON.stringify(Pcs.active.marks)) === '{"Bär":"hidden","Affe":"hidden","Igel":"hidden","Wal":"hidden","Zebra":"hidden"}', await t.do(() => Pcs.active.marks));
+  },
+  // What the PC is asked for: every size, 90 pictures, and the full range of colours
+  async pictures(t) {
+    await t.wait(900); await t.do(() => { window.orders = []; const real = App.host.ask.bind(App.host); App.host.ask = (task, more) => (task === 'launch' && orders.push(more.order), real(task, more)); });
+    const out = []; let words = '';
+    for (const [size, fps, full] of [[480, 60, false], [720, 90, true], [1800, 120, false], [1440, 30, true], [2160, 60, false]]) {
+      await t.do(([size, fps, full]) => { Settings.set('size', size); Settings.set('fps', fps); Settings.set('full', full); home(); }, [size, fps, full]); await still(t); await t.wait(300); await t.key('Enter');
+      await t.until(() => document.body.classList.contains('streaming')); await t.wait(300); await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(100);
+      const o = await t.do(() => orders[orders.length - 1]); out.push([o.width, o.height, o.fps, o.fullRange, o.colors].join(' ')); words += await t.do(() => formatName(Store.read('last'))) + '; ';
+    }
+    t.expect('the order names the size, the rate and the range', out.join() === '854 480 60 0 1,1280 720 90 1 1,3200 1800 120 0 1,2560 1440 30 1 1,3840 2160 60 0 1', out);
+    t.expect('… and so does the last game', /^480p[^;]*60[^;]*; 720p[^;]*90[^;]*voller Farbbereich; 1800p[^;]*120[^;]*; 1440p[^;]*30[^;]*voller Farbbereich; 4K[^;]*60[^;]*; $/.test(words) && (words.match(/Farbbereich/g) || []).length === 2, words);
+    // The same in the game, with the keys: 120 pictures and the full range
+    await t.do(() => home()); await still(t); await t.wait(300); await t.key('Enter'); await t.until(() => document.body.classList.contains('streaming')); await t.wait(300);
+    await t.do(() => { Play.now.openMenu('format'); window.before = orders.length; }); await t.wait(400);
+    for (const key of ['ArrowDown', 'ArrowDown', 'Enter', '', 'ArrowDown', 'ArrowDown', 'Enter', '', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter', 'ArrowDown', 'Enter']) await (key ? t.key(key) : t.wait(400));
+    await t.until(() => orders.length > before && document.body.classList.contains('streaming')); await t.wait(200);
+    const same = await t.do(() => [orders.length - before, ...orders.slice(-1).map(o => [o.width, o.height, o.fps, o.fullRange].join(' ')), !!Play.now]);
+    t.expect('in the game the rate and the range can be changed as well', same.join() === '1,3840 2160 120 1,true', same);
+    await t.until(() => Play.now.latest); const lines = await t.do(() => [Play.now.describe(), Play.now.shortly()].map(text => text.split('\n')[0]));
+    t.expect('… and the figures over the picture name the range', /^4K · 120 Bilder\/s · .*voller Farbbereich · \d+ Mbit\/s$/.test(lines[0]) && !/Farbbereich/.test(lines[1]), lines);
+    // Left without "Übernehmen": nothing changes, and words say so. But only if something was chosen
+    const left = []; for (const keys of [['ArrowDown'], ['ArrowDown', 'Enter', '', 'ArrowUp', 'Enter', '']]) { await t.do(() => { hushToast(); window.before = orders.length; Play.now.openMenu('format'); }); await t.wait(400); for (const key of keys) await (key ? t.key(key) : t.wait(400)); await t.back(); await t.wait(200); left.push([await t.toast(), await t.do(() => [Settings.all.size, orders.length - before, document.querySelector('.menu h2').innerText].join())]); }
+    t.expect('… but only with "Übernehmen", and words say so', left.map(one => one[1]).join(' ') === '2160,0,Desktop 2160,0,Desktop' && !left[0][0] && /^Es bleibt, wie es war/.test(left[1][0]), left);
+    await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now);
+    const notes = await t.do(() => { const out = []; for (const size of CHOICES.size[1]) for (const fps of CHOICES.fps[1]) for (const mbits of CHOICES.mbits[1]) out.push(rateNote({ size: size[0], fps: fps[0], mbits: mbits[0] })); for (const size of CHOICES.size[1]) for (const fps of CHOICES.fps[1]) out.push(rateNote({ size: size[0], fps: fps[0], mbits: 5 }).replace(/^Mehr/, 'wrong')); return [out.length, out.filter(one => !/^(Wenig|Gut|Sehr gutes|Mehr)/.test(one)).length, rateNote({ size: 2160, fps: 60, mbits: 150 }), rateNote({ size: 480, fps: 60, mbits: 10 }), rateNote({ size: 2160, fps: 60, mbits: 10 })]; });
+    t.expect('every combination of size, rate and data has words that fit', notes[0] > 200 && notes[1] === 0 && /^Sehr gutes/.test(notes[2]) && /^Sehr gutes/.test(notes[3]) && /^Wenig/.test(notes[4]), notes);
+  },
+  // The name of a PC in the place of its address
+  async pcName(t) {
+    await t.wait(700);
+    await t.do(() => {
+      Pcs.all = []; App.ownAddress = () => '192.168.1.5'; window.asked = []; window.net = {}; window.paired = [];
+      const xml = ([name, ip, id]) => `<root status_code="200"><hostname>${name}</hostname><uniqueid>${id}</uniqueid><HttpsPort>47984</HttpsPort><LocalIP>${ip}</LocalIP></root>`;
+      window.fetch = (url, { signal } = {}) => new Promise((done, no) => { const { hostname, port } = new URL(url), there = net[hostname]; asked.push(hostname + ':' + port); if (signal) signal.addEventListener('abort', () => no(new Error('aborted'))); setTimeout(() => (there ? done({ text: () => Promise.resolve(xml(there)) }) : no(new TypeError('Failed to fetch'))), there ? 40 : 5); });
+      const real = App.host.ask.bind(App.host); App.host.ask = (task, more) => (task === 'pair' && paired.push(more.pc), real(task, more)); sim.host = task => (task === 'pair' ? [60000, 0, 'silent'] : null);
+    });
+    const words = () => t.do(() => document.body.innerText.replace(/\s+/g, ' ')), ask = async (net, text) => {
+      await t.do(net => { window.net = net; asked.length = paired.length = 0; address(); }, net); await t.wait(100); await t.page.keyboard.type(text); const typed = await t.do(() => document.querySelector('.field').value); await t.key('Enter');
+      await t.until(() => !/Ich (suche|frage)/.test(document.body.innerText), 9000); await t.wait(100); return { typed, words: await words(), pc: await t.do(() => (paired[0] ? [paired[0].ip, paired[0].host || '', paired[0].http, paired[0].name].join() : '')), log: await t.do(() => Log.lines[Log.lines.length - 1][1]) };
+    };
+    const begun = await t.do(() => { address(); return document.querySelector('.field').value; });
+    const router = await ask({ 'spiele-pc': ['Spiele-PC', '192.168.1.20', 'one'] }, 'spiele-pc');
+    t.expect('the first letter takes the place of the beginning of an address', begun === '192.168.1.' && router.typed === 'spiele-pc', [begun, router.typed]);
+    t.expect('the router knows the name: the PC tells its address, and the name is kept', /Mit Spiele-PC koppeln/.test(router.words) && router.pc === '192.168.1.20,spiele-pc,47989,Spiele-PC', router);
+    const search = await ask({ '192.168.1.77': ['SPIELE-PC', '192.168.1.77', 'one'], '192.168.1.8': ['Laptop', '192.168.1.8', 'two'] }, 'Spiele-PC');
+    t.expect('the router doesn’t know it: the PC that calls itself so in Sunshine is found', /Mit SPIELE-PC koppeln/.test(search.words) && search.pc === '192.168.1.77,,47989,SPIELE-PC', search);
+    const domain = await ask({ '192.168.1.77': ['SPIELE-PC', '192.168.1.77', 'one'] }, 'spiele-pc.fritz.box:48000');
+    t.expect('… also with the domain of the router, and at another port', domain.pc === '192.168.1.77,,48000,SPIELE-PC' && await t.do(() => asked.length > 200 && asked.every(one => /:48000$/.test(one))), [domain, await t.do(() => asked.slice(0, 3))]);
+    const v6 = await ask({ 'spiele-pc': ['Spiele-PC', '127.0.0.1', 'one'], '192.168.1.77': ['SPIELE-PC', '192.168.1.77', 'one'] }, 'spiele-pc');
+    t.expect('a PC that was reached over IPv6 tells no usable address: the search finds it', v6.pc === '192.168.1.77,,47989,SPIELE-PC', v6);
+    const space = await ask({ '192.168.1.77': ['Spiele PC', '192.168.1.77', 'one'] }, 'spiele pc');
+    t.expect('in Sunshine a name may have a space', space.typed === 'spiele pc' && space.pc === '192.168.1.77,,47989,Spiele PC', space);
+    const nobody = await ask({ '192.168.1.8': ['Laptop', '192.168.1.8', 'two'] }, 'spiele-pc');
+    t.expect('nobody has this name: words that say so', /Einen PC mit dem Namen spiele-pc finde ich nicht/.test(nobody.words) && !nobody.pc && /nicht gefunden/.test(nobody.log), nobody);
+    const wrong = []; for (const text of ['..', ' ', 'pc:x', '1.2.3']) wrong.push(/vier Zahlen mit Punkten/.test((await ask({}, text)).words));
+    t.expect('what is neither an address nor a name is told', wrong.every(Boolean), wrong);
+    const number = await ask({ '192.168.1.30': ['Laptop', '9.9.9.9', 'two'] }, '30');
+    t.expect('an address is taken as before, whatever the PC says about itself', number.typed === '192.168.1.30' && number.pc === '192.168.1.30,,47989,Laptop', number);
+    const slip = await ask({ '192.168.1.30': ['Laptop', '192.168.1.30', 'two'] }, '30 ');
+    t.expect('a slip to the key beside it does not take the beginning of the address away', slip.typed === '192.168.1.30 ' && slip.pc === '192.168.1.30,,47989,Laptop', slip);
+    // Later the router gives the PC another address
+    const again = await t.do(async () => { const pc = { id: 'one', name: 'Spiele-PC', ip: '192.168.1.20', host: 'spiele-pc', http: 47989 }; Pcs.all = [pc]; net = { 'spiele-pc': ['Spiele-PC', '192.168.1.99', 'one'] }; asked.length = 0; const found = await App.findAgain(pc); return [found, pc.ip, asked.length]; });
+    t.expect('a PC with a name is found at its new address by one question', again[0] && again[1] === '192.168.1.99' && again[2] === 1, again);
+    const other = await t.do(async () => { const pc = Pcs.all[0]; net = { 'spiele-pc': ['Anderer', '192.168.1.50', 'three'], '192.168.1.60': ['Spiele-PC', '192.168.1.60', 'one'] }; asked.length = 0; const found = await App.findAgain(pc); return [found, pc.ip]; });
+    t.expect('… and not mistaken for another one that has the name now', other[0] && other[1] === '192.168.1.60', other);
+  },
+  // Other meanings for the buttons of a controller: only games notice them
+  async padButtons(t) {
+    const text = () => t.do(() => document.querySelector('.list').innerText.replace(/\s+/g, ' ')), at = () => t.do(() => UI.top.focus.innerText.trim().replace(/\s+/g, ' ')), hold = (...b) => t.do(b => pad(...b), b);
+    await t.wait(900); await hold(10); await t.wait(100); await hold(); await t.do(() => settings('control')); await t.wait(300);
+    const calm = await text(); await hold(6, 10); await t.wait(400); const held = await text(); await hold(); await t.wait(400);
+    t.expect('the settings show the controller, and what is pressed on it', /Xbox Wireless Controller Xbox · vibriert am Fernseher nicht/.test(calm) && /Gedrückt: L2, L3/.test(held), [calm, held]);
+    await t.key('ArrowRight'); await t.key('ArrowDown'); await t.key('ArrowDown'); const row = await at(); await t.do(() => { pads[0] = null; }); await t.wait(400); const gone = [await text(), await at()]; await hold(); await t.wait(400); const back = await text();
+    t.expect('it goes and comes back while the page is open', /^Xbox/.test(row) && /Keiner\. Verbinde ihn/.test(gone[0]) && /^Vibration/.test(gone[1]) && /Xbox Wireless Controller/.test(back), [row, gone, back]);
+    await t.key('ArrowDown'); await t.key('ArrowDown'); await t.key('Enter'); await t.wait(350); await t.key('Enter'); await t.wait(350);
+    const list = await t.do(() => [...UI.top.root.querySelectorAll('.choice')].map(one => one.innerText.trim().replace(/\s+/g, ' ')).join());
+    t.expect('all sixteen buttons, none of them changed yet', list === 'A,B,X,Y,L1,R1,L2,R2,SELECT,START,L3,R3,Pfeil oben,Pfeil unten,Pfeil links,Pfeil rechts'.split(',').map(one => one + ' wie immer').join(), list);
+    await hold(9); await t.wait(150); await hold(); await t.wait(100); const jumped = await at(); await t.key('Enter'); await t.wait(350); const now = await at(); await t.key('ArrowDown'); await t.key('ArrowDown'); const chosen = await at(); await t.key('Enter'); await t.wait(350);
+    const question = await t.do(() => UI.top.root.innerText.replace(/\s+/g, ' ')); await t.key('Enter'); await t.wait(200); const map = await t.do(() => JSON.stringify(Settings.all.pads));
+    t.expect('a press on the controller leads to its line', /^START/.test(jumped) && now === 'START' && chosen === 'R3', [jumped, now, chosen]);
+    t.expect('two buttons change places', /Die beiden tauschen\? Dann ist R3 im Spiel START\. Sonst gibt es dort kein START mehr\./.test(question) && map === '{"Xbox Wireless Controller":{"map":[0,1,2,3,4,5,6,7,8,11,10,9,12,13,14,15]}}' && await t.do(() => localStorage.getItem('settings').includes('"pads"')), [question, map]);
+    // R2 on A, and A stays what it is: no question if the old button is still somewhere, or if one becomes nothing
+    await hold(7); await t.wait(150); await hold(); await t.wait(100); await t.key('Enter'); await t.wait(350); for (let i = 0; i < 9; i++) await t.key('ArrowDown'); await t.key('Enter'); await t.wait(350); const none = [await at(), await t.do(() => Settings.all.pads['Xbox Wireless Controller'].map[7])];
+    t.expect('… and one can be nothing', /^R2 → Nichts/.test(none[0]) && none[1] === -1, none);
+    await t.back(); await t.wait(100); const changed = await text(); t.expect('the line of the controller says that something is changed', /Xbox Wireless Controller .* angepasst/.test(changed), changed);
+    await t.do(() => home()); await t.play(); await t.wait(700);
+    const told = () => t.do(() => { const { link } = sim; for (let n = link[LINK.WRITTEN] - 1; n >= 0; n--) { const at = LINK.INPUT + n % LINK.SLOTS * LINK.WORDS, v = new DataView(link.buffer, 4 * at + 4, link[at] & 255); if (v.getUint32(4, true) === 0x0c) return [v.getUint16(16, true), v.getUint8(18), v.getUint8(19)].join(); } return ''; });
+    const game = []; for (const b of [9, 11, 7, 6, 0]) { await hold(b); await t.wait(150); game.push(await told()); await hold(); await t.wait(150); }
+    t.expect('in the game START is R3, R3 is START, R2 is nothing, and the others are what they were', game.join(' ') === '128,0,0 16,0,0 0,0,0 0,255,0 4096,0,0', game);
+    await hold(8, 9); await t.wait(1300); const menu = await t.do(() => !!document.querySelector('.menu')); await hold(); await t.wait(200);
+    t.expect('… SELECT and START still open the menu', menu); await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(500);
+    await t.do(() => settings('control')); await t.wait(100); await t.key('ArrowRight'); await t.key('ArrowDown'); await t.key('ArrowDown'); await t.key('Enter'); await t.wait(350); const ways = await t.do(() => UI.top.root.innerText.replace(/\s+/g, ' ')); await t.key('ArrowRight'); await t.key('ArrowRight'); await t.key('Enter'); await t.wait(200);
+    t.expect('back to the beginning by one button', /3 Tasten sind umbelegt\./.test(ways) && /Auf Anfang/.test(ways) && await t.do(() => JSON.stringify(Settings.all.pads)) === '{}' && !/angepasst/.test(await text()), [ways, await t.do(() => Settings.all.pads)]);
+  },
+  // Two buttons that changed places go back together, and what the reset of all settings says is what it does
+  async padBack(t) {
+    await t.wait(900); const id = 'Xbox Wireless Controller', map = () => t.do(id => (Settings.all.pads[id] || { map: [] }).map.join(), id), as = (...first) => first.concat(Array.from({ length: 16 }, (_, i) => i).slice(first.length));
+    const pick = async (line, to, start) => { await t.do(([id, start]) => { Settings.set('pads', start ? { [id]: { map: start } } : {}); settings('control'); padButtons(id, 1); }, [id, start]); await t.do(line => { [...UI.top.root.querySelectorAll('.choice')][line].press(); }, line); await t.wait(350); await t.do(to => { [...UI.top.root.querySelectorAll('.choice')][to].press(); }, to); await t.wait(200); return [await map(), await t.do(() => !!document.querySelector('.box'))].join(' '); };
+    const ways = [await pick(0, 0, as(1, 0)), await pick(1, 1, as(1, 0)), await pick(0, 0, as(1, 2, 0)), await pick(0, 1, as())], three = await pick(2, 1, as(1, 0)), question = await t.do(() => (document.querySelector('.box') || document.body).innerText.replace(/\s+/g, ' ')); await t.wait(200); await t.key('Enter'); await t.wait(200); const swapped = await map();
+    t.expect('one of two that changed places goes back: the other one too, without a question', ways[0] === ' false' && ways[1] === ' false', ways);
+    t.expect('… of three in a circle the other two change places, if wished', ways[2] === as(1, 2, 0).join() + ' true' && ways[3] === as().join() + ' true', ways);
+    t.expect('a third one takes the place of one that is moved: the question names the one that has it now', /Dann ist A im Spiel X\. Sonst gibt es dort kein X mehr/.test(question) && swapped === as(2, 0, 1).join(), [three, question, swapped]);
+    await t.do(() => { UI.top.back(); home(); }); await t.do(id => { Settings.set('pads', { [id]: { map: [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] } }); Settings.set('fps', 120); Pcs.mark(Pcs.active, Pcs.active.apps[0], 'hidden'); settings('more'); }, id);
+    await press(t, 'Alles auf Anfang'); await t.wait(400); const words = await t.do(() => document.querySelector('.box').innerText.replace(/\s+/g, ' ')); await press(t, 'Zurücksetzen'); await t.wait(200);
+    const after = await t.do(() => [Settings.all.fps, JSON.stringify(Settings.all.pads), Object.values(Pcs.active.marks).join()]);
+    t.expect('all settings back to the beginning: the controllers too, the marks of the games stay, and the question says so', /angepasste Controller .* Favoriten und ausgeblendete Spiele bleiben/.test(words) && after.join() === '60,{},hidden', [words, after]);
+  },
+  // A stick that rests beside its middle and doesn't reach its ends
+  async padSticks(t) {
+    const words = () => t.do(() => UI.top.root.querySelector('.about').innerText.replace(/\s+/g, ' ')), at = () => t.do(() => UI.top.focus.innerText.trim()), id = 'Xbox Wireless Controller';
+    const axes = (...a) => t.do(a => { pads[0].axes = a; }, a), turn = (left, right, rounds = 1.2) => t.do(async ([left, right, rounds]) => { for (let i = 0; i < 40 * rounds; i++) { const w = i / 40 * 2 * Math.PI; pads[0].axes = [0.1 + left * Math.sin(w), left * -Math.cos(w), right * Math.sin(w), right * -Math.cos(w)]; await new Promise(d => setTimeout(d, 25)); } pads[0].axes = [0.1, 0, 0, 0]; }, [left, right, rounds]);
+    await t.wait(900); await t.do(() => { pad(10); }); await t.wait(100); await t.do(() => { pad(); }); await axes(0.1, 0, 0, 0); await t.do(id => { settings('control'); padSticks(id); }, id);
+    const before = await words(); await t.do(async () => { for (let i = 0; i < 30; i++) { pads[0].axes = [i % 2 ? 0.5 : 0, 0, 0, 0]; await new Promise(d => setTimeout(d, 20)); } }); await t.key('Enter'); const moves = await words(); await axes(0.1, 0, 0, 0); await t.wait(700); await t.key('Enter'); const round = [await words(), await at()];
+    t.expect('first both sticks have to rest', /Lass beide Sticks los/.test(before) && /Da bewegt sich noch etwas/.test(moves) && /Drück jetzt beide Sticks/.test(round[0]) && round[1] === 'Fertig', [before, moves, round]);
+    await axes(0.1, -0.8, 0, 0); await t.wait(100); const up = await t.do(() => { const ring = document.querySelector('.ring'), middle = ring.getBoundingClientRect(), ball = ring.querySelector('b').getBoundingClientRect(), line = ring.querySelector('.lit').getBoundingClientRect(); return [ball.top + ball.height / 2 - middle.top - middle.height / 2, line.top + line.height / 2 - middle.top - middle.height / 2, line.left + line.width / 2 - middle.left - middle.width / 2].map(Math.round); });
+    t.expect('the stick up: the dot goes up, and the line at the top lights', up[0] < -100 && up[1] < -200 && Math.abs(up[2]) < 5, up);
+    await turn(0.8, 0.8, 0.4); await t.key('Enter'); const half = await words(); const kept = await t.do(() => JSON.stringify(Settings.all.pads));
+    t.expect('half a round isn’t enough', /Es leuchten noch nicht alle Striche/.test(half) && kept === '{}', [half, kept]);
+    await turn(0.8, 0.3); const lit = await t.do(() => [...document.querySelectorAll('.ring')].map(one => one.querySelectorAll('.lit').length).join()), where = await at(); await t.key('Enter'); await t.wait(100);
+    const { [id]: { sticks } } = await t.do(() => Settings.all.pads), toast = await t.toast(), near = (a, b) => a.every((value, i) => Math.abs(value - b[i] * 32767) < 330);
+    t.expect('the left one went all the way, the right one didn’t: the lines say so, and the sticks move nothing else here', /^16,\d$/.test(lit) && where === 'Fertig', [lit, where]);
+    t.expect('… what is kept: where it rests, and just before its ends', /Der linke Stick ist eingestellt/.test(toast) && near(sticks[0], [0.1, 0.1 - 0.784, 0.1 + 0.784]) && near(sticks[1], [0, -0.784, 0.784]) && JSON.stringify(sticks.slice(2)) === '[[0,-32767,32767],[0,-32767,32767]]', [toast, sticks]);
+    await t.do(id => padSticks(id), id); await t.wait(700); await t.key('Enter'); await turn(0.9, 0.9, 1.1); await t.back(); await t.wait(100); t.expect('called off: everything stays', JSON.stringify(sticks) === JSON.stringify(await t.do(id => Settings.all.pads[id].sticks, id)) && /Steuerung/.test(await t.do(() => document.body.innerText)));
+    await t.do(() => { pads[0].axes = [0, 0, 0, 0]; home(); }); await t.play(); await t.wait(700);
+    const told = () => t.do(() => { const { link } = sim; for (let n = link[LINK.WRITTEN] - 1; n >= 0; n--) { const at = LINK.INPUT + n % LINK.SLOTS * LINK.WORDS, v = new DataView(link.buffer, 4 * at + 4, link[at] & 255); if (v.getUint32(4, true) === 0x0c) return [20, 22, 24, 26].map(i => v.getInt16(i, true)); } return []; });
+    const game = []; for (const a of [[0.1, 0, 0, 0], [0.9, -0.8, 0.5, -1], [-0.7, 0.8, -1, 0.5], [0.492, 0, 0, 0]]) { await axes(...a); await t.wait(150); game.push(await told()); }
+    const fits = game.length === 4 && game[0].every(value => Math.abs(value) < 100) && game[1].join() === '32767,32767,16384,32767' && game[2].join() === '-32767,-32767,-32767,-16383' && Math.abs(game[3][0] - 16384) < 400;
+    t.expect('in the game it rests in the middle and reaches its ends, and the other one is what it was', fits, game);
+    await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(300);
+    // A worn one rests far beside its middle, and beyond its end on this side the controller can't tell
+    await t.do(id => { Settings.set('pads', {}); settings('control'); pads[0].axes = [0.3, 0, 0, 0]; padSticks(id); }, id); await t.wait(700); await t.key('Enter');
+    await t.do(async () => { for (let i = 0; i < 48; i++) { const w = i / 40 * 2 * Math.PI; pads[0].axes = [Math.min(1, 0.3 + Math.sin(w)), -Math.cos(w), 0, 0]; await new Promise(d => setTimeout(d, 25)); } pads[0].axes = [0.3, 0, 0, 0]; }); await t.key('Enter'); await t.wait(100);
+    const worn = await t.do(id => (Settings.all.pads[id] || { sticks: [] }).sticks[0], id); t.expect('a worn stick can be set up as well', worn && near(worn, [0.3, 0.3 - 0.98, 0.3 + 0.686]), worn);
+    await t.do(id => { pads[0] = null; settings('control'); padSticks(id); }, id); await t.wait(400); await t.key('Enter'); t.expect('without the controller: words that say so', /nicht verbunden/.test(await words()), await words());
+  },
+  // Two controllers of the same kind have the same name, but each line is for its own. And no press of an arrow gets lost there
+  async twoPads(t) {
+    await t.wait(900); await t.do(() => { window.two = (i, axes, ...b) => { pads[i] = { id: 'Xbox Wireless Controller', index: i, connected: true, mapping: 'standard', axes, buttons: Array.from({ length: 17 }, (_, k) => ({ pressed: b.includes(k), value: b.includes(k) ? 1 : 0 })) }; }; window.rest = [0, 0, 0, 0]; two(0, rest, 10); two(1, rest, 10); });
+    await t.wait(200); await t.do(() => { two(0, rest); two(1, rest); settings('control'); }); await t.wait(300);
+    const open = async what => { await t.do(() => { const rows = [...document.querySelectorAll('.list .choice')].filter(one => /Xbox Wireless/.test(one.innerText)); UI.select(rows[1]); rows[1].press(); }); await t.wait(400); await press(t, what); await t.wait(700); };
+    await open('Sticks einstellen'); await t.key('Enter'); await t.wait(100);
+    const round = i => t.do(async i => { for (let k = 0; k < 48; k++) { const w = k / 40 * 2 * Math.PI, x = Math.sin(w), y = -Math.cos(w); two(i, [x, y, x, y]); await new Promise(d => setTimeout(d, 25)); } two(i, rest); return document.querySelectorAll('.lit').length; }, i), first = await round(0), second = await round(1);
+    t.expect('the second of two equal controllers: its own sticks light the lines, those of the first one don’t', first === 0 && second === 32, [first, second]);
+    const moved = await t.do(async () => { const out = [], sleep = ms => new Promise(d => setTimeout(d, ms)); for (let i = 0; i < 16; i++) { const before = UI.top.focus.innerText.trim(); two(1, rest, before === 'Fertig' ? 15 : 14); await sleep(90 + 3 * i); two(1, rest); await sleep(130 + 3 * i); out.push(before !== UI.top.focus.innerText.trim()); } return out; });
+    t.expect('every press of an arrow counts', moved.every(Boolean), moved.filter(Boolean).length + ' of ' + moved.length);
+    await t.back(); await t.wait(200); await open('Tasten umbelegen'); const at = async i => { await t.do(i => { two(i, rest, 4); }, i); await t.wait(200); await t.do(i => { two(i, rest); }, i); await t.wait(100); return t.do(() => UI.top.focus.innerText.trim().replace(/\s+/g, ' ')); }, jumps = [await at(0), await at(1)];
+    t.expect('… and the list jumps to the button of this one', /^A /.test(jumps[0]) && /^L1 /.test(jumps[1]), jumps);
+  },
+  // The router has given the PC another address. The old one belongs to a thing that refuses now, or to nobody
+  async newAddress(t) {
+    await t.until(() => App.host); await t.wait(700);
+    const begin = (host, net, old, watches, port = 47989) => t.do(([host, net, old, watches, port]) => {
+      const xml = ([name, ip]) => `<root status_code="200"><hostname>${name}</hostname><uniqueid>${Pcs.active.id}</uniqueid><HttpsPort>47984</HttpsPort><LocalIP>${ip}</LocalIP></root>`;
+      Object.assign(window, { net, asked: [], begun: performance.now() }); App.ownAddress = () => '192.168.1.5'; App.searched = watches ? null : Pcs.active;
+      window.fetch = url => new Promise((done, no) => { const { hostname: name, port } = new URL(url); asked.push(name); setTimeout(() => (window.net[name] && +port === Pcs.active.http ? done({ text: () => Promise.resolve(xml(window.net[name])) }) : no(new TypeError('x'))), 10); });
+      window.really = window.really || App.host.ask.bind(App.host); window.infos = 0; App.host.ask = (task, more) => { window.to = more && more.pc && more.pc.ip; infos += task === 'info'; return really(task, more); };
+      sim.host = task => (task === 'info' && to !== '192.168.1.99' ? old : null); Object.assign(Pcs.active, { ip: '192.168.1.20', http: port }); if (host) Pcs.active.host = host; else delete Pcs.active.host;
+      Object.assign(App.state, { asked: false, here: false, trouble: '' }); home(); if (!watches) App.watching = () => {}, setTimeout(() => (asked.length = 0), 350);
+    }, [host, net, old, watches, port]).then(() => t.wait(watches ? 0 : 400)), PC = { '192.168.1.99': ['PC', '192.168.1.99'] }, named = Object.assign({ 'spiele-pc': ['PC', '192.168.1.99'] }, PC), REFUSES = [10, 0, 'refused', 'refused 111'];
+    await begin('spiele-pc', named, REFUSES, true); await t.until(() => App.state.here, 3000);
+    const start = await t.do(() => [Pcs.active.ip, App.state.here, App.state.trouble, asked.join()]);
+    t.expect('something refuses at the old address: the start screen asks for the name and has the PC again', start.join(' ') === '192.168.1.99 true  spiele-pc', start);
+    await begin('spiele-pc', {}, REFUSES, true); await t.wait(500); const all = await t.do(() => asked.length); await t.do(() => { asked.length = 0; return App.watching(); }); await t.wait(500); const next = await t.do(() => asked.join());
+    t.expect('nobody has the name: the whole network once, after that the name alone', all === 254 && next === 'spiele-pc', [all, next]);
+    await begin('spiele-pc', { 'spiele-pc': ['PC', '192.168.1.20'] }, REFUSES, true); await t.wait(1500); const calm = await t.do(() => [infos, asked.length]);
+    t.expect('the name leads to the same address, and only the module is refused there: no question after the other', calm.join() === '1,1', calm);
+    await begin('', PC, REFUSES, false, 48000); await t.key('Enter'); const came = await t.until(() => document.body.classList.contains('streaming'), 7000);
+    t.expect('… and a game starts at the new address, found by its number and its own port', came && await t.do(() => Pcs.active.ip) === '192.168.1.99', (await t.screen()).text);
+    await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now); await begin('spiele-pc', {}, REFUSES); await t.key('Enter'); const told = await t.until(() => /Sunshine läuft am PC nicht/.test(document.body.innerText), 9000);
+    t.expect('Sunshine doesn’t run anywhere: words soon, and one look at the network', told && await t.do(() => asked.filter(one => one !== 'spiele-pc').length === 253 && performance.now() - begun < 8000), await t.do(() => [asked.length, performance.now() - begun, document.querySelector('.box') && document.querySelector('.box').innerText]));
+  },
+  // … and it was off: it only comes back after the first look for it
+  async lateAddress(t) {
+    await t.until(() => App.host); await t.wait(700);
+    await t.do(() => {
+      const xml = `<root status_code="200"><hostname>PC</hostname><uniqueid>${Pcs.active.id}</uniqueid><HttpsPort>47984</HttpsPort><LocalIP>192.168.1.99</LocalIP></root>`, really = App.host.ask.bind(App.host); let up = false, to; setTimeout(() => (up = true), 18000);
+      window.asked = []; App.ownAddress = () => '192.168.1.5'; window.fetch = url => new Promise((done, no) => { asked.push(new URL(url).hostname); setTimeout(() => (up && /spiele-pc|\.99$/.test(new URL(url).hostname) ? done({ text: () => Promise.resolve(xml) }) : no(new TypeError('x'))), 10); });
+      App.host.ask = (task, more) => { to = more && more.pc && more.pc.ip; return really(task, more); }; sim.host = task => (task === 'info' && !(up && to === '192.168.1.99') ? [1500, 0, 'silent'] : null);
+      Object.assign(Pcs.active, { ip: '192.168.1.20', host: 'spiele-pc' }); Object.assign(App.state, { asked: false, here: false, trouble: '' }); home(); App.watching = () => {};
+    });
+    await t.wait(300); await t.key('Enter'); const came = await t.until(() => document.body.classList.contains('streaming'), 42000), looks = await t.do(() => asked.filter(one => one === 'spiele-pc').length);
+    t.expect('the PC wakes slowly and has another address then: found by a later look', came && looks === 2, [came, looks, (await t.screen()).text]);
+  },
+  // Sunshine can have the same name twice. The mark belongs to the name, so both lines have to say it
+  async sameName(t) {
+    await t.wait(900); await games(t, ['Doppelt', 'Doppelt', 'Anderes']); await t.do(() => settings('games')); await t.wait(300);
+    const rows = () => t.do(() => [...document.querySelectorAll('.list .choice')].slice(1).map(one => one.innerText.trim().replace(/\s+/g, ' ')).join(', ')), before = await rows();
+    await t.do(() => { const one = [...document.querySelectorAll('.list .choice')].filter(one => /Doppelt/.test(one.innerText))[1]; UI.select(one); one.press(); }); await t.wait(400); await t.do(() => { [...UI.top.root.querySelectorAll('.choice')].find(one => /^Ausgeblendet/.test(one.innerText.trim())).press(); }); await t.wait(200);
+    const after = await rows(), at = await t.do(() => [...document.querySelectorAll('.list .choice')].indexOf(UI.top.focus));
+    t.expect('two games of the same name are hidden together, both lines say so, and the choice stays where it was', before === 'Anderes Normal, Doppelt Normal, Doppelt Normal' && after === 'Anderes Normal, Doppelt Ausgeblendet, Doppelt Ausgeblendet' && at === 3, [before, after, at]);
+  },
   async tinyPicture(t) {
     await t.wait(900);
     const kept = await t.do(async () => {
@@ -195,6 +481,80 @@ const cases = {
     t.expect('the tiny picture that stands for none counts as none, a real one is kept at the size of the screen', kept[0] === '' && kept[1] === '600x800' && kept[2] === '', kept);
   },
   // The first screen of all: its words can be read whether no PC, one or two are found
+  // Every list of values, in the settings and over a game: all its words are on the screen when their line is chosen
+  async values(t) {
+    await t.wait(900); const cut = [], seen = [];
+    const through = async where => {
+      for (const n of await t.do(() => UI.choices(UI.top).flatMap((one, i) => (one.matches('.line') && !/^(|An|Aus)$/.test((one.querySelector('.value') || {}).textContent || '') ? [i] : [])))) {
+        await t.do(n => { const one = UI.choices(UI.top)[n]; UI.select(one); one.press(); }, n); await t.wait(30); await still(t); await t.do(() => UI.select(UI.choices(UI.top)[0]));
+        for (let more = true; more;) {
+          await still(t);
+          const { words, right, bottom, last } = await t.do(() => { const one = UI.top.focus, range = document.createRange(); range.selectNodeContents(one); const a = range.getBoundingClientRect(), all = UI.choices(UI.top); return { words: one.innerText.replace(/\s+/g, ' '), right: a.right, bottom: one.getBoundingClientRect().bottom, last: one === all[all.length - 1] }; });
+          seen.push(where + ': ' + words); if (right > 1910 || bottom > 1080) cut.push([where, words, Math.round(right), Math.round(bottom)]);
+          more = !last; if (more) await t.key('ArrowDown');
+        }
+        await t.back(); await t.wait(30);
+      }
+    };
+    for (const section of ['picture', 'sound', 'control', 'more']) await t.do(section => settings(section), section), await through(section);
+    await t.do(() => void home()); await t.wait(400); await t.play(); await t.until(() => document.body.classList.contains('streaming')); await t.do(() => Play.now.openMenu('format')); await through('over a game');
+    t.expect('all words of all lists of values are on the screen', !cut.length && seen.length > 60, cut.length ? cut : seen.length);
+  },
+  // The row at the bottom holds the usual names of a PC beside everything else, and a longer one gives way
+  async foot(t) {
+    await t.wait(700); const seen = [];
+    for (const name of ['DESKTOP-ABCDEFG', 'WOHNZIMMER-PC-1', 'Der große Spiele-PC im Arbeitszimmer']) {
+      await t.do(name => { sim.host = task => (task === 'info' ? [10, { id: Pcs.active.id, name, mac: '', https: 47984, game: 999, paired: true, codecs: { h264: true, hevc: true, hevc10: true, av1: true, av110: true } }] : null); home(); }, name); await t.wait(400);
+      seen.push(await t.do(() => { const all = [...document.querySelectorAll('.foot .button, .foot .brand, .foot .clock')].filter(one => one.offsetWidth), at = all.map(one => one.getBoundingClientRect()), words = document.querySelector('.machine .words'); return [words.innerText, words.scrollWidth > words.clientWidth, all.length, at.every((box, i) => !i || box.left >= at[i - 1].right - 1), Math.round(at[at.length - 1].right)]; }));
+    }
+    t.expect('the row at the bottom has room for the name of the PC', seen.every(([, cut, n, apart, right], i) => cut === (i === 2) && n === 7 && apart && right <= 1860), seen);
+  },
+  // The last strip leans out of the screen: nothing of its name may be lost there. The list is in the order of the alphabet
+  // Below a long name, and with a third line of figures, the last row of the menu over a game is on the screen too, and nothing moves when the figures change
+  async longMenu(t) {
+    await t.play(); await t.until(() => document.body.classList.contains('streaming')); await t.wait(300); const wrong = [];
+    for (const name of ['Desktop', 'Kingdom Come: Deliverance II', 'The Legend of the Seven Kingdoms and the Very Long Subtitle Nobody Reads']) {
+      const looks = await t.do(name => [false, true].map(off => {
+        const game = Play.now, look = () => [...document.querySelectorAll('.menu .choice')].map(one => one.getBoundingClientRect()).map(b => [b.left, b.top, b.bottom].map(Math.round));
+        if (game.menu) game.closeMenu();
+        Object.assign(game, { app: { ...game.app, name }, latest: { rate: 118, mbits: 147, pcMs: 13.4, lost: off ? 123 : 0 } }); game.stream.order.hdr = true; game.stream.hdr = off ? null : {}; game.openMenu();
+        const first = look(), now = document.querySelector('.menu .now'), over = now.scrollHeight > now.clientHeight;
+        game.latest.lost = 5; game.stream.hdr = null; game.menuLine.textContent = game.shortly();
+        return { first, moved: '' + look() !== '' + first, over };
+      }), name);
+      for (const { first, moved, over } of looks) if (first.length !== 9 || first[8][2] > 1060 || moved || over) wrong.push([name, first[8], moved, over]);
+    }
+    t.expect('the menu over a game: all rows are on the screen, whatever stands above them', !wrong.length, wrong);
+  },
+  // The two pages with many figures end above the bottom line, however much they have to say: they are there for a photo
+  async longPages(t) {
+    const end = () => t.do(() => [Math.round([...document.querySelectorAll('.facts tr')].pop().getBoundingClientRect().bottom), Math.round(document.querySelector('.list').getBoundingClientRect().bottom)]);
+    await t.wait(900); await t.do(() => {
+      const picture = { frames: 4319841, lost: 12345, skipped: 31234, asked: 1234, packets: 1105000000, missing: 1241240, repaired: 1239240, beats: 4319841, beatTicks: 4319841 * 90000 / 119.86, workUs: 1.4e9, refused: 0 };
+      Store.write('last', { app: 'The Legend of the Seven Kingdoms and the Very Long Subtitle Nobody Reads: Definitive Game of the Year Edition 2025 (Demo)', when: Date.now() - 3 * 86400000, seconds: 36000, picture, sound: { packets: 7200000, repaired: 12345, replaced: 1234, dry: 123, workUs: 1e8, appendUs: 1e7 },
+        size: 2160, height: 2160, fps: 120, codec: 2, tenBit: true, hdr: true, tone: 'Raumklang in Stereo', mbits: 197, bitrate: 200000, speed: 1274, dropped: 14100, shown: 4319000, hostMs: 13.4, hostMaxMs: 119.1, arriveMs: 8.6, holdMs: 11.6, appendMs: 0.31, appendMaxMs: 12.2, lead: 100, breaks: 12, format: 'video/mp4; codecs="av01.0.14M.10"' });
+      App.rate = 119.88; settings('last');
+    }); await still(t); const one = await end();
+    await t.do(() => { const pad = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13) (Xbox, standard, 17 Tasten, Vibration: complete)'; settings('test'); document.querySelector('.told').replaceChildren(table([['Fernseher', 'QE00S00XXXXXX · Tizen 9.0 · T-XXXXXXXX-0000-0000.0, Firmware 0000 · Chrome/120'], ['Technik', 'gemeinsamer Speicher, Vektorrechnung, 4 Kerne'], ['Netzwerk', 'WLAN · Zugang: direct: ok'],
+      ['Videoplayer', 'ElementaryMediaStreamSource 1/2/3, TizenSockets 1/2'], ['Nimmt bei 4K und 60', 'AV1 10 Bit, HEVC 10 Bit, AV1, HEVC, H.264'], ['Nimmt bei 4K und 120', 'AV1 10 Bit, HEVC 10 Bit, AV1, HEVC'], ['Nimmt als Ton', 'Stereo, 5.1, 7.1'], ['Gibt den Ton weiter', 'PCM · Browser bis 2 Kanäle · kommt an: Raumklang in Stereo · kommt nicht an: 5.1, 7.1'],
+      ['Controller', pad + ', ' + pad], ['Speicher', 'Einstellungen bleiben erhalten'], ['Bildwechsel', '59,940-mal pro Sekunde'], ['Fertig', 'Jetzt fotografieren']])); }); await still(t); const two = await end();
+    t.expect('the last game and the check of the TV fit on the screen, even with everything they can say', one[0] <= one[1] && two[0] <= two[1], [one, two]);
+  },
+  async lastName(t) {
+    await t.wait(900); const near = [], seen = [];
+    for (const n of [2, 3, 4, 5, 6]) for (const last of ['Indiana Jones und der Große Kreis', 'Kingdom Come: Deliverance II', 'Steam Big Picture', 'The Witcher 3: Wild Hunt', 'FINAL FANTASY VII REBIRTH']) {
+      await games(t, []); await games(t, ['Aa', 'Ab', 'Ac', 'Ad'].slice(0, n - 1).concat(last, n > 5 ? 'Zz' : [])); await t.do(() => UI.select(document.querySelector('.tile'))); await still(t);
+      const dots = await light(t, { x: 1910, y: 0, width: 10, height: 972 }), name = await t.do(() => document.querySelector('.last .name').textContent);
+      seen.push(name); if (dots || name !== last) near.push([n, name, dots]);
+    }
+    t.expect('every name on the last strip ends before the edge of the screen', !near.length && seen.length === 25, near);
+  },
+  // Windows calls a PC DESKTOP- and seven signs. A word with a hyphen that is too long for one line counts as two, or it takes lines of its own
+  async hyphen(t) {
+    await t.wait(900); const names = ['Mit DESKTOP-7K2JQ3L koppeln', 'Landwirtschafts-Simulator 25', 'Counter-Strike 2', 'Spider-Man'];
+    const lines = await t.do(names => names.map(name => { const title = headline(name, document.querySelector('.about h1')); return [Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight)), title.textContent === name]; }), names);
+    t.expect('headlines with a hyphen take no more lines than they need', lines.join() === '2,true,2,true,1,true,1,true', lines);
+  },
   async welcomeWords(t) {
     await t.wait(900); const seen = [];
     for (const n of [0, 1, 2]) {
@@ -204,7 +564,7 @@ const cases = {
     t.expect('the words of the welcome screen are to be seen', seen.every(one => one[1] > 0.1 && one[2] > 0.02 && one[3] > 0.02) && /keinen PC gefunden/.test(seen[0][4]) && /Diesen PC/.test(seen[1][4]) && /Diese PCs/.test(seen[2][4]), seen);
     const at = () => t.do(() => document.querySelector('.choice.on').innerText.trim().replace(/\s+/g, ' ')), way = [await at()];
     for (const k of 'Right Down Up'.split(' ')) await t.key('Arrow' + k), await t.wait(80), way.push(await at());
-    t.expect('… and the keys reach every PC and the ways at the bottom', /^RECHNER 0/.test(way[0]) && /^RECHNER 1/.test(way[1]) && !/RECHNER/.test(way[2]) && /RECHNER/.test(way[3]), way);
+    t.expect('… and the keys reach every PC and the ways at the bottom', /^RECHNER 0/.test(way[0]) && /^RECHNER 1/.test(way[1]) && way[2] === 'Nochmal suchen' && /RECHNER/.test(way[3]), way);
   },
   async averages(t) {
     const g = await t.do(() => {
@@ -213,6 +573,27 @@ const cases = {
     });
     const s = g.sum, near = (x, y) => Math.abs(x - y) < 0.02;
     t.expect('two streams of one game: the averages are those of the whole game', s.seconds === 7270 && s.shown === 436200 && s.dropped === 2 && near(s.hostMs, (7200 * 4 + 70 * 14) / 7270) && s.hostMaxMs === 30 && near(s.mbits, (7200 * 140 + 70 * 6) / 7270) && near(s.holdMs, 2) && near(s.speed, 270) && s.picture.waitUs === 70 && s.sound.leadUs === 70 && s.sound.appendMaxUs === 7200 && s.picture.beats === 10 && s.sound.dry === 2 && g.whole && /Kein Bild/.test(g.words), g);
+  },
+  async mixedRates(t) {
+    await t.wait(700);
+    const g = await t.do(() => {
+      App.rate = 120; const zero = names => Object.fromEntries(names.map(name => [name, 0])), part = (fps, minutes, ms) => { const seconds = minutes * 60, f = fps * seconds; return withMeans({ when: Date.now(), seconds, width: 3840, height: 2160, fps, codec: 2, tenBit: true, hdr: true, full: false, tone: 'Stereo', bitrate: 150000, lead: 25, format: 'x', shown: f, dropped: 0, picture: Object.assign(zero(PICTURE), { frames: f, packets: f * 200, kilobytes: f * 300, hostFrames: f, hostTenths: f * ms * 10, hostMax: 10 * ms + 50, beats: f, beatTicks: seconds * 90000 }), sound: Object.assign(zero(SOUND), { packets: seconds * 200 }) }); };
+      const show = one => { Store.write('last', Object.assign({ app: 'Spiel', breaks: 0 }, one)); return [verdict(one)[0], ...[...make('div', null, ...lastGame()).querySelectorAll('tr')].filter(row => /Bildwechsel|Arbeit des PCs|Bilder/.test(row.textContent)).map(row => row.textContent)].join(' | ').replace(/\u2060/g, ''); };
+      return [show(addUp(part(60, 60, 9), part(120, 5, 5))), show(addUp(part(60, 60, 9), part(60, 5, 5)))];
+    });
+    t.expect('another rate in the middle of a game: the times and the rate are those of the last part, the pictures those of both', /^Kein Bild/.test(g[0]) && /120,00-mal pro Sekunde, Fernseher 120,00-mal$/.test(g[0]) && !/ruckeln/.test(g[0]) && /5,0 ms, höchstens 10,0 ms/.test(g[0]) && /252\.000 angekommen/.test(g[0]) && /8,7 ms, höchstens 14,0 ms/.test(g[1]), g);
+  },
+  // Losses before a change of the data rate are no reason to lower it once more
+  async loweredRate(t) {
+    await t.wait(900);
+    const evening = async (first, second) => {
+      await t.do(() => { Settings.set('mbits', 150); Store.write('enough', 0); }); await t.play(); await t.wait(1200); await t.do(lost => { Play.now.stream.seconds = 1800; Play.now.stream.picture.sum.lost = lost; Play.now.openMenu('format'); }, first); await t.wait(400);
+      await t.do(() => { UI.top.root.querySelector('.choice').press(); }); await t.wait(400); await press(t, '80 Mbit/s'); await t.wait(300); await t.do(() => { [...UI.top.root.querySelectorAll('.choice')].find(one => /Übernehmen/.test(one.innerText)).press(); });
+      await t.until(() => Play.now.total && document.body.classList.contains('streaming')); await t.wait(1200); await t.do(lost => { Play.now.stream.seconds = 1800; Play.now.stream.picture.sum.lost = lost; void Play.now.leave(); }, second); await t.until(() => !Play.now); await t.wait(700);
+      const words = await t.do(() => (document.querySelector('.box') || { innerText: sim.toast() }).innerText.replace(/\s+/g, ' ')); if (await t.do(() => !!document.querySelector('.box'))) await t.back(); await t.wait(200); return words;
+    }, clean = await evening(200, 0), lossy = await evening(200, 200);
+    t.expect('lowered during the game, and nothing was lost since: words, but no question', /viele Bilder verloren/.test(clean) && !/senken/.test(clean), clean);
+    t.expect('… it still loses pictures at the lower rate: the question comes', /Auf 60 Mbit\/s senken/.test(lossy), lossy);
   },
   async messageKept(t) {
     await t.play(); await t.wait(1200);
@@ -276,6 +657,11 @@ const cases = {
     const shown = await t.do(() => (document.querySelector('.pin') || {}).innerText), pairs = await t.do(() => window.pairs);
     t.expect('typed address, "Fertig" and then "Verbinden": one pairing, and its PIN is on the screen', pairs.length === 1 && pairs[0] === shown, [pairs, shown]);
   },
+  async addressKeys(t) {
+    await typed(t); const way = [];
+    for (const k of 'Down Right Left Up Down'.split(' ')) await t.key('Arrow' + k), await t.wait(60), way.push(await t.do(() => (document.querySelector('.choice.on').innerText || 'field').trim()));
+    t.expect('from the address the key down goes to "Verbinden", and the way back is beside it', way.join() === 'Verbinden,Zurück,Verbinden,field,Verbinden', way);
+  },
   async addressBack(t) {
     await typed(t); await press(t, 'Verbinden'); await t.wait(400); await press(t, 'Zurück'); await t.wait(3000);
     t.expect('typed address, and "Zurück" while it asks: no pairing appears', !(await t.do(() => window.pairs)).length && !await t.do(() => !!document.querySelector('.pin')), [await t.do(() => window.pairs), (await t.screen()).text]);
@@ -331,11 +717,11 @@ const cases = {
   async withoutPc(t) {
     const words = () => t.do(() => document.body.innerText.replace(/\s+/g, ' ')), press = name => t.do(name => { [...document.querySelectorAll('.choice')].find(one => one.innerText.trim() === name).press(); }, name);
     await t.wait(600); await t.do(() => { Pcs.all = []; App.ownAddress = () => '192.168.1.5'; window.fetch = () => Promise.reject(new TypeError('Failed to fetch')); welcome(); }); await t.wait(300);
-    t.expect('the search tells how long it took', await t.do(() => /^Suche im Heimnetz: 0 PC nach 0,\d s$/.test(Log.lines[Log.lines.length - 1][1])), await t.do(() => Log.lines.slice(-2)));
+    t.expect('the search tells how long it took', await t.do(() => Log.lines.some(line => /^Suche im Heimnetz: 0 PC nach 0,\d s$/.test(line[1]))), await t.do(() => Log.lines.slice(-2)));
     await press('Diagnose'); await t.wait(200); const there = await words();
     await press('Protokoll zeigen'); await t.wait(200); const log = await t.do(() => !!document.querySelector('.log')); await t.back(); await t.wait(200); const again = await words(); await t.back(); await t.wait(200);
     t.expect('without a PC a button leads to the check and to the log, and "back" to the start', /Fernseher prüfen/.test(there) && log && /Fernseher prüfen/.test(again) && /Willkommen/.test(await words()), [there, log, again, await words()]);
-    const typed = async () => { await press('Adresse selbst eingeben'); await t.wait(100); await t.do(() => { document.querySelector('.field').value = '192.168.1.20'; }); await press('Verbinden'); await t.wait(500); };
+    const typed = async () => { await press('Adresse oder Name eingeben'); await t.wait(100); await t.do(() => { document.querySelector('.field').value = '192.168.1.20'; }); await press('Verbinden'); await t.wait(500); };
     await t.do(() => { sim.host = task => (task === 'info' ? [20, 0, 'refused', 'refused 111'] : null); }); await typed();
     t.expect('a typed address without an answer: the log has the reason', /antwortet kein Sunshine/.test(await words()) && await t.do(() => Log.lines.some(l => l[1] === 'PC, info: refused 111')), await t.do(() => Log.lines.slice(-3)));
     await press('Zurück'); await t.wait(200);

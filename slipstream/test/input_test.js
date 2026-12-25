@@ -343,6 +343,70 @@ const tests = {
     after(200, () => w.hold(0));
     assert.equal(after(30, () => w.hold(0, B)), 'back');
   },
+  'a controller that somebody changed in the settings: buttons'() {
+    const w = world(), { BUTTON } = w, id = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', map = [1, 0, 2, 3, 4, 7, 5, 6, 8, 9, 10, -1, 12, 13, 14, 8];
+    w.input.own = { [id]: { map } };
+    w.pad(0);
+    w.pad(1, { id: 'Another one' });
+    w.pass(10);
+    const press = (i, buttons, pulls = {}) => {
+      w.hold(i, ...buttons);
+      for (const [n, value] of Object.entries(pulls)) w.pads[i].buttons[n] = { pressed: value > 0.5, value };
+      const got = states(w.pass(5)), last = got[got.length - 1];
+      w.hold(i);
+      w.pass(300);
+      return last && [last.buttons, last.left, last.right];
+    };
+    assert.deepEqual(press(0, [A]), [BUTTON.B, 0, 0]);
+    assert.deepEqual(press(0, [B]), [BUTTON.A, 0, 0]);
+    assert.deepEqual(press(0, [A, B, X]), [BUTTON.A | BUTTON.B | BUTTON.X, 0, 0]);
+    assert.equal(press(0, [11]), undefined);  // R3 is nothing now
+    assert.deepEqual(press(0, [PS, SHARE, 11]), [BUTTON.HOME | BUTTON.SHARE, 0, 0]);  // what isn't in the list stays
+    assert.deepEqual(press(1, [A, 11]), [BUTTON.A | BUTTON.R3, 0, 0]);  // the other one isn't touched
+    // R1 pulls the right trigger all the way, the left trigger presses R1 after a third of its way, the right one pulls the left one
+    assert.deepEqual(press(0, [R1]), [0, 0, 255]);
+    assert.equal(press(0, [], { 6: 0.29 }), undefined);
+    assert.deepEqual(press(0, [], { 6: 0.31 }), [BUTTON.R1, 0, 0]);
+    assert.deepEqual(press(0, [], { 7: 0.5 }), [0, 128, 0]);
+    // SELECT is on two buttons now. Alone at its old place it waits for START as ever, at the new one it doesn't
+    assert.deepEqual(press(0, [15]), [BUTTON.SELECT, 0, 0]);
+    w.hold(0, SELECT);
+    assert.equal(states(w.pass(60)).length, 0);
+    // The combinations of the app mean the real buttons
+    w.hold(0, SELECT, START);
+    w.heard.length = 0;
+    assert.equal(states(w.pass(1300)).length, 0);
+    assert.deepEqual(w.heard, [['menu']]);
+    w.hold(0);
+    w.pass(300);
+    w.hold(0, 15, START);  // SELECT and START for the game, but not for the app
+    w.heard.length = 0;
+    assert.equal(states(w.pass(1500)).pop().buttons, BUTTON.SELECT | BUTTON.START);
+    assert.deepEqual(w.heard, []);
+    w.hold(0);
+    w.pass(300);
+    // As a mouse it is what it was: A clicks, and not B
+    w.input.setMouse(true);
+    w.pass(50);
+    w.hold(0, A);
+    assert.deepEqual(w.pass(50).filter(m => m.kind === 8).map(m => m.first), [1]);
+  },
+  'a controller that somebody changed in the settings: sticks'() {
+    const w = world(), id = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', at = share => Math.round(share * 32767);
+    w.input.own = { [id]: { sticks: [[at(0.1), at(-0.7), at(0.9)], [at(-0.05), at(-1), at(0.8)], [0, -32767, 32767], [0, -32767, 32767]] } };
+    w.pad(0);
+    w.pass(10);
+    const move = (...axes) => (w.pads[0].axes = axes, states(w.pass(5)).pop().sticks), near = (got, want) => got.forEach((value, i) => assert.ok(Math.abs(value - at(want[i])) < 40, got + ' instead of ' + want.map(at)));
+    near(move(0.1, 0.05, 0, 0), [0, 0, 0, 0]);
+    near(move(0.9, -0.8, 1, -1), [1, 1, 1, 1]);
+    near(move(1, -1, 0.5, 0), [1, 1, 0.5, 0]);  // further than ever measured: still the end
+    near(move(-0.7, 1, 0, 0.5), [-1, -1, 0, -0.5]);
+    near(move(0.5, 0.05, 0, 0), [0.5, 0, 0, 0]);
+    near(move(-0.3, 0.05, 0, 0), [-0.5, 0, 0, 0]);
+    // Without a break in the middle
+    const near0 = [0.08, 0.09, 0.1, 0.11, 0.12].map(x => move(x, 0.05, 0, 0)[0]);
+    assert.ok(near0.every((value, i) => !i || value > near0[i - 1] && value - near0[i - 1] < 500), near0.join());
+  },
   'leave and numbers'() {
     const w = world();
     w.pad(0);

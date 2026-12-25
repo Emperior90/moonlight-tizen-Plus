@@ -7,7 +7,8 @@ const PICTURE = ['frames', 'keys', 'skips', 'lost', 'left', 'refused', 'packets'
   'guardMoves', 'waitUs', 'spreadUs', 'lastFrame', 'asked', 'strange', 'skipped', 'again', 'overtaken', 'beats', 'beatTicks', 'answerUs', 'workUs', 'sleptMaxUs'];
 const SOUND = ['packets', 'repaired', 'replaced', 'late', 'left', 'silent', 'dry', 'appends', 'refused', 'workUs', 'appendUs', 'appendMaxUs',
   'wakes', 'bent', 'leadUs', 'spareUs', 'strange', 'size', 'sleptMaxUs'];
-const PEAKS = ['hostMax', 'appendMaxUs', 'repairMaxUs', 'sleptMaxUs'], NOW = ['waitUs', 'spreadUs', 'leadUs', 'spareUs', 'lastFrame', 'answerUs', 'size'];
+const PEAKS = ['hostMax', 'appendMaxUs', 'repairMaxUs', 'sleptMaxUs'], NOW = ['waitUs', 'spreadUs', 'leadUs', 'spareUs', 'lastFrame', 'answerUs', 'size'],
+  OF_RATE = ['hostTenths', 'hostFrames', 'hostMax', 'beats', 'beatTicks'];
 
 const HIDDEN_FOR = 10000;    // ms: so long the PC goes on sending while another app is in front
 const NO_PICTURE = 12000;    // ms after the arrangement without a first picture
@@ -20,9 +21,9 @@ const GAME_ENDED = 0x80030023;
 
 class Stream {
   // `modules`: the compiled modules; `ask(task, more)`: the PC worker; `tell(what, more)` hears 'step', 'playing', 'second',
-  // 'gap', 'hidden', 'menu', 'numbers', 'leave' and 'mouse'; `family` is what the PC shall take the controllers for (0 = what they are)
-  constructor({ modules, ask, parent, tell, rumble, family = 0 }) {
-    Object.assign(this, { modules, ask, parent, tell, rumble, family });
+  // 'gap', 'hidden', 'menu', 'numbers', 'leave' and 'mouse'; `family` is what the PC shall take the controllers for (0 = what they are), `pads` what somebody changed at them
+  constructor({ modules, ask, parent, tell, rumble, family = 0, pads = {} }) {
+    Object.assign(this, { modules, ask, parent, tell, rumble, family, pads });
     this.link = makeLink();
     this.session = new Int32Array(new SharedArrayBuffer(8));
     this.workers = {};
@@ -130,7 +131,7 @@ class Stream {
     } else if (m.kind === 'connected') {
       Log.say(`Verbunden ${Math.round(performance.now() - this.arranged)} ms nach der Vereinbarung`);
       this.pc.heldUntil = 0;
-      this.input = new Input({ link: this.link, rumble: this.rumble, family: this.family, tell: this.tell });
+      this.input = new Input({ link: this.link, rumble: this.rumble, family: this.family, pads: this.pads, tell: this.tell });
       this.input.listen(this.player.video);
       this.input.pause(this.menuOpen || document.hidden);
       this.ready();
@@ -353,10 +354,10 @@ class Stream {
     if (!this.playing || !this.picture || !this.sound) return null;
     this.read(this.picture);
     this.read(this.sound);
-    const { width, height, fps, codec, tenBit, channels, outputs, bitrate, lead } = this.order, tv = this.player.counters();
+    const { width, height, fps, codec, tenBit, fullRange, channels, outputs, bitrate, lead } = this.order, tv = this.player.counters();
     // The seconds are counted and not taken from the clock: it also runs while the TV has put the page to sleep
     return withMeans({
-      when: Date.now(), seconds: this.seconds, width, height, fps, codec, tenBit, hdr: !!this.hdr, tone: toneOf(channels, outputs), bitrate, lead,
+      when: Date.now(), seconds: this.seconds, width, height, fps, codec, tenBit, hdr: !!this.hdr, full: !!fullRange, tone: toneOf(channels, outputs), bitrate, lead,
       format: this.player.name, shown: tv.shown, dropped: tv.dropped, picture: this.picture.sum, sound: this.sound.sum,
     });
   }
@@ -372,15 +373,16 @@ function withMeans(all) {
   });
 }
 
-// Two summaries of the same game, one after the other
+// Two summaries of the same game, one after the other. After a change of the rate the times that belong to one count for the last part only
 function addUp(before, now) {
   const sum = (a, b) => {
     const all = Object.assign({}, b);
-    for (const key in a) if (!NOW.includes(key)) all[key] = PEAKS.includes(key) ? Math.max(a[key], b[key] || 0) : a[key] + (b[key] || 0);
+    for (const key in a) if (!NOW.includes(key) && (before.fps === now.fps || !OF_RATE.includes(key))) all[key] = PEAKS.includes(key) ? Math.max(a[key], b[key] || 0) : a[key] + (b[key] || 0);
     return all;
   };
   return withMeans(Object.assign(now, {
     seconds: before.seconds + now.seconds, shown: before.shown + now.shown, dropped: before.dropped + now.dropped,
     picture: sum(before.picture, now.picture), sound: sum(before.sound, now.sound),
+    settled: (before.bitrate !== now.bitrate || !!before.settled) && !verdict(now)[2],  // the losses came before a change of the data rate
   }));
 }

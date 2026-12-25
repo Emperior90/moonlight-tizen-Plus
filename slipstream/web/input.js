@@ -109,6 +109,29 @@ function isTwin({ keyCode }) {
   return twin;
 }
 
+// A controller as somebody wants to have it in games. `map` says for each of its 16 buttons, in the order of the browser, which one it
+// is there, or -1 for none. `sticks` says for each axis where it rests and where its two ends are. Both can be missing.
+// Returns [buttons, left, right, sticks]
+function adjusted({ map, sticks: axes }, buttons, left, right, sticks) {
+  if (map) {
+    const pulls = [left, right], given = [0, 0];
+    let held = buttons & ~ORDER.slice(0, 16).reduce((all, one) => all | one);
+    map.forEach((to, i) => {
+      const trigger = i === 6 || i === 7, value = trigger ? pulls[i - 6] : buttons & ORDER[i] ? 255 : 0;
+      if (to === 6 || to === 7) given[to - 6] = Math.max(given[to - 6], value);
+      else if (to >= 0 && value > (trigger ? 76 : 0)) held |= ORDER[to];  // a trigger counts as pressed after a third of its way
+    });
+    [buttons, [left, right]] = [held, given];
+  }
+  if (axes) {
+    sticks = sticks.map((value, i) => {
+      const [rest, low, high] = axes[i], share = (value - rest) / (value > rest ? high - rest : rest - low);
+      return Math.round(32767 * Math.max(-1, Math.min(1, share)));
+    });
+  }
+  return [buttons, left, right, sticks];
+}
+
 // The messages of the protocol. Each one starts with its length and its kind
 function message(kind, size, write) {
   const bytes = new Uint8Array(8 + size), view = new DataView(bytes.buffer);
@@ -173,9 +196,10 @@ const busy = ({ buttons, left, right, sticks }) => buttons || left || right || s
 
 class Input {
   // `tell` hears 'menu', 'numbers', 'leave' and 'mouse' (with true or false). `family`: what the PC shall take every controller
-  // for, 0 = what it is
-  constructor({ link, rumble, family = 0, tell }) {
+  // for, 0 = what it is. `pads`: what somebody changed at controllers, by their ids
+  constructor({ link, rumble, family = 0, pads = {}, tell }) {
     this.link = link;
+    this.own = pads;
     this.rumble = rumble;
     this.family = family;
     this.tell = (...what) => queueMicrotask(() => tell(...what));
@@ -287,7 +311,8 @@ class Input {
         if (buttons & (BUTTON.X | BUTTON.Y)) pressed |= 1 << MIDDLE_BUTTON;
         this.tellPad(known, place, present, 0, 0, 0, NOTHING);
       } else {
-        this.tellPad(known, place, present, buttons, place.left, place.right, place.sticks);
+        const own = this.own[place.id];
+        this.tellPad(known, place, present, ...(own ? adjusted(own, buttons, place.left, place.right, place.sticks) : [buttons, place.left, place.right, place.sticks]));
       }
     }
     if (this.mouse && !this.paused) {
@@ -302,6 +327,7 @@ class Input {
     const abilities = (place.pad.buttons.length > 7 ? 1 : 0) | (this.rumble.can(place.pad) ? 2 : 0);
     const buttons = ORDER.slice(0, place.pad.buttons.length).reduce((all, one) => all | one, place.pad.buttons.length > 17 ? place.extra : 0);
     if (!this.send(CONTROLLER + place.number, padArrives(place.number, this.family || place.family, abilities, buttons))) return false;
+    if (this.own[place.id]) Log.once(`Controller ${place.number} ist in den Einstellungen angepasst`);
     // What is held now chose the game and isn't meant for it
     this.known[place.number] = { place, sent: null, told: 0, away: ~0, gone: 0, mode: FREE, since: 0, together: 0, again: 0, until: 0 };
     return true;

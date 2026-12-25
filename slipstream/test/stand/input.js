@@ -1,5 +1,6 @@
 // Sends input of every kind to the test PC and compares it with what the PC says it got: HOSTLOG=/path/sunshine.log node input.js
-// (the PC has to log everything: min_log_level = 0)
+// (the PC has to log everything: min_log_level = 0). OWN=1: with a controller that somebody changed in the settings: A and B have changed
+// places, R2 is R1, and the left stick rests a tenth to the right and ends at nine tenths
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const stand = require('./stand'), { host, paired } = require('./pair');
@@ -29,7 +30,8 @@ const pause = ms => new Promise(r => setTimeout(r, ms));
   const pad = { id: 'Xbox Wireless Controller (Vendor: 045e Product: 0b13)', connected: true, timestamp: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
   const list = [pad, null, null, null];
   Object.defineProperty(global, 'navigator', { value: { getGamepads: () => list }, configurable: true });
-  const input = new Input({ link, rumble: new Rumble(), tell: (...what) => console.log('app:', ...what) });
+  const own = { map: [1, 0, 2, 3, 4, 5, 6, 5, 8, 9, 10, 11, 12, 13, 14, 15], sticks: [[3277, -29490, 29490], [0, -29490, 29490], [0, -32767, 32767], [0, -32767, 32767]] };
+  const input = new Input({ link, rumble: new Rumble(), pads: process.env.OWN ? { [pad.id]: own } : {}, tell: (...what) => console.log('app:', ...what) });
   await pause(100);
   const change = async (what, ms = 60) => (what(), pad.timestamp++, await pause(ms));
   await change(() => (pad.buttons[0].pressed = true));

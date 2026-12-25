@@ -25,6 +25,8 @@ const ICONS = {
   check: '<path d="M4 12.5 9.5 18 20 6.5"/>',
   again: '<path d="M19.5 12a7.5 7.5 0 1 1-2.6-5.7"/><path d="M20.5 2.5v7h-7z" fill="currentColor" stroke="none"/>',
   back: '<path d="M15 4.5 7.5 12l7.5 7.5"/>',
+  star: '<path d="m12 3 2.7 5.9 6.3.8-4.6 4.4 1.2 6.3-5.6-3.1-5.6 3.1 1.2-6.3L3 9.7l6.3-.8z"/>',
+  starred: '<path d="m12 3 2.7 5.9 6.3.8-4.6 4.4 1.2 6.3-5.6-3.1-5.6 3.1 1.2-6.3L3 9.7l6.3-.8z" fill="currentColor"/>',
 };
 const icon = name => {
   const holder = document.createElement('span');
@@ -37,18 +39,25 @@ const icon = name => {
 
 const LEAN = Math.tan(12 * Math.PI / 180);
 const along = way => `translate3d(${way * LEAN}px,${-way}px,0)`;
-// Rows begin at the cut, so what stands lower begins further left. They all end at the same edge
+// Rows begin at the cut, so what stands lower begins further left. They all end at the same edge. A list longer than the screen moves
+// to the right on its way up: so that its values stay on the screen, they follow the cut as well, or keep a little space if it is short
 function slant(list) {
   const rows = [...list.children].filter(one => one.matches('.choice, .row')), ways = rows.map(one => one.offsetTop + one.offsetHeight / 2);
-  rows.forEach((one, i) => (one.style.marginLeft = -ways[i] * LEAN + 'px'));
+  const over = Math.max(0, list.scrollHeight - list.parentElement.clientHeight);
+  rows.forEach((one, i) => {
+    one.style.marginLeft = -ways[i] * LEAN + 'px';
+    one.style.setProperty('--off', (over > 400 ? ways[i] : over) * LEAN + 'px');
+  });
 }
 
-// Roughly how long a text is in the letters of the headlines, as a multiple of their size
-const extent = text => [...text].reduce((sum, one) => sum + (/[ijlI.:'’ ]/.test(one) ? 0.2 : /[frtJ1!-]/.test(one) ? 0.25 : /[mwMW]/.test(one) ? 0.6 : /[A-ZÄÖÜ]/.test(one) ? 0.4 : 0.35), 0);
+// Roughly how long a text is in the letters of the headlines, as a multiple of their size. Other scripts come from the fonts of the TV and are wider
+const extent = text => [...text].reduce((sum, one) => sum + (/[ijlI.:'’ ]/.test(one) ? 0.2 : /[frtJ1!-]/.test(one) ? 0.25 : /[mwMW\u0370-\u1fff]/.test(one) ? 0.6 : /[A-ZÄÖÜ]/.test(one) ? 0.4 : one > '\u2e7f' ? 1 : 0.35), 0);
 // A headline. Its lines follow the cut: the whole leans, and every word in it leans back. Long words and long names get smaller letters
 const headline = (text, title = make('h1')) => {
-  title.style.fontSize = Math.min(120, 490 / Math.max(...text.split(/[\s-]/).map(extent)), Math.sqrt(230000 / extent(text))) + 'px';
-  title.replaceChildren(...text.split(' ').flatMap((word, i) => [i ? ' ' : '', make('span', null, word)]));
+  const size = Math.min(120, 490 / Math.max(...text.split(/[\s-]/).map(extent)), Math.sqrt(230000 / extent(text)));
+  title.style.fontSize = size + 'px';
+  // A word with a hyphen that is too long for one line becomes two
+  title.replaceChildren(...text.split(' ').flatMap((word, i) => [i ? ' ' : '', ...word.split(extent(word) * size > 560 ? /(?<=-)/ : /$/).map(part => make('span', null, part))]));
   return title;
 };
 
@@ -138,7 +147,8 @@ const UI = {
 
   choices: layer => [...layer.root.querySelectorAll('.choice')].filter(one => !one.disabled && one.offsetWidth),
 
-  select(element) {
+  // `pointed`: by a pointer. Then the row stays below it, and only one that isn't wholly to be seen moves the list
+  select(element, pointed) {
     const layer = this.top;
     if (!layer) return;
     if (!element || !element.isConnected || element.disabled || !element.offsetWidth) element = this.choices(layer)[0];
@@ -150,16 +160,16 @@ const UI = {
     // A field that gets the focus of the browser opens the keyboard of the TV: that waits until somebody presses it
     if (element.tagName !== 'INPUT') element.focus({ preventScroll: true });
     else if (document.activeElement !== element) document.activeElement.blur();
-    this.reveal(element);
+    this.reveal(element, pointed);
     if (element.look) element.look();
   },
 
   // Lists longer than the screen move by themselves, up along the cut, only as far as needed. In a list of values the chosen one
   // stays about in the middle
-  reveal(element) {
+  reveal(element, pointed) {
     const list = element.closest('.scroll');
     if (!list) return;
-    const inner = list.firstElementChild, height = list.clientHeight, margin = list.closest('.menu') ? 420 : 120;
+    const inner = list.firstElementChild, height = list.clientHeight, margin = pointed ? 0 : list.closest('.menu') ? 420 : 120;
     let top = 0, at = list.at || 0;
     for (let one = element; one && one !== inner; one = one.offsetParent) top += one.offsetTop;
     if (element === inner.querySelector('.choice')) at = 0;  // with the words above it
@@ -187,6 +197,8 @@ const UI = {
       const cost = Math.max(0, ahead) + 3 * aside + 0.3 * off;
       if (cost < least) least = cost, best = one;
     }
+    // Down to the line below: always to its first way, not to the one that happens to lie nearest
+    if (best && best.closest('.foot') && !from.closest('.foot')) best = this.choices(layer).find(one => one.closest('.foot'));
     if (best) this.select(best);
   },
 
@@ -255,17 +267,17 @@ const Keys = {
     // A pointer (the remote as a mouse, or a real one) chooses and presses as well. The touchpad of a controller moves it too: a
     // touch by accident is too short to count. The games would run away below it: they wait for a click, which chooses one, and a
     // click on the chosen one starts it
-    const under = e => { const one = e.target.closest && e.target.closest('.choice, .go'); return one && UI.top && UI.top.root.contains(one) && (one.stands || one); };
+    const under = e => { const one = e.target.closest && (e.target.closest('.choice') || e.target.closest('.go')); return one && UI.top && UI.top.root.contains(one) && (one.stands || one); };
     let far = 0, before = 0;
     document.addEventListener('mousemove', e => {
       far = e.timeStamp - before < 300 ? far + Math.abs(e.movementX) + Math.abs(e.movementY) : 0;
       before = e.timeStamp;
       const one = far > 20 && under(e);
-      if (one && one !== UI.top.focus && !one.matches('.tile')) UI.select(one);
+      if (one && one !== UI.top.focus && !one.matches('.tile')) UI.select(one, true);
     });
     document.addEventListener('click', e => {
       const one = under(e), waits = one && one.matches('.tile:not(.wide)');
-      if (one && one.press && e.detail) UI.select(one), waits || one.press();
+      if (one && one.press && e.detail) UI.select(one, true), waits || one.press();
     });
   },
 };
@@ -330,16 +342,17 @@ const button = (text, press, { image, kind = '', note } = {}) =>
   make('button', { class: 'choice button ' + kind, press }, image && icon(image), make('span', { class: 'words' }, text, note && make('small', null, note)));
 
 // A line of the settings. OK turns it on and off, or opens the list of its values. Without a `note` it shows the one of its value.
-// `values`: [[value, text, note], …]
+// `values`: [[value, text, note, quiet], …], quiet = nothing to notice
 function pick(title, note, values, now, changed, image) {
   let at = values.find(([value]) => value === now) || values[0];
-  const shown = make('span', { class: 'value' }, at[1]);
+  const shown = make('span'), show = () => Object.assign(shown, { textContent: at[1], className: at[3] ? 'value quiet' : 'value' });
   const go = to => {
     if (!to || to === at) return;
     at = to;
-    shown.textContent = at[1];
+    show();
     changed(at[0]);
   };
+  show();
   const words = make('span', { class: 'words' }, title, (note === undefined ? at[2] : note) && make('small', null, note || at[2]));
   return make('button', { class: 'choice line', press: () => (values.length > 2 ? selection(title, values, at).then(go) : go(values.find(one => one !== at))) },
     image && icon(image), words, shown);

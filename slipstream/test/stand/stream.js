@@ -1,6 +1,6 @@
 // A whole stream on the test stand: starts the game on the test PC, runs the workers of the app and shows their figures.
 // node stream.js [seconds] [codec: 0 H.264, 1 HEVC, 2 AV1] [width height fps] [bitrate in kbit/s] [channels]
-// RECORD=file keeps the data (.1 picture, .2 sound), NOTES=file the times of every hand-over, TEN=1 asks for 10 bit and HDR,
+// RECORD=file keeps the data (.1 picture, .2 sound), NOTES=file the times of every hand-over, TEN=1 asks for 10 bit and HDR, FULL=1 for the full range,
 // OUTPUTS=2 hides the rear of 6 channels in stereo, QUIT=1 ends the game afterwards
 'use strict';
 const fs = require('fs');
@@ -19,7 +19,7 @@ const say = (...what) => console.log(at(), ...what);
   const { pc, state } = await paired(pcWorker);
   const apps = await pcWorker.ask('apps', { pc });
   const order = {
-    ip: pc.ip, width, height, fps, bitrate, codec, tenBit: !!+process.env.TEN, hdr: !!+process.env.TEN, colors: 1, fullRange: 0, channels, soundMs: 5,
+    ip: pc.ip, width, height, fps, bitrate, codec, tenBit: !!+process.env.TEN, hdr: !!+process.env.TEN, colors: 1, fullRange: +process.env.FULL || 0, channels, soundMs: 5,
     packetSize: 1392, pads: 1, adapt: false,
   };
   const { key, url } = await pcWorker.ask('launch', { pc, app: apps[0].id, resume: state.game === apps[0].id, order });

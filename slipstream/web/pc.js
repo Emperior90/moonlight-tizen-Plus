@@ -131,13 +131,16 @@ class PcWorker {
   }
 }
 
-// A short look whether something answers at this address, without a worker. Returns what it tells everybody, or null
-async function glance(ip, port = 47989, patience = 1000) {
+// A short look whether something answers at this address, without a worker. Returns what it tells everybody, or null. `host` can be a
+// name as well: the browser asks the router for it, and the PC says itself which address it has. Everything else goes by that number
+async function glance(host, port = 47989, patience = 1000) {
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), patience);
   try {
-    const xml = new DOMParser().parseFromString(await (await fetch(`http://${ip}:${port}/serverinfo`, { signal: stop.signal, cache: 'no-store' })).text(), 'text/xml');
+    const xml = new DOMParser().parseFromString(await (await fetch(`http://${host}:${port}/serverinfo`, { signal: stop.signal, cache: 'no-store' })).text(), 'text/xml');
     const field = name => (xml.querySelector('root > ' + name) || {}).textContent || '';
-    return field('uniqueid') ? { ip, id: field('uniqueid'), name: field('hostname'), http: port, https: +field('HttpsPort') || port - 5 } : null;
+    const ip = isNumber(host) ? host : field('LocalIP');
+    if (!field('uniqueid') || !isNumber(ip) || ip.startsWith('127.') && ip !== host) return null;  // over IPv6 the PC doesn't tell a usable one
+    return Object.assign({ ip, id: field('uniqueid'), name: field('hostname'), http: port, https: +field('HttpsPort') || port - 5 }, ip !== host && { host });
   } catch (e) {
     return null;
   } finally {
@@ -145,15 +148,28 @@ async function glance(ip, port = 47989, patience = 1000) {
   }
 }
 
+const isNumber = host => /^\d+(\.\d+){3}$/.test(host);
+
 // Looks at all 254 addresses of the home network, 64 at a time. `found` hears every PC at once
-async function searchNetwork(ownAddress, found, stopped = () => false) {
+async function searchNetwork(ownAddress, found, stopped = () => false, port = 47989) {
   const net = ownAddress.replace(/\d+$/, ''), all = Array.from({ length: 254 }, (_, i) => net + (i + 1)).filter(ip => ip !== ownAddress);
   await Promise.all(Array.from({ length: 64 }, async () => {
     while (all.length && !stopped()) {
-      const pc = await glance(all.shift());
+      const pc = await glance(all.shift(), port);
       if (pc && !stopped()) found(pc);
     }
   }));
+}
+
+// A PC by its name, or null. Not every router knows the names in its network: so at the same time the app looks for a PC that calls
+// itself so in Sunshine
+function findByName(name, port, ownAddress) {
+  const short = text => text.toLowerCase().replace(/\..*$/, '');  // without the domain of the router
+  return new Promise(done => {
+    let found = null;
+    const end = pc => (found = found || pc) && done(found);
+    Promise.all([glance(name, port, 4000).then(end), ownAddress && searchNetwork(ownAddress, pc => short(pc.name) === short(name) && end(pc), () => found, port)]).then(() => done(null));
+  });
 }
 
 // Calls off a pairing while the PC still waits for the PIN

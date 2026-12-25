@@ -10,10 +10,11 @@ slow processor for all of it.
 
 | | |
 |---|---|
-| Picture | AV1 or HEVC with 10 bit and HDR10, H.264 with 8 bit; up to 4K, 30/60/120 pictures per second, 20 to 200 Mbit/s |
+| Picture | AV1 or HEVC with 10 bit and HDR10, H.264 with 8 bit; 480p to 4K, 30/60/90/120 pictures per second, 5 to 200 Mbit/s; limited or full range |
 | Sound | stereo, 5.1, 7.1, and 5.1 with the channels behind hidden in stereo; test of the loudspeakers |
-| Input | controllers at the TV with rumble, mouse, keyboard, text, controller as a mouse |
-| PC | search in the home network, pairing with a PIN, games with pictures, start, resume, quit, wake, switch off |
+| Input | controllers at the TV with rumble, other meanings for their buttons, sticks set to what they really reach; mouse, keyboard, text, controller as a mouse |
+| PC | search in the home network, by address or by name, pairing with a PIN, start, resume, quit, wake, switch off |
+| Games | with pictures, favourites, hidden ones, three orders |
 
 **Nothing here was tested on a TV yet.** Everything ran in a browser of the same age as the one of the TV, against the real
 Sunshine and against a stand-in PC, with the TV's functions played by stand-ins. That is why every use of a function of the TV has
@@ -32,7 +33,7 @@ icon.png   drawn from icon.svg
 
 | Thread | Script | Module | Task |
 |---|---|---|---|
-| page | `app.js` `play.js` `stream.js` … | – | menus, the video element and its player, controllers, watching over the stream |
+| page | `app.js` `play.js` `pads.js` `stream.js` … | – | menus, the video element and its player, controllers, watching over the stream |
 | picture | `video.js` | `video.wasm` | packets → repair → even pace → player |
 | sound | `audio.js` | `audio.wasm` | packets → repair → Opus → even lead → player |
 | connection | `control.js` | `control.wasm` | arranges the stream (RTSP), then carries input and messages (ENet, encrypted) |
@@ -62,6 +63,19 @@ picture. The clocks of PC and TV differ, so the sound runs 1/640 faster or slowe
 missing is replaced, and after a gap the sound goes on in time with the picture. While no program at the PC plays anything,
 Sunshine sends one packet every 100 ms: that is silence and no loss.
 
+### The way of the buttons (`web/input.js`, `web/pads.js`)
+
+The page reads the controllers every few milliseconds and sends only what has changed. What somebody changed at a controller lies in
+the settings under the name that the browser gives it. `adjusted()` applies it at the last moment, on the way to the game. The menus,
+the combinations and the controller as a mouse always see the buttons as they are, so nobody can lock themselves out.
+
+### The name of the PC (`web/pc.js`)
+
+The browser asks the router for a name, which only works with a router that knows its devices by name. If it doesn't, the search in
+the home network looks for a PC that calls itself so in Sunshine. The PC then says its own IPv4 address, and everything else uses
+that one. When the PC doesn't answer there any more, or something else refuses there, the name is asked again, and then the network
+is searched: a PC that was off for long is the one that gets a new address. A PC that is only reachable over IPv6 can't be used.
+
 ### The sockets
 
 The TV offers sockets twice: as functions that a module can call directly, and as objects for scripts. `tv.js` tries both with a
@@ -75,10 +89,12 @@ A slipstream is what a car leaves behind it, and whoever drives there hardly nee
 does the work, the TV follows. So the start screen is the grid before a race. Everything is a slice, cut at 12 degrees, the angle at
 which the letters of the headlines lean.
 
-- Orange means only one thing: here. That is the chosen thing, and what OK does with it.
-- The chosen game shows its whole cover. All others are strips in the colours of theirs, with their names. The slices lie under each
-  other, so a step moves them by one strip only, and hardly anything has to be painted.
-- Only place and opacity ever move, for at most a quarter of a second, and never during a stream. No blur, no shadows.
+- Orange means only one thing: here. That is the chosen thing, what OK does with it, and the lights of a start that have come on. (The
+  times in the log are orange too, to find the beginning of a line.)
+- The chosen game shows nearly its whole cover. All others are strips in the colours of theirs, with their names. The slices lie under
+  each other, so a step moves them by one strip only, and hardly anything has to be painted.
+- Only place and opacity ever move, for at most a quarter of a second. During a stream nothing moves, except the long lists of the menu
+  while somebody goes through them. No blur, no shadows.
 - The smallest letters have 24 px on a screen of 1920 x 1080 (the log 18 px), and every text a contrast of at least 5 to 1.
 - The colours stand at the top of the file. Saira is for headlines and everything one can press, Titillium Web for the rest. Both
   hold only the letters of western Europe: a game with others in its name gets those from the fonts of the TV.
@@ -141,7 +157,8 @@ NODE_PATH=../tests/node_modules CHROME=/path/to/chrome node test/page/cases.js  
 ```
 
 `test/stand` runs the real worker scripts and modules on threads of Node with real sockets, against a PC with Sunshine:
-`pair.js` pairs and reads the games, `stream.js` plays and shows the figures, `input.js` compares what Sunshine says it got.
+`pair.js` pairs and reads the games, `stream.js` plays and shows the figures, `input.js` compares what Sunshine says it got. Their
+first lines name their options.
 
 ## Licences and rights
 

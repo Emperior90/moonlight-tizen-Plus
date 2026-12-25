@@ -133,6 +133,8 @@ int main(void) {
     const uint32_t start = seed;
     made(20, F, 0), arrive(4), judge("60 FPS", 60, 1, 3.5);
     made(20, D, 0), arrive(4), judge("120 FPS", 120, 1, 3.5);
+    made(20, 1000 / 90.0, 0), arrive(4), judge("90 FPS", 90, 1, 3.5);
+    made(20, 1000 / 30.0, 0), arrive(4), judge("30 FPS", 30, 1, 3.5);
     const double screens[] = {59.94, 60.06, 75, 100, 119.88, 144, 165, 240};
     for (int i = 0; i < 8; i++) {
       made(20, F, 0), stamped(screens[i]), arrive(4);

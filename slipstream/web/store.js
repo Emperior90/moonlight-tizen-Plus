@@ -115,6 +115,7 @@ const DEFAULTS = {
   codec: 'auto',      // auto, av1, hevc or h264
   hdr: true,
   tenBit: true,       // also without HDR: finer steps in dark skies and shadows
+  full: false,        // black and white are the lowest and the highest number, as on a computer. Video keeps a little space there
   tone: 'stereo',     // the kind of sound, a name of TONES
   rumble: true,
   family: 0,          // what the PC takes the controller for: 0 = what it is, 1 Xbox, 2 PlayStation
@@ -124,10 +125,12 @@ const DEFAULTS = {
   light: false,       // tells the TV the brightness data of the PC's screen
   skip: false,        // repairs a loss without a complete new picture
   adapt: true,        // the PC may change the resolution of its screen
+  sort: 'last',       // the order of the games: last = the one played last comes first, name, or pc = as the PC tells them
+  pads: {},           // what somebody changed at a controller, by its id. See adjusted() in input.js. Never changed in place
 };
 
 // What another version of the app may have left there doesn't count
-const known = found => Object.fromEntries(Object.entries(found || {}).filter(([name, value]) => typeof value === typeof DEFAULTS[name]));
+const known = found => Object.fromEntries(Object.entries(found || {}).filter(([name, value]) => value !== null && typeof value === typeof DEFAULTS[name]));
 const Settings = {
   all: Object.assign({}, DEFAULTS, known(Store.read('settings', {}))),
   reload() {
@@ -146,7 +149,8 @@ const Settings = {
 
 // ---- PCs ----
 
-// { id, name, ip, http, https, mac, certificate, identity, apps: [{ id, name, hdr }], played: { name of the game: { when, seconds } } }
+// { id, name, ip, http, https, mac, certificate, identity, apps: [{ id, name, hdr }], played: { name of the game: { when, seconds } },
+//   marks: { name of the game: 'first' or 'hidden' }, host: the name by which the router knows it }
 const Pcs = {
   all: [],
   reload() {
@@ -172,6 +176,21 @@ const Pcs = {
     const before = (pc.played = pc.played || {})[app.name] || { seconds: 0 };
     pc.played[app.name] = { when: Date.now(), seconds: before.seconds + seconds };
     this.save();
+  },
+  // A favourite ('first'), a game nobody wants to see ('hidden'), or neither ('')
+  mark(pc, app, how) {
+    const { [app.name]: before, ...others } = pc.marks || {};
+    pc.marks = how ? Object.assign(others, { [app.name]: how }) : others;
+    this.save();
+  },
+  // The games as the start screen shows them: the one that runs, the favourites, then the others. Hidden are only those that don't
+  // run, and never all of them
+  games(pc, running) {
+    const marks = pc.marks || {}, all = pc.apps || [], seen = all.filter(app => marks[app.name] !== 'hidden' || app.id === running);
+    const when = app => (pc.played && pc.played[app.name] || { when: 0 }).when, { sort } = Settings.all;
+    const byName = (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true });
+    return (seen.length ? seen : all.slice()).sort((a, b) => (b.id === running) - (a.id === running) || (marks[b.name] === 'first') - (marks[a.name] === 'first')
+      || (sort === 'last' ? when(b) - when(a) : 0) || (sort === 'pc' ? 0 : byName(a, b)));
   },
 };
 Pcs.reload();

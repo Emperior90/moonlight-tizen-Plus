@@ -4,7 +4,7 @@ Slipstream holt deine PC-Spiele auf den Fernseher. Die App steht neben Moonlight
 jederzeit zurück.
 
 **Bisher lief sie nur auf einem Prüfstand und noch auf keinem Fernseher.** Der erste Test bei dir zeigt, was noch angepasst
-werden muss. Er steht unten in Abschnitt 6.
+werden muss. Er steht unten in Abschnitt 7.
 
 ## 1. Installieren
 
@@ -28,22 +28,39 @@ installierte App entfernen darf, sag erst Nein: Dabei gehen beide verloren.
 
 ## 2. Zum ersten Mal starten
 
-1. Die App sucht deinen PC. Wähle ihn aus, oder gib seine Adresse selbst ein.
+1. Die App sucht deinen PC. Wähle ihn aus, oder gib seine Adresse oder seinen Namen selbst ein.
 2. Sie zeigt vier Zahlen. Öffne am PC `https://localhost:47990`, klicke auf „PIN“, tippe sie ein und gib dem Fernseher einen Namen.
-3. Wähle mit links und rechts ein Spiel und drücke OK. Mit runter kommst du zum PC, zum Ausschalten und zu den Einstellungen.
+3. Wähle mit links und rechts ein Spiel und drücke OK. Mit runter kommst du zu „Favorit“, zum PC, zum Ausschalten und zu den
+   Einstellungen.
 
-Danach merkt sich die App den PC. Ist er aus, weckt sie ihn. Dafür muss am PC Wake-on-LAN an sein.
+Danach merkt sich die App den PC. Ist er aus, weckt sie ihn. Dafür muss am PC Wake-on-LAN an sein. Gibt ihm der Router eine neue
+Adresse, findet sie ihn wieder.
 
-## 3. Bild
+## 3. Spiele ordnen
+
+- **Favorit:** Spiel wählen, runter, „Favorit“ drücken. Favoriten tragen einen Stern und stehen vorn.
+- **Ausblenden:** Einstellungen → Spiele → das Spiel wählen → „Ausgeblendet“. Dort holst du es auch zurück. Solange es am PC läuft,
+  siehst du es trotzdem.
+- **Reihenfolge:** an derselben Stelle. Zuletzt gespielte zuerst, von A bis Z oder wie in Sunshine.
+
+## 4. Bild
 
 Voreingestellt sind 4K, 60 Bilder pro Sekunde, 150 Mbit/s und HDR mit AV1 und 10 Bit. Für HDR muss auch der Bildschirm am PC auf
 HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbst tut.
 
 - **HEVC** ist fast so gut wie AV1. Nimm es, falls AV1 am Fernseher Fehler zeigt.
 - **H.264** kann kein HDR und keine 10 Bit, und bei 60 Bildern geht es nur bis 1440p. Es ist die Notlösung.
-- Die Datenmenge kannst du im Spiel ändern: Menü → „Bild und Ton“. Das Bild ist dabei kurz weg, das Spiel läuft weiter.
+- **Schwaches WLAN:** Stelle zuerst die Datenmenge kleiner, von 200 bis 5 Mbit/s ist alles da. Wird das Bild dabei unsauber, nimm
+  dazu eine kleinere Auflösung: 1800p, 1440p, 1080p, 720p oder 480p.
+- **Den PC entlastet** eine kleinere Auflösung hier kaum. Dafür muss das Spiel selbst kleiner rechnen, zum Beispiel mit DLSS
+  „Performance“.
+- **90 Bilder:** Der Fernseher zeigt 60 oder 120. Bei 90 ruckelt es darum leicht. Nimm 60 oder 120, wenn dein PC sie schafft.
+- **Voller Farbbereich:** bringt etwas feinere Abstufungen, wenn der Fernseher ihn versteht. Ob deiner das tut, zeigt erst der
+  Versuch, und bei 10 Bit sieht man den Unterschied kaum. Werden dunkle Stellen schwarz oder das Bild blass, schalte ihn wieder aus.
+- Das alles kannst du auch im Spiel ändern: Menü → „Bild und Ton“, am Ende „Übernehmen“. Das Bild ist dabei kurz weg, das Spiel
+  läuft weiter.
 
-## 4. Ton
+## 5. Ton
 
 **Lass es bei Stereo und stelle die Soundbar auf „Surround“ oder „Game Pro“.** Dann spielen alle Lautsprecher. Auf „Standard“
 bleiben die hinteren bei Stereo still.
@@ -67,7 +84,7 @@ bleiben die hinteren bei Stereo still.
 - **Dolby Atmos** geht auf diesem Weg nicht: Der PC schickt fertige Kanäle und keine einzelnen Klänge. Dafür braucht es ein
   HDMI-Kabel vom PC zur Soundbar.
 
-## 5. Im Spiel
+## 6. Im Spiel
 
 | Drücken | Was passiert |
 |---|---|
@@ -75,12 +92,26 @@ bleiben die hinteren bei Stereo still.
 | SELECT + START + L1 + R1 | Stream verlassen, das Spiel läuft weiter |
 | SELECT + L1 + R1 + X, oder die gelbe Taste | Zahlen im Bild |
 
+- **Controller als Maus:** Menü → „Controller als Maus“ → „An“. Der linke Stick bewegt den Mauszeiger des PCs, der rechte scrollt. A
+  klickt links, B rechts, X in der Mitte. A halten und bewegen heißt ziehen. START eine Sekunde halten beendet es.
+- **Maus und Tastatur** am Fernseher gehen auch. Klick einmal ins Bild, dann gehört die Maus dem PC. Solange ein
+  PlayStation-Controller verbunden ist, geht nur die Tastatur: Sein Touchpad ist für den Fernseher auch eine Maus.
 - Über das Menü schaltest du auch den PC aus. Das Spiel endet zuerst, und nach 1,5 Minuten geht der PC aus. So lange hat er Zeit,
   seinen Bildschirm zurückzustellen.
 - Reißt das WLAN kurz ab, verbindet sich die App von selbst wieder.
 - Gehst du kurz zu einer anderen App, bringt dich Slipstream danach zurück ins Spiel.
 
-## 6. Der erste Test
+**Den Controller anpassen:** Einstellungen → Steuerung, dann in der Liste auf deinen Controller drücken. In seiner Zeile siehst du
+auch, welche Taste gerade ankommt.
+
+- **Tasten umbelegen:** Wähle die Taste und dann, was sie im Spiel sein soll. Auf Wunsch tauschen beide den Platz. Zurück geht es,
+  indem du bei einer von ihnen wieder sie selbst wählst.
+- **Sticks einstellen:** wenn sich im Spiel etwas bewegt, ohne dass du den Stick berührst, oder wenn volle Kraft nicht ganz ankommt.
+- **Auf Anfang:** macht beides rückgängig.
+
+Das gilt nur in Spielen. In den Menüs und bei den Tastenkürzeln oben bleibt alles, wie es ist.
+
+## 7. Der erste Test
 
 Bitte in dieser Reihenfolge. Bei einem Fehler hilft mir ein Foto von **Einstellungen → Diagnose → Protokoll zeigen**. Mit hoch und
 runter blätterst du darin. Klappt schon das Koppeln nicht, führt auf der ersten Seite der Knopf **Diagnose** dorthin.
