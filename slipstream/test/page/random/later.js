@@ -26,7 +26,7 @@ const one = async (at, seed, show) => {
     const look = () => {
       sim.check('later');
       const toast = document.querySelector('.toast'), since = clock.t - T0;
-      if (toast && toast !== toastSeen) { toastSeen = toast; if (/ist nicht ausgegangen/.test(toast.innerText) && (wentOff || !p.up)) bad('toast "ist nicht ausgegangen", and it went off', [Math.round(since / 1000), 'off at', Math.round((wentOff - T0) / 1000), 'up', p.up]); }
+      if (toast && toast !== toastSeen) { toastSeen = toast; if (/ist nicht ausgegangen/.test(toast.innerText) && (wentOff && !look.byHand || !p.up)) bad('toast "ist nicht ausgegangen", and it went off', [Math.round(since / 1000), 'off at', Math.round((wentOff - T0) / 1000), 'up', p.up]); }
       if (sim.kind() !== 'home' || sim.hidden || Play.now) return void (look.home = clock.t);
       if (clock.t - (look.home || 0) < 15000 || clock.t - (look.changed || 0) < 15000) return;
       const { line } = sim.words(), says = /schläft/.test(line) ? 'asleep' : /geht gerade aus/.test(line) ? 'goes off' : /startet gerade neu/.test(line) ? 'restarts' : /Sunshine läuft dort nicht/.test(line) ? 'refused' : 'on';
@@ -47,7 +47,7 @@ const one = async (at, seed, show) => {
       if (what === 'wakeHome') { await go(); await sim.run(pick([300, 3000, 12000])); press(/^PC wecken/); }
       if (what === 'power') { await go(); await sim.run(pick([300, 3000, 12000])); press(/^PC ausschalten/); await sim.run(500); await sim.key(10009); await sim.run(300); }
       if (what === 'ok') { await go(); await sim.run(pick([300, 3000, 12000])); const tile = document.querySelector('.tile'); if (tile) tile.press(); await sim.run(pick([600, 3000, 30000])); }
-      if (what === 'byHand' && wentOff && !p.up) p.up = true, note('* switched on by hand');
+      if (what === 'byHand' && wentOff && !p.up) p.up = look.byHand = true, note('* switched on by hand');  // nobody can tell the app
       await sim.run(pick([500, 2000, 9000, 16000, 25000, 40000, 70000]));
     }
     await go(); await sim.run(20000); clearInterval(watch);

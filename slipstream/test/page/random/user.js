@@ -126,7 +126,7 @@ function judge(text, p, where) {
   if (/Am PC läuft das Spiel weiter/.test(text) && ago('idle', p) < clock.t && !p.game && ago('plays ' + (Play.now ? Play.now.app.name : ''), p) > 20000) wrong('no game runs');
   if (/^Der PC antwortet nicht/.test(text) && !Log.lines.some(l => /launch: broken/.test(l[1])) && clock.t - (sim.frozenAt || -1e9) > 60000 && !sim.log.some(([, x]) => /worker hangs/.test(x)) && ago('away', p) > 200000 && ago('slow', p) > 15000 && p.infoMs < 2000 && !(p.launchOdd || []).length && !sim.commands.some(c => c.kind === 'launch' && clock.t - c.t < 200000 && (!c.answered || c.answered > c.t + 2000)) && !sim.commands.some(c => c.kind === 'quit' && clock.t - c.t < 60000)) wrong('it was always there');
   if (/^Das Spiel ließ sich am PC nicht starten/.test(text) && where === 'dialog') { const last = sim.commands.filter(c => c.kind === 'launch').pop(); if (last && last.pc === p.id && sim.nameOf(p, last.app) === 'Desktop' && Pcs.desktop(Pcs.active) && Pcs.desktop(Pcs.active).id === last.app) wrong('it was the desktop, and the way there would lead in a circle'); }
-  if (/niemand angemeldet/.test(text) && p.signedAt && clock.t - p.signedAt > -9000 && clock.t - p.signedAt < 9000 && !(p.launchOdd || []).length) wrong('a moment later somebody is');
+  if (/niemand angemeldet/.test(text) && p.signedAt && clock.t - p.signedAt > -9000 && clock.t - p.signedAt < 9000 && !(p.launchOdd || []).length && performance.now() - (App.awoke || -1e9) < 30000) wrong('a moment later somebody is');  // only if the app could see that it has just woken up
   if (/^Sunshine läuft am PC nicht/.test(text) && ago('refuses', p) > 30000 && !p.device && !(clock.t - sim.pairsAt < 1000)) wrong('it runs');  // somebody can also pair another PC than this one
   if (/^Der PC ist nicht aufgewacht/.test(text) && ago('off', p) > 60000 && ago('away', p) > 60000 && ago('slow', p) > 15000 && p.infoMs < 1900) wrong('it is awake');
   if (/kennt diesen Fernseher nicht/.test(text) && ago('unknown', p) > 200000) wrong('it knows it');
@@ -293,7 +293,7 @@ sim.flow = async () => {
   await sim.run(3000);
   if (order && !got && kind() === 'home' && !Play.now) {
     const told = sim.log.filter(([t, x]) => t >= order.t && /^(TOAST|DIALOG)/.test(x)).map(([, x]) => x.slice(0, 150));
-    if (!told.some(x => /nicht (aus|neu) ?ge|bleibt an|noch an|antwortet|Sunshine läuft|nicht aufgewacht|reißt|kommt kein Bild|Videoplayer|kennt diesen|nicht starten|findet keinen/.test(x))) fault('not switched off, and nobody says so: ' + (told[told.length - 1] || 'nothing at all'), [told]);
+    if (!told.some(x => /^TOAST Abgebrochen|nicht (aus|neu) ?ge|bleibt an|noch an|antwortet|Sunshine läuft|nicht aufgewacht|reißt|kommt kein Bild|Videoplayer|kennt diesen|nicht starten|findet keinen/.test(x))) fault('not switched off, and nobody says so: ' + (told[told.length - 1] || 'nothing at all'), [told]);
   }
   sim.done.push([0, Math.round(clock.t), name, kind()]);
 };
