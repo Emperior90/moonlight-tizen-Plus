@@ -42,9 +42,14 @@ icon.png   drawn from icon.svg
 
 `video-plain.wasm` is the picture module without vector instructions, for a TV that has none.
 
-The three threads of a stream block while they work or wait, so messages can't reach them. What they need meanwhile lies in shared
+The three threads of a stream block while they work or wait, so a message would reach them late. What they need meanwhile lies in shared
 memory: `link.js` describes the one between page, picture and connection; each module's own memory is shared as well, and the page
 reads the figures there once per second and writes commands (`command` in `core/video.c` and `core/audio.c`).
+
+Many times a second each of them goes back to its event loop for a moment (`breathe()` in `tv.js`). Only there the browser clears away
+what the hand-overs to the player leave behind. Without that five hours of play cost about 350 MB, and clearing them away stopped the
+picture for up to 0.7 s (Chrome 120 on a PC). The first time can take longer (40 ms on the test stand), so it comes before the
+stream.
 
 A module never lets its memory grow: the TV may keep pointers into it. The page gives it to the module, and the next stream uses that of
 the last one again. The browser would take back the old one much later, which is some hundred megabytes after a few interruptions.
@@ -160,11 +165,13 @@ node test/input_test.js
 export NODE_PATH=../tests/node_modules CHROME=/path/to/chrome
 node test/page/cases.js                  # the page with a made-up TV and PC
 node test/page/random/fuzz.js 1 200      # somebody who presses anything at any moment, while anything goes wrong
+node test/page/random/later.js 1 100     # what the app says in the minutes after it has switched the PC off
 ```
 
 `test/stand` runs the real worker scripts and modules on threads of Node with real sockets, against a PC with Sunshine:
 `pair.js` pairs and reads the games, `stream.js` plays and shows the figures, `input.js` compares what Sunshine says it got. `ways.js`
-needs no PC: it shows what the app does on a TV that refuses some of its network functions. Their first lines name their options.
+and `half.js` need no PC, `half.js` only the file that `pair.js` has kept: they show what the app does on a TV that refuses some of its
+network functions, and what it says while Sunshine is still starting. Their first lines name their options.
 
 ## Licences and rights
 

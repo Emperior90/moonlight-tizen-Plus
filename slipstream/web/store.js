@@ -89,8 +89,16 @@ const Shelf = {
     return this.database = this.database || new Promise((done, broken) => {
       const request = indexedDB.open('slipstream', 1);
       request.onupgradeneeded = () => ['copies', 'pictures'].forEach(name => request.result.createObjectStore(name));
-      request.onsuccess = () => done(request.result);
-      request.onerror = () => broken(request.error);
+      request.onsuccess = () => {
+        const base = request.result;
+        base.onclose = () => (this.database = null);  // the TV took it away: the next one opens it again
+        this.database = Promise.resolve(base);  // also if it came too late for the first ones
+        done(base);
+      };
+      request.onerror = () => {
+        this.database = null;
+        broken(request.error);
+      };
       setTimeout(() => broken(new Error('the database does not answer')), 5000);
     });
   },
@@ -192,6 +200,7 @@ const Pcs = {
   },
   // The entry that shows the screen of the PC and starts nothing
   desktop: pc => (pc.apps || []).find(app => /^desktop$/i.test(app.name)),
+  isDesktop: (pc, app) => !!app && app.id === (Pcs.desktop(pc) || {}).id,
   // The games as the start screen shows them: the one that runs, the favourites, then the others. Hidden are only those that don't
   // run, and never all of them
   games(pc, running) {

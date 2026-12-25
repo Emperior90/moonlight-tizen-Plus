@@ -101,8 +101,8 @@ const App = {
     const news = info.trouble === 'other-pc' ? {} : { name: info.name || pc.name, https: info.https || pc.https };  // another one says nothing about ours
     if (info.trouble !== 'other-pc' && /[1-9a-f]/i.test(info.mac.replace(/[^\da-f]/gi, ''))) news.mac = info.mac;
     if (Object.keys(news).some(key => pc[key] !== news[key])) Object.assign(pc, news), Pcs.save();
-    if (pc === Pcs.active && this.state.asked && !this.state.here) this.awoke = performance.now();  // it slept, or it was off
-    if (pc === Pcs.active) Object.assign(this.state, { asked: true, here: true, game: info.paired ? info.game : 0, trouble: info.paired ? '' : info.trouble || 'unknown-here' });
+    if (pc === Pcs.active && (this.slept || this.state.asked && !this.state.here)) this.awoke = performance.now();  // it slept, or it was off
+    if (pc === Pcs.active) this.slept = false, Object.assign(this.state, { asked: true, here: true, game: info.paired ? info.game : 0, trouble: info.paired ? '' : info.trouble || 'unknown-here' });
   },
 
   // Its games, and the pictures that are missing, one after the other
@@ -248,7 +248,7 @@ function home() {
       line.textContent = state.trouble === 'refused' ? 'Der PC ist an, aber Sunshine läuft dort nicht.' : state.trouble ? 'Dieser Fernseher ist noch nicht gekoppelt.' : away ? 'Der PC ist aus oder nicht im Netz.' : pc.apps ? 'In Sunshine ist am PC noch kein Spiel eingetragen.' : 'Ich hole die Spiele vom PC …';
       return;
     }
-    const played = pc.played && pc.played[chosen.name], runs = chosen.id === state.game, off = state.asked && pc.offUntil > Date.now();
+    const played = pc.played && pc.played[chosen.name], runs = chosen.id === state.game, off = state.asked && goesOff(pc);
     headline(chosen.name, title);
     if (like.star !== liked(chosen)) like.firstChild.replaceWith(icon((like.star = liked(chosen)) ? 'starred' : 'star'));
     line.textContent = !state.asked && !runs ? (played ? past(played) : '')
@@ -323,7 +323,7 @@ function home() {
     if (played && !power) app = played, App.chosen = app.id;  // can be another one, if that still ran
     home();
     await visible();
-    const said = pc.offUntil < Date.now() ? '' : message;  // the next evening nobody wants to hear that the PC goes off in a moment
+    const said = pc.offUntil && !goesOff(pc) ? '' : message;  // the next evening nobody wants to hear that the PC goes off in a moment
     if (trouble) {
       const answer = await question(trouble.title, trouble.help.filter(Boolean), trouble.pair ? [['Neu koppeln', 'pair'], ['Zurück']]
         : trouble.anyway ? [['Warten'], ['Trotzdem starten', 'anyway']] : trouble.final ? [['Zurück']] : [['Nochmal versuchen', 'again'], ...(trouble.desktop ? [['Zum Desktop', 'desktop']] : []), ['Zurück']]);
@@ -396,9 +396,11 @@ function home() {
       App.learn(pc, await App.host.ask('info', { pc, patience: 2500 }));
       misses = 0;
     } catch (e) {
+      // It was to go off by now, and doesn't answer: so it did, whoever may switch it on again
+      if (!App.host.busy && pc.offKind === '/s' && goesOff(pc) < 30000) pc.offKind = 'off', Pcs.save();
       // One lost answer doesn't mean that a PC is off
       if (!App.host.busy && (!state.here || misses++)) Object.assign(state, { asked: true, here: false, game: 0, trouble: e.reason === 'refused' ? 'refused' : '' });
-      else setTimeout(() => App.watching(), 1500);
+      else return busy = false, void setTimeout(() => App.watching(), 1500);  // until then nothing is known
     }
     busy = false;
     if (!screen.isConnected) return;
@@ -430,7 +432,7 @@ function home() {
 
 async function askToLeave() {
   const pc = Pcs.active, app = pc && App.state.here && (pc.apps || []).find(one => one.id === App.state.game);  // of a PC that sleeps nobody knows
-  if (await question('Slipstream beenden?', app && app !== Pcs.desktop(pc) ? `${app.name} läuft am PC mit voller Last weiter.` : '', [['Beenden', true], ['Bleiben', false]])) App.leave();
+  if (await question('Slipstream beenden?', app && !Pcs.isDesktop(pc, app) ? `${app.name} läuft am PC mit voller Last weiter.` : '', [['Beenden', true], ['Bleiben', false]])) App.leave();
 }
 
 async function quitGame(pc, app) {
@@ -438,7 +440,7 @@ async function quitGame(pc, app) {
   if (!await question(`${name} beenden?`, endsWith(pc, app), [['Abbrechen', false], ['Beenden', true, 'danger']])) return;
   toast(`${name} wird beendet …`);
   try {
-    toast(await App.host.ask('quit', { pc }) ? `Sunshine hat ${name} beendet.` : 'Am PC läuft noch etwas.');
+    toast(await App.host.ask('quit', { pc }) ? `Sunshine hat ${app ? name : 'das laufende Programm'} beendet.` : 'Am PC läuft noch etwas.');
   } catch (e) {
     const { title } = explain(e.reason, e.message, pc);
     toast(title, 'bad');
@@ -690,6 +692,7 @@ async function pcMenu(pc) {
     home();
   } else if (answer === 'wake') {
     App.searched = null;
+    if (pc.offKind === '/s') pc.offKind = 'off', Pcs.save();  // if it is on later, that is because of this
     App.wake(pc).then(() => toast('Das Wecksignal ist unterwegs.'), e => toast('Das Wecksignal ließ sich nicht senden (' + e.reason + ').', 'bad'));
   } else if (answer === 'pair') {
     pairing(pc);

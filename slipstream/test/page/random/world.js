@@ -140,13 +140,15 @@ const tasks = {
         return await request(pc.ip, true, patience || 4000, patience ? Math.min(patience, 2000) : 2000, p => (p.id !== pc.id && pc.id ? [p.infoMs, new Failure('other-pc', 'other-pc 0')] : !p.knows ? [p.infoMs, new Failure('unknown-here', 'unknown')] : [p.infoMs, () => describe(p)]));
       } catch (e) {
         if (!['tls', 'other-pc', 'unknown-here', 'refused'].includes(e.reason)) throw e;
-        const open = await request(pc.ip, false, 4000, 3000, p => [p.infoMs, () => describe(p, true)]);
-        return Object.assign(open, { paired: false, trouble: pc.id && open.id !== pc.id ? 'other-pc' : e.reason, text: e.message });
+        const open = await request(pc.ip, false, 4000, 3000, p => [p.infoMs, () => describe(p, true)]), other = pc.id && open.id !== pc.id;
+        if (e.reason === 'refused' && !other) throw e;
+        return Object.assign(open, { paired: false, trouble: other ? 'other-pc' : e.reason, text: e.message });
       }
     }
     return Object.assign(await request(pc.ip, false, patience || 4000, 2000, p => [p.infoMs, () => describe(p, true)]), { paired: false });
   },
   async pair({ pc, pin, attempt }) {
+    sim.pairsAt = clock.t;
     return request(pc.ip, false, 310000, 3000, p => {
       command('pair', p, { pin });
       if (p.pairing) return [30, new Failure('busy')];
@@ -170,7 +172,7 @@ const tasks = {
       if (!resume && p.game) return [15, new Failure('pc-400', 'An app is already running on this host')];
       if (!resume && !p.apps.some(a => a.id === app)) return [15, new Failure('pc-404', 'Cannot find requested application')];
       if (!p.display) return [300, new Failure('pc-503', 'Failed to initialize video capture/encoding. Is a display connected and turned on?')];
-      if (!resume && clock.t < p.signedAt && nameOf(p, app) !== 'Desktop') return [300, new Failure('pc--1', 'Failed to start the specified application')];  // nobody is signed in yet
+      if (!resume && clock.t < p.signedAt && (p.strict || nameOf(p, app) !== 'Desktop')) return [300, new Failure('pc--1', 'Failed to start the specified application')];  // nobody is signed in yet. strict: a command belongs to „Desktop“, too
       const odd = p.launchOdd && p.launchOdd.length ? p.launchOdd.shift() : null;
       if (odd) p.oddUntil = clock.t + (odd.ms || 0) + 30000;
       return [odd && odd.ms || p.launchMs, () => {

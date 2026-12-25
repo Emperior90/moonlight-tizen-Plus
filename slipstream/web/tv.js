@@ -78,6 +78,15 @@ function scriptSockets(memory) {
   };
 }
 
+// Back to the event loop for a moment. Only there the browser clears away what every hand-over to the player leaves behind (and with the
+// objects every packet and every look into an empty socket). Without that a long evening costs hundreds of MB, and clearing them away stops
+// the picture. It has to happen about as often as pictures come: the browser does that work in many small steps
+const loop = new MessageChannel();
+const breathe = () => new Promise(done => {
+  loop.port1.onmessage = done;
+  loop.port2.postMessage(0);
+});
+
 const numberAt = (memory, field) => new DataView(memory.buffer).getInt32(field.value, true);
 
 // Starts a module with the way to the sockets that works: `wish` is 'direct' or 'script' if the page knows it already, otherwise both
@@ -117,7 +126,7 @@ function serve(more, work) {
   let ready;
   self.onmessage = ({ data }) => {
     if (data.module) {
-      ready = startModule(data, more);
+      ready = startModule(data, more).then(m => breathe().then(() => m));  // the first breath can take longer (40 ms on the test stand): not in the middle of the first sound
       ready.then(m => postMessage({ kind: 'prepared', way: m.way, report: m.report }), e => postMessage({ kind: 'unprepared', text: e.message }));
     } else {
       ready.then(m => work(m, data)).catch(e => postMessage({ kind: 'error', step: e.step || '', reason: e.reason || '', text: e.message }));

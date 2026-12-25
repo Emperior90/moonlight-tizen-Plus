@@ -14,7 +14,7 @@ exports.plan = (seed, count = 60, style = '') => {
     const pictures = Object.fromEntries(apps.filter(() => next() < 0.7).map(a => [a.id, one(['big', 'big', 'big', 'wide', 'grey', 'bad', 'fails'])]));
     pcs.push({ id: 'PC' + i, pictures, name: one(['SPIELE-PC', 'DESKTOP-ABC1234', 'Gaming', 'PC']) + (i && often(0.8) ? i : ''), ip: '192.168.1.' + (20 + i), mac: `00:11:22:33:44:5${i}`, apps, game: games && often(0.2) ? one(apps).id : 0, up: often(0.8), refuses: often(0.05), knows: !often(0.06),
       wakes: often(0.8) ? int(2000, 45000) : 0, settles: often(0.3) ? int(500, 12000) : 0, infoMs: one([3, 8, 8, 8, 30, 200, 800, 2600]), launchMs: one([40, 60, 60, 400, 1500, 4000, 12000, 25000, 70000]), quitMs: one([20, 50, 50, 500, 3000, 12000, 29000]), appsMs: one([5, 10, 300, 3000]), pictureMs: one([5, 10, 100, 1000]),
-      typesPin: one([1500, 6000, 20000, 60000, -1]), wrongPin: often(0.2) ? 1 : 0, noApps: often(0.02), hdr: !often(0.2), moves: often(0.1) ? '192.168.1.' + int(50, 90) : '',
+      typesPin: one([1500, 6000, 20000, 60000, -1]), wrongPin: often(0.2) ? 1 : 0, noApps: often(0.02), strict: (seed + i) % 2 > 0, hdr: !often(0.2), moves: often(0.1) ? '192.168.1.' + int(50, 90) : '',
       launchOdd: often(0.25) ? [one([{ lost: true, ms: 800 }, { fails: 'pc-503', text: 'Failed to initialize video capture/encoding. Is a display connected and turned on?' }, { fails: 'pc-500', text: 'Failed to start the specified application' }, { fails: 'broken', text: 'broken -80' }, { ms: 30000 }, { fails: 'silent', text: 'silent', ms: 100000 }])] : [] });
   }
   const now = 1.79e12, stored = [];

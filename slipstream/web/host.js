@@ -107,8 +107,9 @@ const TASKS = {
         return state(secure(pc, '/serverinfo?uniqueid=slipstream', patience || 4000, patience ? Math.min(patience, 2000) : 2000));
       } catch (e) {
         if (!['tls', 'other-pc', 'unknown-here', 'refused'].includes(e.reason)) throw e;
-        const open = state(ask(pc.ip, pc.http || HTTP, false, '/serverinfo', 4000));
-        return Object.assign(open, { paired: false, trouble: pc.id && open.id !== pc.id ? 'other-pc' : e.reason, text: e.message });
+        const open = state(ask(pc.ip, pc.http || HTTP, false, '/serverinfo', 4000)), other = pc.id && open.id !== pc.id;
+        if (e.reason === 'refused' && !other) throw e;  // Sunshine has only just begun, and in a moment the other port is there as well
+        return Object.assign(open, { paired: false, trouble: other ? 'other-pc' : e.reason, text: e.message });
       }
     }
     return Object.assign(state(ask(pc.ip, pc.http || HTTP, false, '/serverinfo', patience || 4000, 2000)), { paired: false });

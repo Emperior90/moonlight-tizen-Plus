@@ -8,6 +8,12 @@ const WAKE_EACH = 10000;    // ms: a sleeping network card easily misses one sig
 const PC_SETTLES = 90000;   // ms after waking: so long "no display" only means "not yet"
 const SIGNS_IN = 30000;     // ms after waking: so long a refused start may only mean that Windows hasn't signed anybody in yet
 const SHUTDOWN_AFTER = 90;  // seconds: time for the game to end and for the PC to give its screen the usual settings back
+// How long a PC that was told to go off still needs for it, in ms, with 30 s for Windows itself. The clock of the TV can stand wrong for a while
+// after it was switched on, and then the difference means nothing
+const goesOff = pc => {
+  const left = pc.offUntil - Date.now();
+  return left > 0 && left <= (SHUTDOWN_AFTER + 30) * 1000 ? left : 0;
+};
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const visible = () => new Promise(done => {
   const look = () => document.hidden || (document.removeEventListener('visibilitychange', look), done());
@@ -42,7 +48,7 @@ class Left extends Error {}
 const STAY_ON = 'Soll er doch anbleiben? Schließe am PC das schwarze Fenster, und wähle dann „Trotzdem starten“.';
 
 // What ending a game means. Sunshine closes only what it has started itself, and for the entry „Desktop“ that is nothing
-const endsWith = (pc, app) => (app && app === Pcs.desktop(pc) ? 'Sunshine schließt dabei nichts: Was am PC offen ist, läuft dort weiter.'
+const endsWith = (pc, app) => (Pcs.isDesktop(pc, app) ? 'Sunshine schließt dabei nichts: Was am PC offen ist, läuft dort weiter.'
   : 'Beim Beenden geht nicht gespeicherter Fortschritt verloren. Läuft das Spiel über Steam, beende es im Spiel selbst, denn Sunshine kann es dann nicht schließen.');
 
 const troubleOf = {
@@ -60,6 +66,9 @@ const troubleOf = {
   // Sunshine can start a program only for somebody who is signed in. The entry „Desktop“ needs no program and shows the sign-in screen
   nobody: desktop => new Trouble('Das Spiel ließ sich am PC nicht starten', ['Vielleicht ist am PC noch niemand angemeldet.' + (desktop ? ' Das kannst du auch von hier: „Zum Desktop“, dort im Menü „Tasten senden“ → Enter, danach „Text eingeben“ → PIN.' : ''),
     'Sonst scheitert am PC ein Befehl, der in Sunshine bei diesem Spiel steht.'], { desktop }),
+  // Sunshine means to let this entry through, but until v2026.1214.917 a command that belongs to it stops it all the same
+  closed: () => new Trouble('Der Desktop ließ sich am PC nicht starten', ['Sunshine führt davor einen Befehl aus, und der ist gescheitert. Meistens ist dann am PC noch niemand angemeldet: Melde dich dort einmal an.',
+    'Wie es künftig auch vom Sofa aus geht, steht in der Anleitung unter „Zum ersten Mal starten“.']),
   short: () => new Trouble('Das Spiel wurde gleich wieder beendet', 'Der PC hat es geöffnet und sofort wieder geschlossen. Starte es einmal direkt am PC.'),
   torn: () => new Trouble('Die Verbindung reißt immer wieder ab', ['Am PC läuft das Spiel weiter.', 'Prüfe das WLAN, oder stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein.']),
   picture: () => new Trouble('Es kommt kein Bild an', ['Der PC hat das Spiel gestartet, aber seine Bilder erreichen den Fernseher nicht.', 'Oft hilft ein zweiter Versuch. Sonst lässt vielleicht die Firewall am PC Sunshine nicht durch.']),
@@ -70,9 +79,9 @@ const troubleOf = {
   busy: () => new Trouble('Der PC ist noch beschäftigt', 'Er beendet gerade etwas. Versuch es in ein paar Sekunden nochmal.'),
   other: text => new Trouble('Das hat nicht geklappt', ['Versuch es nochmal.', text]),
 };
-function explain(reason, text, pc) {
+function explain(reason, text, pc, app) {
   if (/^pc-503/.test(reason)) return troubleOf.display();
-  if (reason === 'pc--1') return troubleOf.nobody(Pcs.desktop(pc));
+  if (reason === 'pc--1') return Pcs.isDesktop(pc, app) ? troubleOf.closed() : troubleOf.nobody(Pcs.desktop(pc));
   if (/^pc-|^launch$|^http$/.test(reason)) return troubleOf.start(text);
   return ({ silent: troubleOf.silent, refused: troubleOf.refused, broken: troubleOf.silent, 'other-pc': troubleOf.stranger, 'unknown-here': troubleOf.unpaired,
     tls: troubleOf.unpaired, socket: troubleOf.socket }[reason] || troubleOf.other)(reason === 'other-pc' ? pc : text);
@@ -106,7 +115,7 @@ class Session {
     this.left = new Promise((_, broken) => (this.leave = () => {
       this.gone = true;
       if (this.errand && this.power !== 'sent') {
-        this.message = this.codecs ? 'Abgebrochen. Der PC bleibt an.' : 'Abgebrochen.';  // before its answer it may be off
+        this.message = this.unsent(this.codecs ? 'Abgebrochen. Der PC bleibt an.' : 'Abgebrochen.');  // before its answer it may be off
         this.quits = !!this.stream && !this.wasThere;  // what only runs for the command needn't go on
       }
       broken(new Left());
@@ -162,8 +171,8 @@ class Session {
 
   async play() {
     const { pc, app } = this;
-    const off = pc.offUntil - Date.now();
-    if (off > 0) throw troubleOf[pc.offKind === '/r' ? 'goingRound' : 'goingOff'](Math.ceil(off / 5000) * 5);
+    const off = goesOff(pc);
+    if (off) throw troubleOf[pc.offKind === '/r' ? 'goingRound' : 'goingOff'](Math.ceil(off / 5000) * 5);
     delete pc.offUntil;
     delete pc.offKind;
     let info = await this.wait(this.reach());
@@ -171,7 +180,7 @@ class Session {
     if (info.game && info.game !== app.id && !this.power) {
       const other = pc.apps.find(one => one.id === info.game), name = other ? other.name : 'Ein anderes Programm';
       // The entry „Desktop“ has no program of its own. The PC closes nothing there, so nothing can get lost
-      const answer = other && other === Pcs.desktop(pc) ? 'quit' : await this.wait(question(`${name} läuft noch`, endsWith(pc, other), [
+      const answer = Pcs.isDesktop(pc, other) ? 'quit' : await this.wait(question(`${name} läuft noch`, endsWith(pc, other), [
         ...(other ? [[`Mit ${name} weiterspielen`, 'other']] : []), ['Zurück', 'back'], [`Beenden und ${app.name} starten`, 'quit', 'danger'],
       ]));
       if (answer === 'other') {
@@ -184,8 +193,8 @@ class Session {
       } else {
         throw new Left();
       }
-    } else if (info.game && this.power) {
-      this.app = pc.apps.find(one => one.id === info.game) || app;
+    } else if (this.power) {
+      this.app = pc.apps.find(one => one.id === info.game) || Pcs.desktop(pc) || app;  // the game may have ended since the question
     }
     this.codecs = info.codecs;
     this.formats = wishedFormats(Settings.all, info.codecs);
@@ -238,13 +247,18 @@ class Session {
         this.step('Noch ein Versuch …', 0.5);
         await this.wait(pause(1500));
       }
-      const time = this.clock();
-      for (info = null; !info;) {
-        info = await this.wait(this.ask('info', { patience: 2500 }).catch(() => null));
-        const late = time() > COME_BACK;
-        if (info) break;
-        if (late) throw troubleOf.silent();
-        await this.wait(pause(1000));
+      // Whoever has played gets patience for the network, and nobody wakes a PC that is to go off. Otherwise it is like at every start
+      if (this.total || this.power) {
+        const time = this.clock();
+        for (info = null; !info;) {
+          info = await this.wait(this.ask('info', { patience: 2500 }).catch(() => null));
+          const late = time() > COME_BACK;
+          if (info) break;
+          if (late) throw troubleOf.silent();
+          await this.wait(pause(1000));
+        }
+      } else {
+        info = await this.wait(this.reach());
       }
       if (!this.goesOn(info)) return;
       // Only the answer to the start was lost: the PC holds that one for a while
@@ -281,8 +295,18 @@ class Session {
     this.learn(info);
     this.running = info.game === this.app.id;
     if (info.game || !this.total) return true;
-    this.message = `${this.app.name} läuft am PC nicht mehr.`;
+    this.message = this.endedWith('läuft am PC nicht mehr.');
     return false;
+  }
+
+  // The game has ended by itself. Whoever was just switching the PC off hears that it doesn't know that yet
+  endedWith(words) {
+    return `${this.app.name} ${words}${this.power ? ' ' + this.unsent('Der PC ist noch an.') : ''}`;
+  }
+
+  // The order was broken off. If only the PC's confirmation is missing, it may have it all the same
+  unsent(words) {
+    return goesOff(this.pc) ? `Vielleicht hat der PC den Befehl schon. Dann ${this.power === 'restart' ? 'startet er gleich neu' : 'geht er gleich aus'}.` : words;
   }
 
   // What follows from the end of a stream: 'over', 'again' (at once, with what it taught), 'soon' (the PC isn't ready yet),
@@ -296,7 +320,7 @@ class Session {
     if (end.played > 30) this.tries = 0;
     if (reason === 'app' || this.power === 'sent') return 'over';
     if (reason === 'hidden' && this.power) {
-      this.message = `Der PC wurde nicht ${this.power === 'restart' ? 'neu gestartet' : 'ausgeschaltet'}, weil du die App verlassen hast.`;
+      this.message = this.unsent(`Der PC wurde nicht ${this.power === 'restart' ? 'neu gestartet' : 'ausgeschaltet'}, weil du die App verlassen hast.`);
       this.quits = this.errand && !this.wasThere;
       return 'over';
     }
@@ -309,9 +333,9 @@ class Session {
     // The PC says that the game is over
     if (reason === 'pc') {
       if (code !== GAME_ENDED) throw troubleOf.other('Der PC hat den Stream beendet (0x' + (code >>> 0).toString(16) + ').');
-      if (!total) throw troubleOf.short();
+      if (!total && !this.power) throw troubleOf.short();
       App.state.game = 0;
-      this.message = `${app.name} wurde am PC beendet.`;
+      this.message = this.endedWith('wurde am PC beendet.');
       return 'over';
     }
     // Something of the wish doesn't work: the next best
@@ -326,7 +350,7 @@ class Session {
     if (reason === 'launch') {
       if (code === 'pc-503' && this.running && /no running/i.test(text)) {
         // Nothing runs any more that one could go back to
-        if (total) return this.message = `${app.name} läuft am PC nicht mehr.`, 'over';
+        if (total) return this.message = this.endedWith('läuft am PC nicht mehr.'), 'over';
         this.running = false;
         return 'again';
       }
@@ -336,15 +360,16 @@ class Session {
       if (code === 'pc-404' && !this.running && !this.listed) return 'list';
       if (code === 'silent' && !total && now - this.begun > 60000) throw troubleOf.stuck(app.name);
       if (code === 'pc-400' && !this.running) this.running = true;
-      else if (!(total || code === 'broken' && !this.tries) || !['silent', 'refused', 'broken', 'socket'].includes(code)) throw explain(code, text, this.pc);
+      else if (!(total || code === 'broken' && !this.tries) || !['silent', 'refused', 'broken', 'socket'].includes(code)) throw explain(code, text, this.pc, app);
     } else if (reason === 'socket') {
       throw troubleOf.socket(text);
     } else if (reason === 'worker' || reason === 'error') {
       throw troubleOf.other(text);
     }
-    // An interruption, or a start without a picture: the PC may just be changing its screen
+    // An interruption, or a start without a picture: the PC may just be changing its screen. If the connection broke twice, another look
+    // at the PC tells whether it is still there at all
     this.tries++;
-    if (this.tries <= (total ? 5 : 1)) return 'back';
+    if (this.tries <= (total ? 5 : reason === 'gone' || reason === 'handshake' ? 2 : 1)) return 'back';
     if (reason === 'player' || reason === 'no-picture' && text) throw troubleOf.player(text);
     if (reason === 'no-picture' && code > 100) throw troubleOf.weak();
     throw total && reason !== 'no-picture' ? troubleOf.torn() : troubleOf.picture();
@@ -376,14 +401,15 @@ class Session {
       }
       if (why.reason === 'socket' && t > 8000) throw why;
       if (why.reason === 'refused' && !asleep) {
-        // Sunshine is starting anew, or isn't there. Or the router has given the PC another address, and this one to somebody else
+        // Sunshine is starting anew, or isn't there. If it was there a moment ago, or the PC has just woken up, it gets more time.
+        // Or the router has given the PC another address, and this one to somebody else
         search = search || App.findAgain(pc).then(found => found && (refused = 0));
-        if (++refused > (before ? 20 : 4) && (await search, refused)) throw why;
+        if (++refused > (before || this.tries || App.slept ? 20 : 4) && (await search, refused)) throw why;
       }
       if (!pc.mac && t > 6000) throw troubleOf.silent();
       if (t > PC_STARTS) throw why.reason === 'refused' ? why : troubleOf.asleep();
       if (why.reason !== 'refused' && pc.mac) {
-        asleep = true;
+        asleep = App.slept = true;  // somebody may leave this start and begin another one just when it wakes up
         if (performance.now() - signalAt >= WAKE_EACH) wake();
         this.step((before || App.host.busy) && t < 15000 ? 'Der PC antwortet noch nicht …' : t < 90000 ? `Der PC wird geweckt … (${Math.round(t / 1000)} s)` : 'Der PC antwortet noch nicht. Ist Wake-on-LAN an, und startet Sunshine mit Windows?', 0.15 + Math.min(0.25, t / 200000));
       } else if (asleep) {
@@ -608,7 +634,7 @@ class Session {
       entry('keyboard', 'Text eingeben', () => this.openMenu('text')),
       entry('keys', 'Tasten senden', () => this.openMenu('keys')),
       make('div', { class: 'gap' }),
-      entry('leave', 'Stream verlassen', () => this.leave(), 'Das Spiel läuft am PC mit voller Last weiter'),
+      entry('leave', 'Stream verlassen', () => this.leave(), Pcs.isDesktop(this.pc, this.app) ? 'Was am PC offen ist, läuft dort weiter' : 'Das Spiel läuft am PC mit voller Last weiter'),
       entry('stop', 'Spiel beenden', () => this.askToQuit()),
       entry('power', 'PC ausschalten', () => this.openMenu('power')),
     ];
@@ -740,7 +766,7 @@ class Session {
     for (let left = countdown; left > 0; left--) {
       this.notice(`In ${left} s bekommt der PC den Befehl. Lass den Fernseher an, bis die Startseite wieder da ist. Zurück bricht ab.`);
       this.surface.back = () => {
-        this.message = 'Abgebrochen. Der PC bleibt an.';
+        this.message = this.unsent('Abgebrochen. Der PC bleibt an.');
         this.leave();
       };
       await calm(1000);
@@ -757,7 +783,7 @@ class Session {
     await calm(500);
     stream.input.press(0x0d);
     Log.say('Ausschalten: Befehl und Enter');
-    Object.assign(this.pc, { offUntil: Date.now() + SHUTDOWN_AFTER * 1000 + 30000, offKind: how });
+    Object.assign(this.pc, { offUntil: Date.now() + (SHUTDOWN_AFTER + 30) * 1000, offKind: how });
     Pcs.save();
     await calm(0);
     this.power = 'sent';

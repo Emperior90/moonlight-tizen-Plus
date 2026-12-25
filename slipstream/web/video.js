@@ -1,4 +1,4 @@
-// The worker of the picture. It gives the module what it needs and is then busy with it until the stream ends.
+// The worker of the picture. It gives the module what it needs and is then busy with it until the stream ends, with a short breath in between.
 // `session` is an Int32Array that the page keeps up to date: [0] = number of the session of the picture track, [1] = of the sound.
 'use strict';
 importScripts('tv.js', 'link.js');
@@ -42,7 +42,7 @@ const imports = memory => {
   };
 };
 
-serve(imports, ({ exports, memory }, data) => {
+serve(imports, async ({ exports, memory }, data) => {
   job = data;
   const at = exports.settings.value, s = data.settings, words = new DataView(memory.buffer);
   [ipNumber(s.ip), s.port, s.payload, s.codec, Math.round(1e6 / s.fps), s.canSkip, s.even, s.ping.length + 4, s.light ? 1 : 0]
@@ -54,6 +54,6 @@ serve(imports, ({ exports, memory }, data) => {
   if (result < 0) throw new Error(`Kein Netzwerkanschluss für das Bild (${result}, ${numberAt(memory, exports.netError)})`);
   postMessage({ kind: 'running', buffer: memory.buffer, room: numberAt(memory, exports.room),
     figures: exports.figures.value, command: exports.command.value, leftOutByTv: exports.leftOutByTv.value, light: at + 32 });
-  exports.run(0);
+  while (exports.run(8)) await breathe();
   postMessage({ kind: 'end' });
 });

@@ -563,15 +563,16 @@ static int read_all(double t) {
   return sounds;
 }
 
-// Runs until it is told to stop. steps is for tests: how often it may wait, 0 = for ever.
+// Runs until it is told to stop, and then returns 0. steps: how often it may wait before it returns 1 in between, 0 = never does.
+static double wakeBy;  // when this thread wants to go on; also across a turn of the script, which counts as lateness as well
 EXPORT int run(int steps) {
   int left = steps;
-  double wakeBy = 0;
   for (;;) {
     const u32 c = commands();
     if (c & 1) {
       net_close(fd);
       fd = -1;
+      wakeBy = 0;
       return 0;
     }
     if (c & 2) {
@@ -615,7 +616,7 @@ EXPORT int run(int steps) {
     const double worked = now_ms();
     figures.workUs += (u32)((worked - t) * 1000);
     if (playing) hand_over(worked);
-    if (steps && --left < 0) return 1;
+    if (steps && --left < 0) return wakeBy = worked, 1;
 
     t = now_ms();
     double time = nextPing - t < 20 ? nextPing - t : 20;

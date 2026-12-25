@@ -639,15 +639,16 @@ static void every_second(double t) {
   if (leftOutByTv && pace_dropped(&pace, leftOutByTv - 1, t, t - lateAt < 2500)) figures.guardMoves++;
 }
 
-// Runs until it is told to stop. steps is for tests: how often it may wait, 0 = for ever.
+// Runs until it is told to stop, and then returns 0. steps: about how often it may wait before it returns 1 in between, 0 = never does.
+static double wakeBy;  // when this thread wants to go on; also across a turn of the script, which counts as lateness as well
 EXPORT int run(int steps) {
   int left = steps;
-  double wakeBy = 0;
   for (;;) {
     const u32 c = commands();
     if (c & 1) {
       net_close(fd);
       fd = -1;
+      wakeBy = 0;
       return 0;
     }
     if (c & 2) {
@@ -684,7 +685,10 @@ EXPORT int run(int steps) {
     // Neither a picture that skips the lost ones nor a keyframe came in time
     if (need && newest && t - askedAt > patience()) need = 2, ask(t, 1);
     if (n == 512) continue;
-    if (steps && --left < 0) return 1;
+    // Now and then the script gets a turn (see breathe() in tv.js). It can take a few milliseconds: best while no frame arrives or only its
+    // end is missing, and never when a picture soon has to go out
+    const int turn = steps && --left < 0 && !(waitingCount && waiting[0]->due - t < 5);
+    if (turn && (!filling || left < -2 * steps)) return wakeBy = t, 1;
 
     double time = 20;
     if (nextPing - t < time) time = nextPing - t;
@@ -699,6 +703,7 @@ EXPORT int run(int steps) {
         if (!b->done) rest_ms += (b->data ? b->data - b->have : filling->perBlock) * gap;
       }
       if (rest_ms > 0.15) {
+        if (turn && rest_ms < 128 * gap) return wakeBy = t, 1;  // the buffer of the TV has room for so many packets
         rest(pace_limit(rest_ms - 0.1, 0.1, time < 1 ? time : 1));
         continue;
       }

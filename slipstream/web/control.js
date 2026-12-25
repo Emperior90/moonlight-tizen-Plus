@@ -122,7 +122,7 @@ function handshake(module, memory, order, link) {
   return control;
 }
 
-function carry(module, memory, link) {
+async function carry(module, memory, link) {
   const bytes = new Uint8Array(memory.buffer), out = module.outbox.value, view = new DataView(memory.buffer), inbox = module.inbox.value;
   const send = (kind, channel, write) => {
     const length = write(view, out);
@@ -130,7 +130,7 @@ function carry(module, memory, link) {
   };
   const others = new Set();
   let lost = Atomics.load(link, LINK.LOST), key = 0, nextPing = 0, reason = null, code = 0;
-  let hurry = performance.now() + 5000;
+  let hurry = performance.now() + 5000, rounds = 0;
 
   const receive = length => {
     const kind = view.getUint16(inbox, true), at = inbox + 2, n = length - 2;
@@ -194,11 +194,12 @@ function carry(module, memory, link) {
     while ((n = module.control_next()) > 0) receive(n);
     if (reason || n < 0) return { reason: reason || 'gone', code };
     if (!module.control_time(4)) Atomics.store(link, LINK.THERE, Atomics.load(link, LINK.READ));
+    if (++rounds % 8 === 0) await breathe();  // before the wait: after it the next key may already be there
     Atomics.wait(link, LINK.WAKE, seen, 10);
   }
 }
 
-serve(() => ({}), ({ exports, memory }, { order, link }) => {
+serve(() => ({}), async ({ exports, memory }, { order, link }) => {
   new Uint8Array(memory.buffer).set(order.key, exports.key.value);
   new DataView(memory.buffer).setUint32(exports.seed.value, crypto.getRandomValues(new Uint32Array(1))[0], true);
   exports.set_key();
@@ -207,7 +208,7 @@ serve(() => ({}), ({ exports, memory }, { order, link }) => {
   const n = exports.control_open(ipNumber(order.ip), control.port, +control.data >>> 0, 5000);
   if (n < 0) throw new Failure('CONTROL', { '-1': 'socket', '-2': 'refused', '-3': 'silent' }[n], numberAt(memory, exports.netError));
   postMessage({ kind: 'connected' });
-  const end = carry(exports, memory, link);
+  const end = await carry(exports, memory, link);
   exports.control_close(end.reason === 'app' ? 300 : 0);
   postMessage(Object.assign({ kind: 'end' }, end));
 });

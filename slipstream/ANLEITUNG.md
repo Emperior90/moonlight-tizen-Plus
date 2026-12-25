@@ -34,6 +34,7 @@ Schritt 1 wieder ein, und installiere die App noch einmal darüber.
 1. Die App sucht deinen PC. Wähle ihn aus, oder gib seine Adresse oder seinen Namen selbst ein. Steht er zweimal da, ist er mit
    Kabel und WLAN verbunden: Nimm die Adresse des Kabels. Du findest sie in Windows unter Netzwerk und Internet → Ethernet.
 2. Sie zeigt vier Zahlen. Öffne am PC `https://localhost:47990`, klicke auf „PIN“, tippe sie ein und gib dem Fernseher einen Namen.
+   Stehen dort mehrere Anfragen zur Auswahl, nimm die unterste.
 3. Wähle mit links und rechts ein Spiel und drücke OK. Mit runter kommst du zu „Favorit“, zum PC, zum Ausschalten und zu den
    Einstellungen.
 
@@ -43,6 +44,10 @@ Adresse, findet sie ihn wieder.
 **Will Windows nach dem Einschalten eine PIN?** Vorher kann Sunshine kein Spiel starten. Die App bietet dann „Zum Desktop“ an, und dort
 meldest du dich vom Sofa aus an: Menü (SELECT + START eine Sekunde) → „Tasten senden“ → Enter, danach Menü → „Text eingeben“ → PIN →
 „Senden und Enter“. Danach verlässt du den Stream und startest das Spiel.
+
+Lässt sich auch der Desktop nicht starten, gehört in Sunshine ein Befehl zu ihm, zum Beispiel für den Bildschirm. Den kann der PC erst
+nach der Anmeldung ausführen. Lege dir dann in Sunshine unter „Anwendungen“ einen zweiten Eintrag an, zum Beispiel „Anmelden“: Schalte
+bei ihm „Globale Vorbereitungsbefehle“ aus und lass alle Befehle leer. Den startest du zum Anmelden statt des Desktops.
 
 ## 3. Spiele ordnen
 
@@ -167,7 +172,8 @@ runter blätterst du darin. Klappt schon das Koppeln nicht, führt auf der erste
    Spiel“, denn das nächste Spiel überschreibt die Zahlen. Stelle danach wieder 25 ms ein.
 7. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen.
 8. **Ausschalten und wecken:** Schalte den PC über das Menü aus, einmal aus The Witcher 3 und einmal aus Cyberpunk heraus. Sieh nach
-   zwei Minuten nach, ob er wirklich aus ist. Drücke danach in der App auf ein Spiel: Wacht er auf, und startet es von selbst?
+   zwei Minuten nach, ob er wirklich aus ist. Drücke danach in der App auf ein Spiel: Wacht er auf, und startet es von selbst? Will
+   Windows eine PIN, probiere auch das Anmelden vom Sofa aus.
 
 Zeigt Schritt 2 kein Bild, oder stürzt die App ab: **erst das Protokoll fotografieren**, dann einmal HEVC probieren und noch einmal
 fotografieren.

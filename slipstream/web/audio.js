@@ -25,7 +25,7 @@ const imports = memory => {
   };
 };
 
-serve(imports, ({ exports, memory }, data) => {
+serve(imports, async ({ exports, memory }, data) => {
   job = data;
   const at = exports.settings.value, s = data.settings, words = new DataView(memory.buffer);
   const { channels, outputs } = s, alone = channels > 2;  // more than two channels come one by one, two of them together
@@ -39,6 +39,6 @@ serve(imports, ({ exports, memory }, data) => {
   const result = exports.start();
   if (result < 0) throw new Error(result === -10 ? 'Diese Tonart kann die App nicht wiedergeben' : 'Kein Netzwerkanschluss für den Ton (' + result + ')');
   postMessage({ kind: 'running', buffer: memory.buffer, figures: exports.figures.value, command: exports.command.value });
-  exports.run(0);
+  while (exports.run(8)) await breathe();
   postMessage({ kind: 'end' });
 });
