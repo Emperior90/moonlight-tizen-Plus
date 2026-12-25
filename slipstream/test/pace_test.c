@@ -99,7 +99,8 @@ static void judge(const char* name, double fps, double most_uneven, double most_
     }
   }
   const double uneven = 1000.0 * bad / all;
-  const int ok = uneven <= most_uneven && wait / judged <= most_wait && longest <= 2.5 * refresh;
+  // No frame waits longer than two frames and the largest allowance; the wait may be off by 0.7 ms before it gets a new value
+  const int ok = uneven <= most_uneven && wait / judged <= most_wait && longest <= 2.5 * refresh + 0.7;
   failed += !ok;
   printf("%-4s %-46s uneven %5.1f of 1000, wait %4.1f ms, longest %4.1f\n", ok ? "ok" : "BAD", name, uneven, wait / judged, longest);
 }

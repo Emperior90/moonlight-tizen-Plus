@@ -423,6 +423,11 @@ class Input {
     this.keys.clear();
   }
 
+  // Has the PC confirmed everything? While the network is gone it can't, and later all of it goes out again
+  arrived() {
+    return Atomics.load(this.link, LINK.THERE) === Atomics.load(this.link, LINK.WRITTEN);
+  }
+
   type(text) {
     // Whole characters only: a piece never ends in the middle of one
     let part = [];

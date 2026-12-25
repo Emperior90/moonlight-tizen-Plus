@@ -4,16 +4,18 @@ importScripts('tv.js');
 
 let job, lastError = '';
 
-const prepare = ({ module, way }) => startModule(module, 32, memory => {
+const imports = memory => {
   const packet = { pts: 0, dts: 0, duration: 0, isKeyFrame: true, isEncrypted: false, sessionId: 0 };
   const track = TV.SideThreadElementaryMediaTrack;
+  let piece = null;  // the same one again if possible: what a new one leaves behind is cleared away late, and there are 200 a second
   return {
     append: (at, length, key, pts, duration) => {
       packet.pts = packet.dts = pts / 1000;
       packet.duration = duration / 1000;
       packet.sessionId = Atomics.load(job.session, 1);
       try {
-        track.appendPacketSync(job.trackId, packet, new Uint8Array(memory.buffer, at, length));
+        if (!piece || piece.byteOffset !== at || piece.length !== length) piece = new Uint8Array(memory.buffer, at, length);
+        track.appendPacketSync(job.trackId, packet, piece);
         return 0;
       } catch (e) {
         if (e.message !== lastError) postMessage({ kind: 'refused', text: (e.name || '') + ': ' + (lastError = e.message) });
@@ -21,9 +23,9 @@ const prepare = ({ module, way }) => startModule(module, 32, memory => {
       }
     },
   };
-}, way);
+};
 
-serve(prepare, ({ exports, memory }, data) => {
+serve(imports, ({ exports, memory }, data) => {
   job = data;
   const at = exports.settings.value, s = data.settings, words = new DataView(memory.buffer);
   const { channels, outputs } = s, alone = channels > 2;  // more than two channels come one by one, two of them together

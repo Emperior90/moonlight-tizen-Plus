@@ -42,8 +42,11 @@ class Stream {
     this.pc = pc;
     this.order = order;
     try {
-      for (const name of ['control', 'video', 'audio']) this.workers[name] = new Helper(name, this.modules[name], data => this.hear(name, data),
-        (reason, text) => this.end(reason === 'socket' ? 'socket' : 'worker', reason === 'socket' ? text : name + ': ' + text));
+      for (const name of ['control', 'video', 'audio']) {
+        const worker = this.workers[name] = new Helper(name, this.modules[name], data => this.hear(name, data),
+          (reason, text) => this.end(reason === 'socket' ? 'socket' : 'worker', reason === 'socket' ? text : name + ': ' + text));
+        worker.ready = () => this.allDone && this.allDone();
+      }
       const seen = () => (document.hidden ? this.hide() : this.show());
       document.addEventListener('visibilitychange', seen);
       this.undo.push(() => document.removeEventListener('visibilitychange', seen));
@@ -262,7 +265,7 @@ class Stream {
     const t = performance.now();
     if (this.over || !this.gap) return;
     if (!info) return t - Math.max(this.heardAt, this.fedAt) > PC_FORGETS ? this.end('gone', 'no answer') : undefined;
-    if (!info.game) return this.end('pc', 'no game runs any more', GAME_ENDED);
+    if (!info.game && info.paired) return this.end('pc', 'no game runs any more', GAME_ENDED);
     if (Atomics.load(this.link, LINK.HEARD) === before) return this.end('gone', 'silent');
     if (t - this.fedAt > DISPLAY_CHANGE) return this.end('gone', 'no packets');
   }
@@ -326,14 +329,14 @@ class Stream {
     this.command(this.picture, 1);
     this.command(this.sound, 1);
 
-    const list = Object.values(this.workers), begun = performance.now(), busy = () => list.filter(worker => worker.busy && !worker.done);
+    const list = Object.values(this.workers), begun = performance.now(), busy = () => list.filter(worker => (worker.busy ? !worker.done : worker.said));  // one that isn't ready yet still writes into its memory
     new Promise(ready => {
       this.allDone = () => busy().length || ready();
       this.allDone();
       setTimeout(ready, 700);
     }).then(() => {
       const late = busy().map(worker => worker.name);
-      list.forEach(worker => attempt(() => worker.stop()));
+      list.forEach(worker => attempt(() => worker.stop(!worker.busy || worker.done)));
       if (this.arranged) attempt(() => this.balance());
       attempt(() => (this.over.summary = this.summary()));
       attempt(() => this.player && this.player.close());

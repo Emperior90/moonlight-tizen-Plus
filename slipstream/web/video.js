@@ -16,7 +16,7 @@ function appendAnswer(e) {
 
 let job, lastError = '';
 
-const prepare = ({ module, way }) => startModule(module, 768, memory => {
+const imports = memory => {
   const packet = { pts: 0, dts: 0, duration: 0, isKeyFrame: false, isEncrypted: false, sessionId: 0 };
   const track = TV.SideThreadElementaryMediaTrack;
   return {
@@ -40,9 +40,9 @@ const prepare = ({ module, way }) => startModule(module, 768, memory => {
       else if (kind === SHOWN) postMessage({ kind: 'shown' });
     },
   };
-}, way);
+};
 
-serve(prepare, ({ exports, memory }, data) => {
+serve(imports, ({ exports, memory }, data) => {
   job = data;
   const at = exports.settings.value, s = data.settings, words = new DataView(memory.buffer);
   [ipNumber(s.ip), s.port, s.payload, s.codec, Math.round(1e6 / s.fps), s.canSkip, s.even, s.ping.length + 4, s.light ? 1 : 0]

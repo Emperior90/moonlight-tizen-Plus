@@ -10,8 +10,8 @@ if (!fs.existsSync(addon) || fs.statSync(addon).mtimeMs < fs.statSync(__dirname 
 
 exports.web = web;
 exports.wasm = name => new WebAssembly.Module(fs.readFileSync(path.join(web, name + '.wasm')));
-// Starts a worker of the app. `heard` gets every message; `until(kind)` waits for the next one of a kind.
-exports.start = (script, heard, tv, more) => {
+// Starts a worker of the app. `heard` gets every message; `until(kind)` waits for the next one of a kind. `used` is the memory of an earlier one
+exports.start = (script, heard, tv, more, used) => {
   const worker = new Worker(path.join(__dirname, 'worker.js'), { workerData: { web, addon, script, tv, more } });
   const waiting = [];
   worker.on('message', m => {
@@ -28,6 +28,8 @@ exports.start = (script, heard, tv, more) => {
     if (m.kind === 'prepared') return m;
     throw new Error(script + ': ' + m.text);
   });
-  worker.postMessage({ module: exports.wasm(script.replace('.js', '')), way: process.env.WAY || undefined });
+  const pages = { host: 192, control: 32, video: 768, audio: 32 }[script.replace('.js', '')];
+  worker.memory = used || new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
+  worker.postMessage({ module: exports.wasm(script.replace('.js', '')), way: process.env.WAY || undefined, memory: worker.memory, used: !!used });
   return worker;
 };

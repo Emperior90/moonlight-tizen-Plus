@@ -234,7 +234,7 @@ video.behind { z-index: -1; }
 .streaming .screen { display: none; }
 .numbers { position: fixed; left: 0; top: 0; padding: 12px 56px 14px 28px; color: #ece7df; font-size: 24px; line-height: 1.4; white-space: pre; z-index: 5; }
 .numbers::before { left: -40px; background: rgba(0,0,0,.76); }
-.notice { position: fixed; left: 50%; top: 0; transform: translateX(-50%); padding: 18px 60px; font-size: 32px; font-weight: 600; z-index: 6; }
+.notice { position: fixed; left: 50%; top: 0; width: max-content; transform: translateX(-50%); padding: 18px 60px; font-size: 32px; font-weight: 600; z-index: 6; }
 .notice::before { background: rgba(0,0,0,.84); }
 .numbers ~ .notice { top: 150px; }
 

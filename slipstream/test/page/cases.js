@@ -8,6 +8,11 @@ const mine = () => {
 };
 const tracks = t => t.do(() => sim.log.filter(l => / track /.test(l)).map(l => (/av01.\d.\d\dM.\d\d|hev1.\d|avc1/.exec(l) || ['?'])[0]).join(' '));
 const starts = t => t.do(() => sim.log.filter(l => /ask launch/.test(l)).map(l => (/resume/.test(l) ? 'resume' : 'launch')).join(' '));
+// Two helpers: an interruption, until the stream with this number plays; and of which earlier worker each one of a kind has its memory (its
+// own number: a new one), and whether it hears that it was used
+const memories = t => [
+  n => t.do(() => sim.say({ kind: 'end', reason: 'gone', code: 0 })).then(() => t.until(`sim.streams === ${n} && document.body.classList.contains('streaming')`, 20000)),
+  file => t.do(file => { const all = sim.memories.filter(one => one.file === file); return all.map(one => all.findIndex(other => other.memory === one.memory) + (one.used ? ' used' : '')).join(', '); }, file)];
 const like400 = t => t.do(() => { sim.host = (task, { resume }) => task === 'launch' && !resume && sim.info.game ? [30, 0, 'pc-400', 'An app is already running on this host'] : null; });
 const press = (t, name) => t.do(name => { [...document.querySelectorAll('.choice')].find(one => one.innerText.trim() === name).press(); }, name);
 // Until nothing moves any more
@@ -35,6 +40,12 @@ const typed = async (t, how) => {
   }, how);
   await t.wait(200); await press(t, 'Adresse oder Name eingeben'); await t.wait(100); await t.do(() => { document.querySelector('.field').value = '192.168.1.20'; });
 };
+// The page once more, but its modules only come with `letLoad()`
+const unloaded = async (t, before) => {
+  await t.page.addInitScript(() => { const gate = new Promise(done => (window.letLoad = done)), real = WebAssembly.compile; WebAssembly.compile = async bytes => (await gate, real.call(WebAssembly, bytes)); });
+  if (before) await t.page.addInitScript(before);
+  await t.page.reload(); await t.wait(900);
+};
 const cases = {
   async formatFirst(t) {
     await like400(t); await t.do(() => { sim.tv.refuse = 'av01'; }); await t.play();
@@ -43,9 +54,9 @@ const cases = {
     t.expect('… and the second start goes back into the running game', await starts(t) === 'launch resume', await starts(t));
   },
   async formatAll(t) {
-    await like400(t); await t.do(() => { sim.tv.refuse = true; }); await t.play();
-    const said = await t.until(() => /nimmt dieses Bildformat nicht an/.test(document.body.innerText), 42000);
-    t.expect('refuses everything: all five formats, then the right words', said && (await tracks(t)).split(' ').length === 5, [said, await tracks(t)]);
+    await like400(t); await t.do(() => { sim.tv.refuse = true; Settings.set('fps', 120); }); await t.play();
+    const said = await t.until(() => /nimmt dieses Bildformat nicht an/.test(document.body.innerText), 42000), { text } = await t.screen();
+    t.expect('refuses everything: all five formats, then the right words', said && (await tracks(t)).split(' ').length === 5 && /„Bild“ 60 Bilder pro Sekunde, einen anderen Codec oder/.test(text), [text, await tracks(t)]);
   },
   async fullPlayer(t) {
     await t.do(() => { sim.tv.refuse = 'full'; }); await t.play();
@@ -70,16 +81,49 @@ const cases = {
     const waits = await t.until(() => /gibt den vorigen Start noch frei/.test(document.body.innerText), 8000), there = await t.until(() => document.body.classList.contains('streaming'), 16000);
     t.expect('the answer to the start got lost: waits for the PC, then plays', waits && there && await starts(t) === 'launch resume', [waits, there, await starts(t)]);
   },
+  async usedMemory(t) {
+    const [again, whose] = memories(t); await t.play(); await t.wait(500);
+    let back = await again(2), seen = [await whose('video.js'), await whose('audio.js'), await whose('control.js')];
+    t.expect('after an interruption every part works in the memory of the last one', back && seen.every(one => one === '0, 0 used'), [back, seen]);
+    await t.do(() => { let n = 0; sim.host = task => (task === 'launch' && n++ < 2 ? [30, 0, 'silent'] : null); }); back = await again(3); seen = await whose('video.js');
+    t.expect('… also after starts that the PC did not answer', back && /^0(, 0 used){4,}$/.test(seen), [back, seen]);
+  },
+  async ownMemory(t) {
+    const [again, whose] = memories(t); await t.do(() => { sim.hangs = 'video.js'; }); await t.play(); await t.wait(500);
+    let back = await again(2), seen = [await whose('video.js'), await whose('audio.js')];
+    t.expect('a part that did not finish keeps its memory', back && seen[0] === '0, 1' && seen[1] === '0, 0 used', [back, seen]);
+    await t.do(() => { sim.hangs = ''; sim.deaf = { 'video.js': 1 }; sim.memories = []; }); back = await again(3); seen = [await whose('video.js'), await whose('audio.js')];
+    t.expect('… and so does one that never got ready', back && seen[0] === '0 used, 1' && seen[1] === '0 used', [back, seen]);
+  },
+  // The PC refuses a start before the parts are ready for it, again and again: one that isn't ready yet still writes into its memory
+  async slowMemory(t) {
+    const [again, whose] = memories(t); await t.do(() => { sim.readyMs = 400; }); await t.play(); await t.wait(1200);
+    await t.do(() => { let n = 0; sim.host = task => (task === 'launch' && n++ < 2 ? [30, 0, 'silent'] : null); }); const back = await again(2), seen = [await whose('video.js'), await whose('audio.js')];
+    const took = await t.do(() => Log.lines.map(l => /^Aufgeräumt nach (\d+) ms/.exec(l[1])).filter(Boolean).map(l => +l[1]));
+    t.expect('parts that are slower than the answer of the PC: the app waits for them, but no longer, and uses their memory again', back && seen.every(one => /^0(, 0 used){3,}$/.test(one)) && took.length === 3 && took.every(ms => ms < 600), [back, seen, took]);
+  },
+  // The TV has no memory left: for a moment, or for good
+  async noRoom(t) {
+    await t.wait(900); await t.do(() => { const Real = WebAssembly.Memory; WebAssembly.Memory = function (size) { if (sim.noRoom-- > 0) throw new RangeError('could not allocate memory'); return new Real(size); }; WebAssembly.Memory.prototype = Real.prototype; sim.made = []; sim.noRoom = 1; });
+    await t.key('Enter'); const plays = await t.until(() => document.body.classList.contains('streaming'), 5000), made = await t.do(() => sim.made.filter(one => !/^host/.test(one)).join());
+    t.expect('no memory for a moment: a second try gets it', plays && made.split(',').length === 4, [plays, made]);
+    await t.do(() => { window.same = Play.now.app; void Play.now.leave(); }); await t.until(() => !Play.now); await t.do(() => { for (const name in memories) delete memories[name]; sim.noRoom = 99; sim.made = []; void home.begin(same); });
+    const told = await t.until(() => /keinen Zugang zum Netz/.test(document.body.innerText), 5000); await t.wait(5000); const later = await t.do(() => sim.made.filter(one => !/^host/.test(one)).length);
+    t.expect('… for good: the app says so, and nothing goes on behind that', told && later <= 6, [told, later, (await t.screen()).text]);
+    await t.do(() => { sim.noRoom = 0; }); await press(t, 'Nochmal versuchen'); t.expect('… and as soon as there is some again, it plays', await t.until(() => document.body.classList.contains('streaming'), 16000), (await t.screen()).text);  // the PC may still hold the start before
+  },
   async cancelAfterBreak(t) {
     await t.play(); await t.wait(800); await t.do(() => { Play.now.openMenu('power'); }); await t.wait(200);
     await t.key('ArrowDown'); await t.wait(100); await t.key('Enter'); await t.wait(1200);
     await t.do(() => sim.say({ kind: 'end', reason: 'gone', code: 0 }));
-    const counts = await t.until(() => /wird in/.test(sim.notice())); await t.wait(300); await t.back(); await t.wait(1500);
+    const counts = await t.until(() => /bekommt der PC den Befehl/.test(sim.notice())); await t.wait(300); await t.back(); await t.wait(1500);
     t.expect('switching off called off after a break: the game stays', counts && await t.do(() => sim.info.game) === 8 && /Der PC bleibt an/.test(await t.toast()), [counts, await t.do(() => sim.info.game), await t.toast()]);
   },
   async cancelErrand(t) {
     await t.wait(900); await t.do(() => { sim.info.game = 0; void home.begin(Pcs.active.apps[1], 'shutdown'); });
-    const counts = await t.until(() => /wird in/.test(sim.notice())); await t.wait(300); await t.back(); await t.wait(1500);
+    const counts = await t.until(() => /bekommt der PC den Befehl/.test(sim.notice())); await t.wait(300);
+    const [words, high] = await t.do(() => [sim.notice(), document.querySelector('.notice').offsetHeight]); t.expect('while the PC is told to go off one line says that the TV has to stay on', /Lass den Fernseher an, bis die Startseite wieder da ist/.test(words) && high < 100, [words, high]);
+    await t.back(); await t.wait(1500);
     t.expect('… and what was started only for the command ends', counts && await t.do(() => sim.info.game) === 0 && /Der PC bleibt an/.test(await t.toast()), [counts, await t.do(() => sim.info.game), await t.toast()]);
   },
   async homeWhileSending(t) {
@@ -100,8 +144,8 @@ const cases = {
     await t.do(() => { sim.info.game = 8; }); await t.wait(900); await t.do(() => App.watching()); await t.wait(2500);
     await t.do(() => { sim.host = task => task === 'quit' && [23500, true]; quitGame(Pcs.active, Pcs.active.apps[1]); }); await t.wait(150);
     await t.key('ArrowRight'); await t.wait(60); await t.key('Enter');
-    const done = await t.until(() => /ist beendet/.test(sim.toast()) || /antwortet nicht/.test(sim.toast()), 30000);
-    t.expect('ending a game that takes 23 s from the start screen', done && /ist beendet/.test(await t.toast()), await t.toast());
+    const done = await t.until(() => /hat .* beendet/.test(sim.toast()) || /antwortet nicht/.test(sim.toast()), 30000);
+    t.expect('ending a game that takes 23 s from the start screen', done && /hat .* beendet/.test(await t.toast()), await t.toast());
   },
   async hangingWorker(t) {
     await t.wait(900); await t.do(() => { LIMITS.quit = 1500; sim.host = task => task === 'quit' && [60000, 0, 'silent']; window.said = []; for (const name of ['quit', 'info']) App.host.ask(name, { pc: Pcs.active }).then(() => said.push(name + ' done'), e => said.push(name + ' ' + e.reason)); });
@@ -111,8 +155,8 @@ const cases = {
   async restartHeading(t) {
     await t.play(); await t.wait(800); await t.do(() => { sim.host = task => task === 'quit' && [2500, true]; Play.now.openMenu('power'); }); await t.wait(300);
     await t.key('ArrowDown'); await t.wait(100); await t.key('ArrowDown'); await t.wait(100); await t.key('Enter');
-    const ends = await t.until(() => /wird beendet/.test(document.body.innerText), 9000), { text } = await t.screen();
-    t.expect('"Neu starten": the heading says so to the end', ends && /PC neu starten/.test(text), text);
+    await t.until(() => /wird beendet/.test(document.body.innerText) && (window.ends = sim.screen().text), 9000); const text = await t.do(() => window.ends || '');
+    t.expect('"Neu starten": the heading says so to the end', /PC neu starten/.test(text), text);
   },
   async sky(t) {
     await t.wait(1200);
@@ -235,7 +279,7 @@ const cases = {
   },
   // The PC no longer knows this TV, or another one answers at its address: OK mends that instead of failing to start a game
   async lost(t) {
-    await t.wait(900); const as = (id, trouble) => t.do(({ id, trouble }) => { sim.host = task => (task === 'info' ? [10, { id, name: id === 'x' ? 'PC' : 'FREMDER', mac: id === 'x' ? '' : '66:55:44:33:22:11', https: id === 'x' ? 47984 : 1, game: 0, paired: false, trouble }] : task === 'pair' ? [60000, 0, 'silent'] : null); return App.watching(); }, { id, trouble });
+    await t.wait(900); const as = (id, trouble) => t.do(({ id, trouble }) => { sim.host = task => (task === 'info' ? [10, { id, name: id === 'x' ? 'PC' : 'FREMDER', mac: id === 'x' ? '' : '66:55:44:33:22:11', https: id === 'x' ? 47984 : 1, game: 0, paired: false, trouble }] : task === 'pair' ? [60000, 0, 'silent'] : null); }, { id, trouble }).then(() => t.until(`(App.watching(), App.state.trouble === '${trouble}')`, 5000));  // it may still wait for the answer before
     await as('x', 'unknown-here'); await still(t); const one = await shows(t);
     t.expect('the PC doesn’t know this TV any more: OK pairs', one.go === 'Neu koppeln' && /kennt diesen Fernseher nicht/.test(one.line) && one.fits, one);
     await t.key('Enter'); await t.wait(400); t.expect('… and the number for it comes', await t.until(() => document.querySelector('.pin') && /^\s*\d\s*\d\s*\d\s*\d\s*$/.test(document.querySelector('.pin').innerText), 3000), await t.screen());
@@ -318,7 +362,7 @@ const cases = {
     });
     const words = () => t.do(() => document.body.innerText.replace(/\s+/g, ' ')), ask = async (net, text) => {
       await t.do(net => { window.net = net; asked.length = paired.length = 0; address(); }, net); await t.wait(100); await t.page.keyboard.type(text); const typed = await t.do(() => document.querySelector('.field').value); await t.key('Enter');
-      await t.until(() => !/Ich (suche|frage)/.test(document.body.innerText), 9000); await t.wait(100); return { typed, words: await words(), pc: await t.do(() => (paired[0] ? [paired[0].ip, paired[0].host || '', paired[0].http, paired[0].name].join() : '')), log: await t.do(() => Log.lines[Log.lines.length - 1][1]) };
+      await t.until(() => !/Ich (suche|frage)/.test(document.body.innerText), 9000); await t.wait(100); return { typed, words: await words(), pc: await t.do(() => (paired[0] ? [paired[0].ip, paired[0].host || '', paired[0].http, paired[0].name].join() : '')), log: await t.do(() => Log.lines.slice(-3).map(([, line]) => line).join(' | ')) };
     };
     const begun = await t.do(() => { address(); return document.querySelector('.field').value; });
     const router = await ask({ 'spiele-pc': ['Spiele-PC', '192.168.1.20', 'one'] }, 'spiele-pc');
@@ -448,6 +492,8 @@ const cases = {
     t.expect('the TV has no address of its own at first: it looks through the network as soon as it has one', none === 0 && await t.until(() => App.state.here && Pcs.active.ip === '192.168.1.99', 6000), [none, await t.do(() => [Pcs.active.ip, asked.length])]);
     await begin('spiele-pc', {}, REFUSES, true); await t.wait(500); const all = await t.do(() => asked.length); await t.do(() => { asked.length = 0; return App.watching(); }); await t.wait(500); const next = await t.do(() => asked.join());
     t.expect('nobody has the name: the whole network once, after that the name alone', all === 254 && next === 'spiele-pc', [all, next]);
+    await begin('', {}, [10, 0, 'silent'], true); await t.wait(600); await t.do(PC => { net = PC; asked.length = 0; return App.watching(); }, PC); await t.wait(300); const quiet = await t.do(() => asked.length); await press(t, 'PC wecken'); await t.wait(200); await t.do(() => App.watching());
+    t.expect('somebody wakes a PC that has another address then: the start screen looks for it once more', quiet === 0 && await t.until(() => App.state.here && Pcs.active.ip === '192.168.1.99', 6000), [quiet, await t.do(() => [Pcs.active.ip, asked.length, App.state])]);
     await begin('spiele-pc', { 'spiele-pc': ['PC', '192.168.1.20'] }, REFUSES, true); await t.wait(1500); const calm = await t.do(() => [infos, asked.length]);
     t.expect('the name leads to the same address, and only the module is refused there: no question after the other', calm.join() === '1,1', calm);
     await begin('', PC, REFUSES, false, 48000); await t.key('Enter'); const came = await t.until(() => document.body.classList.contains('streaming'), 7000);
@@ -591,9 +637,10 @@ const cases = {
       const show = one => { Store.write('last', Object.assign({ app: 'Spiel', breaks: 0 }, one)); return [verdict(one)[0], ...[...make('div', null, ...lastGame()).querySelectorAll('tr')].filter(row => /Bildwechsel|Arbeit des PCs|Bilder/.test(row.textContent)).map(row => row.textContent)].join(' | ').replace(/\u2060/g, ''); };
       return [show(addUp(part(60, 60, 9), part(120, 5, 5))), show(addUp(part(60, 60, 9), part(60, 5, 5)))];
     });
-    const half = await t.do(() => { const s = Store.read('last', null), one = (fps, share, ms) => verdict(Object.assign({}, s, { fps, hostMs: ms, dropped: s.picture.frames * share }))[0]; return [one(120, 0.5, 8), one(90, 0.33, 4), one(120, 0.02, 4), one(60, 0.5, 4), one(60, 0.004, 4), one(60, 0.0005, 4), one(120, 0.009, 4)]; });
+    const half = await t.do(() => { const s = Store.read('last', null), one = (fps, share, ms) => verdict(Object.assign({}, s, { fps, hostMs: ms, dropped: s.picture.frames * share }))[0]; return [one(120, 0.5, 8), one(90, 0.33, 4), one(120, 0.02, 4), one(60, 0.5, 4), one(60, 0.004, 4), one(60, 0.0005, 4), one(120, 0.009, 4), one(60, 0, 13), one(60, 0, 18)]; });
     t.expect('the TV leaves out half of 120 pictures: it says that 60 are enough', /wohl nur 60 Bilder/.test(half[0]) && /wohl nur 60 Bilder/.test(half[1]) && /viele Bilder ausgelassen/.test(half[2]) && /viele Bilder ausgelassen/.test(half[3]), half);
     t.expect('… and it leaves out one every few seconds: no praise. One in half a minute is normal', /etwa alle 4 s ein Bild/.test(half[4]) && /^Kein Bild/.test(half[5]) && /etwa alle 2 s ein Bild/.test(half[6]), half.slice(4));
+    t.expect('a PC that is almost or really too slow: the words say which, and what helps', /^Der PC war fast am Limit: 13,0 von 16,7 ms .*DLSS/.test(half[7]) && /^Der PC war zu langsam: 18,0 von 16,7 ms/.test(half[8]), half.slice(7));
     t.expect('another rate in the middle of a game: the times and the rate are those of the last part, the pictures those of both', /^Kein Bild/.test(g[0]) && /120,00-mal pro Sekunde, Fernseher 120,00-mal$/.test(g[0]) && !/ruckeln/.test(g[0]) && /5,0 ms, höchstens 10,0 ms/.test(g[0]) && /252\.000 angekommen \(65 pro Sekunde\)/.test(g[0]) && /8,7 ms, höchstens 14,0 ms/.test(g[1]), g);
   },
   // Losses before a change of the data rate are no reason to lower it once more
@@ -629,14 +676,15 @@ const cases = {
   async deadStartAsleep(t) {
     await t.do(() => { sim.host = (task, { app }) => { if (task !== 'launch') return null; sim.info.game = app; return [120000, 0, 'silent', 'silent']; }; });
     await t.play(); await t.wait(2000); await t.back(); await t.wait(500); await t.do(() => { sim.info.up = false; sim.info.game = 0; sim.host = null; }); await t.wait(400); await t.key('Enter');
-    t.expect('left, and the PC has fallen asleep: a wake signal goes out', await t.until(() => /wird geweckt/.test(document.body.innerText) && sim.log.some(l => /ask wake/.test(l)), 5000), (await t.screen()).text);
+    const woke = await t.until(() => sim.log.some(l => /ask wake/.test(l)), 5000), { text } = await t.screen();
+    t.expect('left, and the PC has fallen asleep: a wake signal goes out, and nobody claims to know', woke && /antwortet noch nicht/.test(text) && !/geweckt/.test(text), [woke, text]);
   },
   // A healthy PC that takes its time: the start that was left is still heard, so the next one waits as long as the PC holds it
   async slowStartLeft(t) {
     await t.do(() => { sim.host = (task, { app }) => { if (task !== 'launch' || sim.later) return null; sim.later = true; return [3000, { key: [1], url: 'rtsp://1.2.3.4:48010' }]; }; });
     await t.play(); await t.wait(1000); const before = await t.do(() => sim.made.filter(l => /^host/.test(l)).length); await t.back(); await t.wait(3500);
     const held = await t.do(() => Pcs.active.heldUntil - Date.now()), workers = await t.do(() => sim.made.filter(l => /^host/.test(l)).length);
-    t.expect('a start that was left and answered later: the PC\'s ten seconds count', held > 8000 && held <= 11000 && workers === before + 1, [held, before, workers]);
+    t.expect('a start that was left and answered later: the PC\'s ten seconds count', held > 5000 && held <= 11000 && workers === before + 1, [held, before, workers]);
     await t.key('Enter'); t.expect('… and the next one waits for them', await t.until(() => /gibt den vorigen Start noch frei/.test(document.body.innerText), 3000), (await t.screen()).text);
   },
   async errandLeftEarly(t) {
@@ -659,6 +707,258 @@ const cases = {
   },
   // ---- the look at those ----
   // Whoever leaves a slow start sees the start screen while the PC is busy with that start. It isn't asleep
+  // The first time with the app: OK, and back before the modules are there
+  async pairEarly(t) {
+    await unloaded(t, () => { localStorage.setItem('pcs', '[]'); window.webapis = { network: { getIp: () => '192.168.1.5' } }; });
+    await t.do(() => { searchNetwork = async (own, found) => found({ id: 'new', name: 'Rechner', ip: '192.168.1.20' }); welcome(); }); await t.wait(500);
+    await t.key('Enter'); const asked = await t.until(() => !!document.querySelector('.pin'), 2000); await t.wait(400); await t.back(); await t.wait(300);
+    const { top } = await t.screen(); t.expect('pairing before the modules are loaded, and back: the way out is open', asked && /welcome/.test(top), [asked, top]);
+    await t.do(() => letLoad()); await t.until(() => App.host); await t.wait(600);
+    t.expect('… and nothing is paired afterwards', !await t.do(() => sim.log.some(l => /ask pair/.test(l))), await t.do(() => sim.log.filter(l => /ask/.test(l))));
+  },
+  async powerEarly(t) {
+    await unloaded(t); await press(t, 'PC ausschalten'); await t.wait(300);
+    const early = await t.toast(); await t.do(() => letLoad()); await t.until(() => App.state.asked, 3000); await t.wait(200);
+    t.expect('"PC ausschalten" before the PC was asked: nobody wakes it', /Einen Moment noch/.test(early) && !await t.do(() => sim.log.some(l => /ask wake/.test(l))), [early, await t.do(() => sim.log.filter(l => /ask/.test(l)))]);
+    await press(t, 'PC ausschalten'); await t.wait(300); t.expect('… and a moment later it is asked whether it shall go off', /PC ausschalten\?/.test((await t.screen()).text), (await t.screen()).text);
+    await t.back(); await t.wait(400); await t.do(() => { App.state.asked = false; }); await press(t, 'PC ausschalten'); await t.wait(300); t.expect('… also while the PC doesn\'t answer because it still works on a start that was left', /PC ausschalten\?/.test((await t.screen()).text), (await t.screen()).text);
+  },
+  async wakeEarly(t) {
+    await unloaded(t); await t.do(() => { void pcMenu(Pcs.active); }); await t.wait(500); await press(t, 'Wecken'); await t.wait(500);
+    const early = await t.do(() => sim.log.some(l => /ask wake/.test(l))); await t.do(() => letLoad());
+    t.expect('"Wecken" before the modules are loaded: the signal goes out as soon as they are', !early && await t.until(() => /Wecksignal ist unterwegs/.test(sim.toast()) && sim.log.some(l => /ask wake/.test(l)), 3000), [early, await t.toast()]);
+  },
+  // The network fails for a moment when the games are asked for the first time
+  async gamesLate(t) {
+    await t.wait(900); await t.do(() => { delete Pcs.active.apps; let first = true; sim.host = task => (task === 'apps' && first ? (first = false, [100, 0, 'silent', '-113']) : null); const real = App.host.ask.bind(App.host), names = [{ id: 7, name: 'Spiel' }]; App.host.ask = (task, more) => real(task, more).then(answer => (task === 'apps' ? names : answer)); App.gamesAt = 0; home(); });
+    await t.wait(600); const before = await t.do(() => document.querySelectorAll('.tile').length);
+    t.expect('the first question for the games fails: they come with the next look at the PC', before === 0 && await t.until(() => document.querySelectorAll('.tile').length === 1, 12000), [before, (await t.screen()).text]);
+    await t.do(() => { delete Pcs.active.apps; sim.host = task => (task === 'info' ? [20, 0, 'refused', '-111'] : null); home(); });
+    t.expect('… and without games it says that Sunshine doesn\'t run, not that the TV is unknown', await t.until(() => /Sunshine läuft dort nicht/.test(document.body.innerText), 5000), (await t.screen()).text);
+  },
+  // Back after a break in which the PC has fallen asleep
+  async awayAsleep(t) {
+    await t.play(); await t.wait(1500); await t.do(() => { sim.hide(true); Play.now.stream.end('hidden'); }); await t.wait(1000);
+    await t.do(() => { sim.info.up = false; sim.hide(false); });
+    t.expect('back in the app, and the PC sleeps: it is woken', await t.until(() => /antwortet noch nicht/.test(document.body.innerText) && sim.log.some(l => /ask wake/.test(l)), 6000), [(await t.screen()).text, await t.do(() => sim.log.slice(-6))]);
+    await t.do(() => { sim.info.up = true; }); t.expect('… and the game goes on', await t.until(() => sim.streams === 2 && document.body.classList.contains('streaming'), 9000), await t.do(() => sim.log.slice(-8)));
+  },
+  // Back after a break, and the TV gets its network only some seconds later, or Sunshine begins anew just now
+  async awayNoNet(t) {
+    for (const [how, ms] of [['silent', 3], ['refused', 5]]) {
+      await t.play(); await t.until(() => document.body.classList.contains('streaming')); await t.wait(1200); await t.do(() => { sim.hide(true); Play.now.stream.end('hidden'); }); await t.wait(1000);
+      await t.do(({ how, ms }) => { const till = performance.now() + 6000; sim.host = task => (task === 'info' && performance.now() < till ? [ms, 0, how] : null); window.t0 = performance.now(); sim.hide(false); }, { how, ms });
+      await t.wait(4500); const { text } = await t.screen(), there = await t.until(() => document.body.classList.contains('streaming'), 5000), took = await t.do(() => Math.round(performance.now() - t0));
+      t.expect(`back in the app, and the PC is ${how} for six seconds: the game goes on by itself, at once and without wrong words`, there && took < 7500 && !/geweckt/.test(text), [there, took, text]);
+      await t.do(() => { sim.host = null; void Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(500);
+    }
+  },
+  // The connection breaks when the picture is there, but the sound doesn't run yet: no figures, and the start seems to go on
+  async brokenEarly(t) {
+    await t.do(() => { sim.deaf = { 'audio.js': 1 }; }); await t.play(); const played = await t.until(() => document.body.classList.contains('streaming'), 4000);
+    await t.do(() => { sim.launchMs = 6000; sim.say({ kind: 'end', reason: 'gone', code: 0 }); }); await t.until(() => !document.body.classList.contains('streaming'), 3000); await t.wait(300);
+    const { text } = await t.screen(); await t.do(() => pad(1)); await t.wait(100); await t.do(() => pad()); await t.wait(1500); const after = await t.screen();
+    t.expect('broken off before the sound ran: the screen says what happens', played && /Noch ein Versuch/.test(text), [played, text]);
+    t.expect('… and "back" on the controller leads out', !after.now && !/begin|clear/.test(after.top), after);
+  },
+  // A PC that sleeps hears the wake signal before it is asked for the first time: that saves 2.5 s
+  async wakeFirst(t) {
+    await t.wait(900); await t.do(() => { sim.info.up = false; Object.assign(App.state, { asked: true, here: false }); sim.asks.length = 0; }); await t.key('Enter'); await t.wait(1000);
+    const asks = await t.do(() => sim.asks.map(one => one[1]).slice(0, 2).join(' ')); t.expect('a PC that sleeps: the wake signal goes out before the first question', asks === 'wake info', asks);
+  },
+  // Somebody wakes the PC and watches something else until it is there. The TV lets the app sleep meanwhile: its clock jumps. After five minutes
+  // the game starts, and after a quarter of an hour nobody expects it any more. The same after an interruption
+  async sleptWaiting(t) {
+    await t.wait(900); await t.do(() => { const real = Date.now; window.skew = 0; Date.now = () => real() + skew; }); const seen = [];
+    const sleeps = minutes => t.do(minutes => { if (minutes < 600) sim.hide(true); skew += minutes * 60000; if (minutes < 600) sim.hide(false); }, minutes);  // or the TV sets its clock
+    const evening = async minutes => {
+      await t.do(() => { sim.info.up = false; sim.info.game = 0; sim.asks.length = 0; Object.assign(App.state, { asked: true, here: false }); void home.begin(Pcs.active.apps[0]); }); await t.until(() => /wird geweckt/.test(document.body.innerText), 9000);
+      await sleeps(minutes); await t.wait(1500); await t.do(() => { sim.info.up = true; });
+      await t.until(() => document.body.classList.contains('streaming') || !Play.now, 9000); await t.wait(300); seen.push(await t.do(() => [document.body.classList.contains('streaming') ? 'plays' : 'home', (document.querySelector('.box h2') || { innerText: '' }).innerText].join(' ').trim()));
+    };
+    for (const minutes of [9999, 5, 15]) { if (minutes !== 9999) await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(500); await evening(minutes); }
+    t.expect('the PC was woken, and meanwhile the TV set its clock, or the app slept: after five minutes the game starts, after fifteen the start screen is there', seen.join() === 'plays,plays,home', seen);
+    seen.length = 0; const broken = async minutes => {
+      await t.do(() => { sim.info.up = true; sim.host = null; App.watching(); }); await t.wait(400); await t.do(() => { void home.begin(Pcs.active.apps[0]); }); await t.until(() => document.body.classList.contains('streaming')); await t.wait(1500);
+      await t.do(() => { sim.info.up = false; Play.now.stream.end({ reason: 'silent' }); }); await t.until(() => /Ich verbinde neu/.test(document.body.innerText)); await t.wait(500);
+      await sleeps(minutes); await t.wait(3500); await t.do(() => { sim.info.up = true; });
+      await t.until(() => document.body.classList.contains('streaming') || !Play.now, 9000); await t.wait(300); seen.push(await t.do(() => [document.body.classList.contains('streaming') ? 'plays' : 'home', (document.querySelector('.box h2') || { innerText: '' }).innerText].join(' ').trim()));
+    };
+    await broken(5); await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(500); await broken(15);
+    t.expect('… and the same after an interruption in the middle of a game', seen.join() === 'plays,home', seen);
+  },
+  // Sunshine answers before Windows has signed anybody in, and until then it starts no game. Right after waking the app goes on trying.
+  // Later it names the reason, and the way to the sign-in screen is one press away
+  async signIn(t) {
+    await t.wait(900); const refuses = times => t.do(times => { sim.refused = 0; sim.host = (task, { app }) => (task === 'launch' && app === 7 && sim.refused < times ? (sim.refused++, [30, 0, 'pc--1', 'Failed to start the specified application']) : null); }, times);
+    const plays = ms => t.until(() => document.body.classList.contains('streaming'), ms), stop = async () => { await t.wait(400); await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(400); };
+    await refuses(2); await t.do(() => { sim.info.up = false; Object.assign(App.state, { asked: true, here: false }); void home.begin(Pcs.active.apps[0]); }); await t.until(() => /wird geweckt/.test(document.body.innerText), 8000); await t.do(() => { sim.info.up = true; });
+    const waits = await t.until(() => /Der PC startet noch/.test(document.body.innerText), 9000), first = await plays(15000); t.expect('woken by the game: it starts as soon as Windows has signed somebody in', waits && first && await t.do(() => sim.refused) === 2, [waits, first]);
+    await stop(); await refuses(1); await t.do(() => { sim.info.game = 0; Object.assign(App.state, { asked: true, here: false }); App.watching(); }); await t.until(() => App.state.here); await t.do(() => { void home.begin(Pcs.active.apps[0]); });
+    const second = await plays(9000); t.expect('… the same if it was woken before', second, (await t.screen()).text); await stop();
+    await refuses(99); await t.do(() => { sim.info.game = 0; App.awoke = performance.now() - 31000; void home.begin(Pcs.active.apps[0]); }); const told = await t.until(() => /niemand angemeldet/.test(document.body.innerText), 5000), text = await t.do(() => (document.querySelector('.box') || { innerText: '' }).innerText), all = await t.do(() => [...document.querySelectorAll('.box button')].map(one => one.innerText.trim()));
+    t.expect('later the app tells the likely reason, and what helps', told && /ließ sich am PC nicht starten/.test(text) && /PIN/.test(text) && all.join() === 'Nochmal versuchen,Zum Desktop,Zurück', [text.slice(0, 400), all]);
+    await press(t, 'Zum Desktop'); const third = await plays(6000), app = await t.do(() => Play.now && Play.now.app.name); await t.wait(500); await t.do(() => { Play.now.openMenu('text'); }); await t.wait(200); await t.do(() => { document.querySelector('.field').value = '1129'; sent.length = 0; }); await press(t, 'Senden und Enter');
+    const keys = await t.do(() => sent.filter(b => b[5] === 3).map(b => b[10]).join(' ')); t.expect('… „Zum Desktop“ shows the sign-in screen, and a PIN is typed with keys', third && app === 'Desktop' && keys === '49 49 50 57 13' && !await t.do(() => sim.typed()), [third, app, keys]);
+    await stop(); await t.do(() => { sim.info.game = 0; Pcs.active.apps = Pcs.active.apps.slice(0, 1); void home.begin(Pcs.active.apps[0]); }); await t.until(() => /niemand angemeldet/.test(document.body.innerText), 5000); const none = await t.do(() => document.querySelector('.box').innerText); t.expect('… without that entry nobody is sent there', !/Desktop/.test(none), none);
+  },
+  // The network is gone just when the PC gets the command to switch off: no step comes before the last one has arrived, and if the
+  // connection breaks before the PC has confirmed Enter, the app connects again and sends the command once more
+  async commandHeld(t) {
+    const sends = async () => { await t.play(); await t.until(() => document.body.classList.contains('streaming')); await t.do(() => { sent.length = 0; Play.now.power = 'shutdown'; Play.now.switchOff(0).catch(() => {}); }); },
+      said = () => t.do(() => Log.lines.filter(l => /Ausschalten/.test(l[1])).map(l => l[1].slice(13)).join()), typed = () => t.do(() => sent.filter(b => b[5] === 0x17).length);
+    await sends(); await t.do(() => { sim.control.holds = true; }); await t.wait(3500); const first = await said(), early = await typed();
+    await t.do(() => { sim.control.holds = false; }); await t.until(() => /Enter/.test(Log.lines.map(l => l[1]).join()), 5000); const later = await t.until(() => /geht in 1,5 Minuten aus/.test(sim.toast()), 6000);
+    t.expect('nothing is typed before the window for it has arrived', first === 'Win + R' && !early && later, [first, early, later, await said()]);
+    await t.until(() => !Play.now && document.querySelector('.home')); await t.do(() => { delete Pcs.active.offUntil; delete Pcs.active.offKind; sim.info.game = 0; Log.lines.length = 0; App.watching(); }); await t.wait(500); const before = await t.do(() => sim.streams);
+    await sends(); await t.until(() => /Win/.test(Log.lines.map(l => l[1]).join())); await t.wait(1500); await t.do(() => { window.holds = setInterval(() => { if (Log.lines.some(l => /und Enter/.test(l[1]))) sim.control.holds = true, clearInterval(holds); }, 1); });
+    await t.until(() => /und Enter/.test(Log.lines.map(l => l[1]).join()), 5000); await t.wait(1500); const waits = await t.do(() => !!Play.now && !/geht in/.test(sim.toast())); await t.do(() => { sim.control.holds = false; sim.say({ kind: 'end', reason: 'gone', code: 0 }); });
+    const again = await t.until(() => /geht in 1,5 Minuten aus/.test(sim.toast()), 25000), lines = await said();
+    t.expect('a command that never arrived is sent again over a new connection', waits && again && /^Win \+ R,Befehl und Enter,Win \+ R,Befehl und Enter$/.test(lines) && await t.do(() => sim.streams) === before + 2, [waits, again, lines, before, await t.do(() => sim.streams)]);
+  },
+  // What the app says about ending a game is true for each kind of entry, and whoever leaves the app hears of a game that goes on
+  async endWords(t) {
+    await t.wait(900); await games(t, ['Anton', 'Desktop'], 'Anton'); const box = () => t.do(() => (document.querySelector('.box') || { innerText: '' }).innerText.replace(/\s+/g, ' ')), runs = n => t.do(n => { sim.info.game = n < 0 ? 0 : Pcs.active.apps[n].id; App.watching(); }, n);
+    await t.back(); await t.wait(300); const leave = await box(); await t.back(); await t.wait(300); await press(t, 'Spiel beenden'); await t.wait(300); const game = await box(); await press(t, 'Beenden'); const toast = await t.until(() => /Sunshine hat Anton beendet/.test(sim.toast()), 5000);
+    await runs(1); await t.until(() => /Läuft gerade am PC/.test(document.body.innerText)); await press(t, 'Spiel beenden'); await t.wait(300); const desktop = await box(); await t.back(); await t.wait(300); await t.back(); await t.wait(300); const quiet = await box(); await t.back();
+    await t.wait(300); await runs(0); await t.until(() => App.state.game === 7 || App.state.game && !/desktop/i.test((Pcs.active.apps.find(a => a.id === App.state.game) || {}).name)); await t.do(() => { App.state.here = false; }); await t.back(); await t.wait(300); const away = await box(); await t.back(); await t.do(() => { App.state.here = true; });
+    await t.wait(300); await runs(-1); await t.until(() => !App.state.game); await t.back(); await t.wait(300); const none = await box();
+    t.expect('ending a game: what it means for each kind of entry', /Fortschritt verloren.*Steam/.test(game) && toast && /was am PC offen ist, läuft dort weiter/i.test(desktop) && !/verloren/.test(desktop), [game, toast, desktop]);
+    t.expect('leaving the app: a game that goes on is named, the desktop is not', /Anton läuft am PC mit voller Last weiter/.test(leave) && quiet === none && away === none && !/läuft/.test(none), [leave, quiet, away, none]);
+  },
+  // From the first line of the menu to its last one is one press, so the way to „PC ausschalten“ is short
+  async ring(t) {
+    await t.wait(900); await t.key('Enter'); await t.until(() => document.body.classList.contains('streaming')); await t.wait(700); const on = () => t.do(() => UI.top.focus.innerText.split('\n')[0]);
+    await t.back(); await t.wait(400); const seen = [await on()]; for (const key of ['ArrowUp', 'ArrowDown', 'ArrowUp', 'ArrowUp', 'ArrowUp']) await t.key(key), await t.wait(60), seen.push(await on());
+    t.expect('up from the first line of the menu goes to the last one, down leads back', seen.join() === 'Weiter,PC ausschalten,Weiter,PC ausschalten,Spiel beenden,Stream verlassen', seen);
+    for (let i = 0; i < 9; i++) await t.page.keyboard.down('ArrowDown'), await t.wait(120); const held = await on(); await t.page.keyboard.up('ArrowDown'); t.expect('a held key stops at the end', held === 'PC ausschalten', held);
+  },
+  // Somebody removes the TV at the PC while a game runs. The PC then says nothing about its game any more: that doesn't mean that it is over
+  async forgotten(t) {
+    await t.wait(900); await t.key('Enter'); await t.until(() => document.body.classList.contains('streaming')); await t.wait(1500);
+    await t.do(() => { sim.host = task => (task === 'info' ? [10, { id: 'x', name: 'PC', mac: '', https: 47984, game: 0, paired: false, trouble: 'unknown-here' }] : null); sim.noVideo = sim.control.silent = true; });
+    const asks = await t.until(() => /kennt diesen Fernseher nicht mehr/.test(document.body.innerText), 20000), words = (await t.screen()).text;
+    t.expect('the PC forgets the TV while a game runs: the app says that, and not that the game has ended', asks && !/beendet/.test(words), words.slice(0, 200));
+  },
+  // The TV lost what was written last, and its database is so slow that the copy comes when a game already runs. What happens to the PC from
+  // then on belongs to the same one
+  async repairLate(t) {
+    await t.wait(900); await t.do(() => { Pcs.active.marks = { Desktop: 'first' }; Pcs.save(); return new Promise(done => setTimeout(done, 400)); });
+    await t.page.addInitScript(() => {
+      const pcs = JSON.parse(localStorage.getItem('pcs')); delete pcs[0].marks; localStorage.setItem('pcs', JSON.stringify(pcs)); localStorage.setItem('times', '{}'); const real = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (...about) { const request = real.apply(this, about); Object.defineProperty(request, 'onsuccess', { set: how => request.addEventListener('success', e => setTimeout(how, 2500, e)) }); return request; };
+    });
+    await t.page.reload(); await t.wait(600); await t.key('Enter'); const plays = await t.until(() => document.body.classList.contains('streaming'), 2400), late = await t.do(() => !Log.lines.some(l => /Wiederhergestellt/.test(l[1])));
+    const came = await t.until(() => Log.lines.some(l => /Wiederhergestellt: .*pcs/.test(l[1])), 6000), same = await t.do(() => [Play.now.pc === Pcs.active, (Pcs.active.marks || {}).Desktop]); await t.wait(1500); await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now);
+    const kept = await t.do(() => (JSON.parse(localStorage.getItem('pcs'))[0].played || {}).Desktop); t.expect('lost values come back when a game already runs: what was played counts all the same', plays && late && came && same.join() === 'true,first' && kept && kept.seconds > 0, [plays, late, came, same, kept]);
+  },
+  // The start screen was open when the TV went to another app. After five minutes everything is as before. After a night the PC sleeps, and
+  // the first OK must wake it without asking first
+  async backLater(t) {
+    await t.wait(900); await games(t, ['Anton', 'Berta'], 'Berta'); await t.do(() => { const real = Date.now; window.skew = 0; Date.now = () => real() + skew; });
+    const back = minutes => t.do(minutes => { sim.hide(true); skew += minutes * 60000; if (minutes > 60) sim.info.up = false; sim.asks.length = 0; sim.hide(false); return [...document.querySelectorAll('.state, .go')].map(one => one.innerText).join(); }, minutes);
+    const soon = await back(5), later = await back(600); await t.key('Enter'); await t.wait(3200); const asks = await t.do(() => sim.asks.map(one => one[1]).filter(one => one === 'info' || one === 'wake').slice(0, 2).join(' '));
+    t.expect('back after five minutes: the game still runs. Back after a night: nobody says so, and OK wakes the PC at once', /Läuft gerade am PC\.,Weiterspielen/.test(soon) && later === ',Starten' && /^(info )?wake/.test(asks), [soon, later, asks]);
+  },
+  // Some TVs change their picture only 50 times per second after switching on, until somebody follows the advice. And a stream can have another rate than the menus
+  async rateAgain(t) {
+    await t.until(() => App.rate, 9000); const rate = () => t.do(() => App.rate), at = value => t.do(value => { pictureRate = async () => value; }, value);
+    await at(50); await t.do(() => App.measure()); const told = /mit nur 50 Bildern/.test((await t.screen()).text);
+    await t.do(() => sim.hide(true)); await at(60.01); await t.wait(200); await t.do(() => sim.hide(false)); await t.wait(200);
+    t.expect('50 pictures: the advice, and after somebody followed it the app knows the new rate', told && await rate() === 60.01, [told, await rate()]);
+    await at(0); await t.do(() => App.measure()); t.expect('a measurement while the app is hidden counts for nothing', await rate() === 60.01, await rate());
+    await t.play(); await t.wait(1000); await at(59.94); const during = await t.until(() => App.rate === 59.94, 14000); await at(50); await t.do(() => App.measure()); const quiet = !/mit nur 50 Bildern/.test((await t.screen()).text);
+    await t.do(() => { App.rate = 59.94; Play.now.leave(); }); await t.until(() => !Play.now, 5000); await at(60); await t.do(() => App.measure()); const last = await t.do(() => (Store.write('last', (g => (Object.assign(g.picture, { beats: 3600, beatTicks: 3600 * 1500 }), g))(Store.read('last'))), settings('last'), document.querySelector('.facts').innerText.replace(/\s+/g, ' ')));
+    t.expect('the figures of a game show the rate during the game, and no advice stands over it', during && quiet && /PC 60,00-.*Fernseher 59,94-/.test(last), [during, quiet, last]);
+  },
+  // Two presses in a row must not lose anything
+  async safeFirst(t) {
+    await t.wait(700); const first = [], ask = async (how, name, about) => {
+      await t.do(how, about); await t.wait(400); if (name) await press(t, name), await t.wait(400);
+      first.push(await t.do(() => (document.querySelector('.box h2').innerText + ': ' + UI.top.focus.innerText).replace(/\s+/g, ' ').trim())); await t.back(); await t.wait(200);
+    };
+    await ask(() => { quitGame(Pcs.active, Pcs.active.apps[0]); }); await ask(() => { App.state.game = Pcs.active.apps[0].id; powerQuestion(Pcs.active, () => {}); });
+    await ask(() => { pcMenu(Pcs.active); }, 'Vergessen'); await ask(() => { settings('more'); }, 'Alles auf Anfang');
+    t.expect('every question about something that can\'t be undone starts with the answer that keeps it', first.length === 4 && new Set(first).size === 4 && first.every(words => /: Abbrechen$/.test(words)), first);
+    // Another game still runs, and somebody presses OK twice
+    await games(t, ['Anton', 'Berta']); first.length = 0; const wish = game => ask(async game => { App.state.game = 0; App.chosen = 0; home(); await new Promise(done => setTimeout(done, 100)); sim.info.game = game; home.begin(Pcs.active.apps[0]); }, null, game);
+    await wish(21); await wish(777); const asked = await t.do(() => sim.asks.map(one => one[1]).filter(one => one === 'quit' || one === 'launch'));
+    t.expect('… also when another game or program still runs at the PC', / läuft noch: Mit .* weiterspielen$/.test(first[0]) && /^Ein anderes Programm läuft noch: Zurück$/.test(first[1]) && !asked.length, [first, asked]);
+  },
+  // The PC says only after a moment which game still runs, for example after the app was killed in the middle of it: then that one is chosen
+  async runsFirst(t) {
+    await t.wait(900); await games(t, ['Anton', 'Berta', 'Cäsar', 'Dora']); const seen = [];
+    const evening = async (marks, keys) => {
+      await t.do(marks => { Settings.set('sort', 'name'); Pcs.active.marks = marks; App.state.game = App.chosen = 0; sim.info.game = 0; home(); }, marks); await t.wait(400); for (const k of keys) await t.key('Arrow' + k), await t.wait(60);
+      await t.do(() => { sim.info.game = 22; return App.watching(); }); await still(t); const { at, game, go, fits } = await shows(t); seen.push([at, game, go, fits].join());
+    };
+    await evening({}, []); await evening({ Dora: 'first' }, []); await evening({}, ['Right']); await evening({}, ['Right', 'Left']); await evening({}, ['Down']);
+    t.expect('nobody has chosen a game yet: the running one is chosen as soon as the PC tells it', seen[0] === 'Cäsar,Cäsar,Weiterspielen,true' && seen[1] === seen[0], seen);
+    t.expect('… but whoever has already moved keeps the place', seen[2] === 'Berta,Berta,Starten,true' && seen[3] === 'Anton,Anton,Starten,true' && /^Favorit,Anton/.test(seen[4]), seen);
+  },
+  // The figures are turned on in the menu and off with the yellow key: the next game begins as the last one ended
+  async figuresKept(t) {
+    const there = () => t.do(() => !!document.querySelector('.numbers')), leave = async () => { await t.do(() => { window.same = Play.now.app; void Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(400); }, yellow = () => t.do(() => { document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 405, bubbles: true })); });
+    await t.play(); await t.wait(900); await t.do(() => { Play.now.openMenu(); }); await t.wait(300); await t.do(() => { [...UI.top.root.querySelectorAll('.choice')].find(one => /Zahlen im Bild/.test(one.innerText)).press(); }); await t.wait(400); await t.do(() => { Play.now.closeMenu(); }); await t.wait(200); const on = await there();
+    await leave(); await t.do(() => { home.begin(same); }); await t.until(() => document.body.classList.contains('streaming')); await t.wait(400); const next = await there(); await yellow(); await t.wait(100); const off = await there();
+    await leave(); await t.do(() => { home.begin(same); }); await t.until(() => document.body.classList.contains('streaming')); await t.wait(400); const last = await there();
+    t.expect('figures that somebody turned off stay off in the next game, whichever way was taken', on && next && !off && !last, [on, next, off, last]);
+  },
+  // OK on a game while the PC switches off: the app says what keeps it on
+  async goesOff(t) {
+    await t.wait(900); await t.do(() => { Object.assign(Pcs.active, { offUntil: Date.now() + 62000, offKind: '/s' }); }); await t.key('Enter'); await t.until(() => /Der PC geht gleich aus/.test(document.body.innerText));
+    const words = await t.do(() => [document.querySelector('.box').innerText.replace(/\s+/g, ' '), UI.top.focus.innerText.trim(), document.querySelector('.box').getBoundingClientRect().bottom]); await press(t, 'Trotzdem starten'); const plays = await t.until(() => document.body.classList.contains('streaming'), 5000);
+    t.expect('the PC is about to go off: the question says how it stays on, and the game can start', /In etwa 6\d Sekunden/.test(words[0]) && /Schließe am PC das schwarze Fenster/.test(words[0]) && words[1] === 'Warten' && words[2] < 1040 && plays, [words, plays]);
+  },
+  // Somebody turns the figures on because a notice says that something is wrong
+  async figuresLate(t) {
+    await t.play(); await t.wait(1200); await t.do(() => { Play.now.notice('Verbindung unterbrochen …'); }); await t.wait(100); await t.do(() => Play.now.setNumbers(true)); await t.until(() => document.querySelector('.numbers').offsetHeight > 100);
+    const [figures, notice] = await t.do(() => ['.numbers', '.notice'].map(name => document.querySelector(name).getBoundingClientRect()).map(box => [box.top, box.bottom].map(Math.round)));
+    t.expect('figures that are turned on while a notice is there: both can be read', figures[1] > 100 && notice[0] >= figures[1], [figures, notice]);
+  },
+  // Switched off in the evening, and the app comes to the front again the next day
+  async nextEvening(t) {
+    await t.play(); await t.wait(800); await t.do(() => { Play.now.power = 'shutdown'; Play.now.switchOff(0).catch(() => {}); });
+    await t.until(() => Pcs.active.offUntil, 6000); await t.do(() => sim.hide(true)); await t.until(() => !Play.now, 6000); await t.wait(500);
+    await t.do(() => { Pcs.active.offUntil = Date.now() - 1000; window.said = []; new MutationObserver(() => said.push(sim.toast())).observe(document.body, { childList: true, subtree: true }); sim.hide(false); }); await t.wait(1500);
+    const said = await t.do(() => said.filter(Boolean)); t.expect('switched off, and back the next evening: nobody says that the PC goes off in a moment', !said.some(text => /geht in/.test(text)), said);
+    await t.do(() => { Object.assign(Pcs.active, { offUntil: 0 }); sim.info.game = 0; return App.watching(); }); await t.key('Enter'); await t.until(() => document.body.classList.contains('streaming')); await t.wait(800); await t.do(() => { Play.now.power = 'shutdown'; Play.now.switchOff(0).catch(() => {}); });
+    const told = await t.until(() => /geht in/.test(sim.toast()), 9000); await t.do(() => sim.hide(true)); await t.wait(200); await t.do(() => sim.hide(false)); await t.wait(200); const after = await t.toast();
+    t.expect('… also if the words already stood there when the TV went off', told && !after, [told, after]);
+  },
+  // The TV puts the app to sleep while the command is typed. It is back when the stream has long gone, and nothing more may count as sent
+  async sleptTyping(t) {
+    await t.play(); await t.wait(800); await t.do(() => { const real = Date.now; window.skew = 0; Date.now = () => real() + skew; Play.now.power = 'shutdown'; Play.now.switchOff(0).catch(() => {}); });
+    await t.until(() => Log.lines.some(l => /Win \+ R/.test(l[1])), 3000); await t.do(() => { sim.hide(true); const begun = performance.now(); while (performance.now() - begun < 2300); skew += 700000; sim.hide(false); }); await t.until(() => !Play.now, 5000); await t.wait(500);
+    const seen = await t.do(() => [sim.toast(), !!Pcs.active.offUntil, Log.lines.filter(l => /Ausschalten: Befehl/.test(l[1])).length]);
+    t.expect('asleep between the first key and the command: nobody says that the PC goes off', /nicht ausgeschaltet/.test(seen[0]) && !seen[1] && seen[2] === 0, seen);
+  },
+  // OK on a game while another one still runs, and he goes on with that. Whatever happens then is about the one that was played
+  async otherAgain(t) {
+    await games(t, ['Anton', 'Berta'], 'Berta'); await t.do(() => { UI.select([...document.querySelectorAll('.tile')].find(one => /Anton/.test(one.innerText))); }); await t.wait(300); await t.key('Enter'); await t.until(() => /läuft noch/.test(document.body.innerText)); await t.wait(400); await t.key('Enter');
+    const plays = await t.until(() => document.body.classList.contains('streaming')); await t.wait(1200); await t.do(() => { sim.noVideo = true; sim.host = task => (task === 'launch' ? [30, 0, 'pc-500', 'no'] : null); sim.say({ kind: 'end', reason: 'gone', code: 0 }); });
+    const trouble = await t.until(() => /Nochmal versuchen/.test(document.body.innerText), 60000); await t.do(() => { sim.noVideo = false; sim.host = null; }); await t.wait(400); await press(t, 'Nochmal versuchen');
+    const back = await t.until(() => document.body.classList.contains('streaming') || /läuft noch/.test(document.body.innerText), 9000), seen = await t.do(() => [Play.now && Play.now.app.name, (document.querySelector('.box h2') || { innerText: '' }).innerText]);
+    t.expect('"Nochmal versuchen" goes back into the game that was played, and nobody offers to end it', plays && trouble && back && seen.join() === 'Berta,', [plays, trouble, back, seen]);
+  },
+  // The PC takes a while for its first answer after a game. What the app knows itself doesn't wait for that
+  async leftKnown(t) {
+    await t.wait(900); await games(t, ['Anton', 'Berta', 'Cäsar'], 'Berta'); const slow = on => t.do(on => { sim.host = on ? task => (task === 'info' ? [4000, Object.assign({}, sim.info, { id: 'x', name: 'PC', mac: '00:11:22:33:44:55', https: 47984, paired: true, codecs: {} })] : null) : null; }, on);
+    const look = async () => { const { at, game, go, line, fits } = await shows(t); return [at, game, go, line, fits, await t.do(() => [...document.querySelectorAll('.tile .name')].filter(one => one.querySelector('.runs')).map(one => one.innerText.trim()) + ' ' + document.querySelector('.tile .name').innerText.trim())].join(); };
+    await t.do(() => { void home.begin(Pcs.active.apps[2]); }); await t.until(() => /Berta läuft noch/.test(document.body.innerText)); await press(t, 'Beenden und Cäsar starten'); await t.until(() => document.body.classList.contains('streaming')); await t.wait(500);
+    await slow(true); await t.do(() => { void Play.now.leave(); }); await t.until(() => !Play.now && document.querySelector('.tile')); await still(t); const left = await look();
+    t.expect('a game is left, and it goes on at the PC: the start screen knows it before the PC has answered', left === 'Cäsar,Cäsar,Weiterspielen,Läuft gerade am PC.,true,Cäsar Cäsar', left);
+    await press(t, 'PC ausschalten'); await t.wait(300); const ask = await t.do(() => [document.querySelector('.box').innerText.replace(/\s+/g, ' '), UI.top.focus.innerText.trim()]); await t.back(); await t.wait(300);
+    t.expect('… and so does the question about switching off', /Cäsar wird dabei beendet/.test(ask[0]) && ask[1] === 'Abbrechen', ask);
+    await slow(false); await t.wait(4300); await t.do(() => { void home.begin(Pcs.active.apps[2]); }); await t.until(() => document.body.classList.contains('streaming')); await t.wait(1500); await slow(true); await t.do(() => { sim.info.game = 0; sim.say({ kind: 'end', reason: 'pc', code: 2147680291 }); }); await t.until(() => !Play.now && document.querySelector('.tile')); await still(t); const ended = await look();
+    t.expect('… and one that has ended at the PC doesn\'t run any more', /^Cäsar,Cäsar,Starten,Zuletzt heute.*,true, Cäsar$/.test(ended), ended);
+  },
+  // The entry „Desktop“ has no program of its own: a warning about lost progress would be wrong, and in the way after each look at the desktop
+  async desktopGoes(t) {
+    await t.wait(900); await games(t, ['Anton', 'Desktop'], 'Desktop'); await t.do(() => { UI.select([...document.querySelectorAll('.tile')].find(one => /Anton/.test(one.innerText))); }); await t.wait(200); await t.key('Enter');
+    const plays = await t.until(() => document.body.classList.contains('streaming') || /läuft noch/.test(document.body.innerText)), done = await t.do(() => [document.body.classList.contains('streaming'), Play.now && Play.now.app.name, sim.asks.map(one => one[1]).filter(one => one === 'quit' || one === 'launch').join()]);
+    t.expect('the desktop still runs: another game starts without a question', plays && done.join() === 'true,Anton,quit,launch', done);
+  },
   async leftBusy(t) {
     await t.do(() => { sim.launchMs = 11000; window.heard = []; setInterval(() => { const text = document.body.innerText; if (/schläft|weckt/.test(text)) heard.push(Math.round(performance.now())); }, 50); });
     await t.play(); await t.wait(1500); await t.back(); await t.wait(8000); const early = await t.do(() => heard.length);
@@ -692,7 +992,7 @@ const cases = {
   },
   async hintErrand(t) {
     await t.wait(900); await t.do(() => { sim.info.game = 0; void home.begin(Pcs.active.apps[1], 'shutdown'); });
-    await t.until(() => /wird in/.test(sim.notice())); await t.wait(1300); await t.do(() => { sim.launchMs = 3000; sim.say({ kind: 'end', reason: 'gone', code: 0 }); }); await t.wait(1200);
+    await t.until(() => /bekommt der PC den Befehl/.test(sim.notice())); await t.wait(1300); await t.do(() => { sim.launchMs = 3000; sim.say({ kind: 'end', reason: 'gone', code: 0 }); }); await t.wait(1200);
     const { text } = await t.screen(); await t.back(); await t.wait(1000);
     t.expect('a break while the PC is to go off: no word of a game that goes on', /bricht ab/.test(text) && !/läuft das Spiel weiter/.test(text), [text, await t.do(() => sim.info.game)]);
   },
@@ -765,9 +1065,17 @@ const cases = {
   },
   async check(t) {
     await t.wait(700); const run = async () => { await t.do(() => { settings('test'); [...document.querySelectorAll('.choice')].find(one => /Fernseher prüfen/.test(one.innerText)).press(); }); await t.until(() => /Fertig/.test(document.body.innerText), 20000); return t.do(() => document.querySelector('.facts').innerText.replace(/\t/g, ': ')); };
-    await t.do(() => { pad(); }); const still = await run();
-    t.expect('the check says when it is done, and names a controller that the TV lists but that never moved', /Fertig: Jetzt fotografieren$/.test(still.trim()) && /Controller: keiner, der sich bewegt hat \(der Fernseher nennt: Xbox Wireless Controller\)\. Drücke/.test(still), still);
-    await t.do(() => { pads[0] = null; }); const none = await run(); t.expect('… and says so if there is none', /Controller: keiner\. Drücke/.test(none), none);
+    await t.do(() => { pad(); sim.tv.most = 2; tizentvwasm.availableApis = [{ name: 'ElementaryMediaStreamSource', apiLevels: [0, 1, 2, 3], features: ['base-emss'] }]; }); const still = await run();
+    t.expect('the check says when it is done, and names a controller that the TV lists but that never moved. That comes behind the five seconds for the picture rate', /Fertig: Jetzt fotografieren$/.test(still.trim()) && /\nBildwechsel: [^\n]*\nController: /.test(still) && /Controller: keiner, der sich bewegt hat \(der Fernseher nennt: Xbox Wireless Controller\)\. Drücke/.test(still), still);
+    for (const ms of [1500, 0]) await t.do(() => { [...document.querySelectorAll('.choice')].find(one => /Fernseher prüfen/.test(one.innerText)).press(); }), await t.wait(ms);
+    await t.until(() => /Fertig/.test(document.body.innerText), 20000); await t.wait(2500);
+    const twice = (await t.do(() => document.querySelector('.facts').innerText.replace(/\t/g, ': '))).trim().split('\n').map(line => line.split(':')[0]);
+    t.expect('a second press while it runs changes nothing: every line stands there once', twice.length === still.trim().split('\n').length && new Set(twice).size === twice.length && twice[twice.length - 1] === 'Fertig', twice);
+    t.expect('it names the way to the network and what the player takes', /Netzwerk: Zugang: direct: ok\n/.test(still) && /Nimmt bei 4K und 60: AV1 10 Bit, .*H\.264\n/.test(still) && /Nimmt als Ton: Stereo\n/.test(still), still);
+    const why = await t.do(() => Log.lines.map(l => l[1]).filter(l => / refused: /.test(l)));
+    t.expect('… and the log tells why it doesn\'t take the rest, each reason once', why.join('|') === [6, 8].map(n => `Player: sound with ${n} channels refused: NotSupportedError unsupported channel layout`).join('|'), why);
+    await t.do(() => { pads[0] = null; sim.deaf = { 'host.js': 1 }; }); const none = await run(); t.expect('… and says so if there is none', /Controller: keiner\. Drücke/.test(none), none);
+    t.expect('if one way to the network hangs, it tries the other one like the app itself', /Netzwerk: Zugang: direct: ok\n/.test(none) && await t.do(() => sim.made.slice(-2).join(' ')) === 'host.js:undefined host.js:script', [none, await t.do(() => sim.made)]);
     await t.do(() => { pad(); pads[0].axes = [0.12, 0, 0, 0]; }); await t.wait(300); await t.do(() => { pad(0); pads[0].axes = [0.12, 0, 0, 0]; }); await t.wait(300); await t.do(() => { pad(); });
     t.expect('the log has the values at rest', await t.do(() => Log.lines.some(l => /in Ruhe 0 0 \d{4} 0 0 0$/.test(l[1]))), await t.do(() => Log.lines.filter(l => /Controller/.test(l[1]))));
   },

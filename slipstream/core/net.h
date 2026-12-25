@@ -145,13 +145,13 @@ static inline int net_read(int fd, void* buffer, int length, int timeoutMs) {
 EXPORT int net_check(int port) {
   uint8_t out[40], in[48] = {0};
   for (int i = 0; i < 40; i++) out[i] = (uint8_t)(i * 7 + port);
-  const Address self = net_address(0x0100007f, port);
+  const Address any = net_address(0, port);  // like all sockets here: perhaps the TV keeps its own address for itself
   const int fd = net_create(2, NET_UDP | NET_NONBLOCK, 0);
   if (net_failed(fd)) return 1;
   int step = 0;
-  if (net_failed(net_bind(fd, &self, sizeof self))) step = 2;
+  if (net_failed(net_bind(fd, &any, sizeof any))) step = 2;
   else if (!net_failed(net_take(fd, in, 48))) step = 3;  // a good one leaves the TV's number for "nothing there" in the log
-  else if (net_put(fd, self.ip, port, out, 40) != 40) step = 4;
+  else if (net_put(fd, 0x0100007f, port, out, 40) != 40) step = 4;
   else if (!(net_wait(fd, NET_IN, 300) & NET_IN)) step = 5;
   else if (net_take(fd, in, 48) != 40) step = 6;
   for (int i = 0; !step && i < 40; i++)

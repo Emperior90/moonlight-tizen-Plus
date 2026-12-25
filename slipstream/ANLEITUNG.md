@@ -9,14 +9,17 @@ werden muss. Er steht unten in Abschnitt 7.
 ## 1. Installieren
 
 1. Ist Moonlight Plus schon auf dem Fernseher, ist der Entwicklermodus an. Sonst: Apps → App-Einstellungen öffnen, auf der
-   Fernbedienung 1 2 3 4 5 drücken, den Entwicklermodus einschalten und die Adresse deines PCs eintragen. Danach die
-   Einschalttaste halten, bis der Fernseher neu startet. Kurz drücken reicht nicht.
-2. Am PC in Apps2Samsung die Datei `Slipstream-1.0.0.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
+   Fernbedienung 1 2 3 4 5 drücken (die Zahlen zeigt die Taste 123), den Entwicklermodus einschalten und die Adresse deines PCs
+   eintragen. Danach die Einschalttaste halten, bis der Fernseher neu startet. Kurz drücken reicht nicht.
+2. Am PC in Apps2Samsung die Datei `Slipstream-1.0.1.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
 3. Hast du die App schon unter ihrem ersten Namen „Mondschein“ installiert, lösche diese am Fernseher. Für ihn sind das zwei
    verschiedene Apps. Kopple den PC in Slipstream neu.
 
 **Update:** Nimm „Install over installed version“, dann bleiben Einstellungen und Kopplung. Fragt das Programm, ob es die
 installierte App entfernen darf, sag erst Nein: Dabei gehen beide verloren.
+
+**Öffnet sich die App nach einem Update des Fernsehers nicht mehr,** ist vielleicht der Entwicklermodus aus. Schalte ihn wie in
+Schritt 1 wieder ein, und installiere die App noch einmal darüber.
 
 | Meldung | Was hilft |
 |---|---|
@@ -37,6 +40,10 @@ installierte App entfernen darf, sag erst Nein: Dabei gehen beide verloren.
 Danach merkt sich die App den PC. Ist er aus, weckt sie ihn. Dafür muss am PC Wake-on-LAN an sein. Gibt ihm der Router eine neue
 Adresse, findet sie ihn wieder.
 
+**Will Windows nach dem Einschalten eine PIN?** Vorher kann Sunshine kein Spiel starten. Die App bietet dann „Zum Desktop“ an, und dort
+meldest du dich vom Sofa aus an: Menü (SELECT + START eine Sekunde) → „Tasten senden“ → Enter, danach Menü → „Text eingeben“ → PIN →
+„Senden und Enter“. Danach verlässt du den Stream und startest das Spiel.
+
 ## 3. Spiele ordnen
 
 - **Favorit:** Spiel wählen, runter, „Favorit“ drücken. Favoriten tragen einen Stern und stehen vorn.
@@ -54,7 +61,8 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
 - **Schwaches WLAN:** Stelle zuerst die Datenmenge kleiner, von 200 bis 5 Mbit/s ist alles da. Wird das Bild dabei unsauber, nimm
   dazu eine kleinere Auflösung: 1800p, 1440p, 1080p, 720p oder 480p.
 - **Den PC entlastet** eine kleinere Auflösung hier kaum. Dafür muss das Spiel selbst kleiner rechnen, zum Beispiel mit DLSS
-  „Performance“.
+  „Performance“. Begrenze es außerdem auf 60 Bilder pro Sekunde, im Spiel selbst oder in seinem NVIDIA-Profil („Maximale
+  Bildfrequenz“). Mehr Bilder schickt der PC nicht, sie kosten nur Strom.
 - **90 oder 120 Bilder:** Vermutlich zeigt der Fernseher aus einer App nur 60 verschiedene Bilder pro Sekunde, sicher ist das
   nicht. Zum Ausprobieren muss auch der Bildschirm am PC auf 120 Hz stehen. Danach steht unter Einstellungen → „Letztes Spiel“, wie
   viele Bilder der Fernseher ausgelassen hat. Ist es etwa die Hälfte, bleib bei 60, das spart dem PC Arbeit. Bei 90 ruckelt es immer
@@ -116,14 +124,20 @@ bleiben die hinteren bei Stereo still.
 |---|---|
 | SELECT + START eine Sekunde, oder „Zurück“ auf der Fernbedienung | Menü |
 | SELECT + START + L1 + R1 | Stream verlassen, das Spiel läuft weiter |
-| SELECT + L1 + R1 + X, oder die gelbe Taste | Zahlen im Bild |
+| SELECT + L1 + R1 + X (PlayStation: Quadrat), oder die gelbe Taste (Taste 123) | Zahlen im Bild |
 
 - **Controller als Maus:** Menü → „Controller als Maus“ → „An“. Der linke Stick bewegt den Mauszeiger des PCs, der rechte scrollt. A
-  klickt links, B rechts, X in der Mitte. A halten und bewegen heißt ziehen. START eine Sekunde halten beendet es.
+  klickt links, B rechts, X in der Mitte (PlayStation: Kreuz, Kreis, Quadrat). A halten und bewegen heißt ziehen. START eine Sekunde
+  halten beendet es.
 - **Maus und Tastatur** am Fernseher gehen auch. Klick einmal ins Bild, dann gehört die Maus dem PC. Solange ein
   PlayStation-Controller verbunden ist, geht nur die Tastatur: Sein Touchpad ist für den Fernseher auch eine Maus.
-- Über das Menü schaltest du auch den PC aus. Das Spiel endet zuerst, und nach 1,5 Minuten geht der PC aus. So lange hat er Zeit,
-  seinen Bildschirm zurückzustellen.
+- Über das Menü schaltest du auch den PC aus: Dorthin führt ein Druck nach oben. Lass den Fernseher dabei an, bis wieder die Startseite
+  da ist. Das Spiel endet zuerst, und nach 1,5 Minuten geht der PC aus. So lange hat er Zeit, seinen Bildschirm zurückzustellen. Soll
+  er doch anbleiben, schließe am PC das schwarze Fenster.
+- **„Spiel beenden“** schließt nur, was Sunshine selbst gestartet hat. Ein Spiel, das du über Steam oder auf dem Desktop geöffnet hast,
+  läuft am PC weiter. Beende es darum vorher im Spiel selbst.
+- **Schaltest du nur den Fernseher aus**, läuft das Spiel am PC mit voller Last weiter. Schalte darum am Ende des Abends zuerst über
+  das Menü den PC aus und dann den Fernseher.
 - Reißt das WLAN kurz ab, verbindet sich die App von selbst wieder.
 - Gehst du kurz zu einer anderen App, bringt dich Slipstream danach zurück ins Spiel.
 
@@ -146,12 +160,14 @@ runter blätterst du darin. Klappt schon das Koppeln nicht, führt auf der erste
 2. **Fünf Minuten spielen**, ohne etwas umzustellen. Stimmen Bild, Controller und Vibration? Kommt der Ton gleichzeitig mit dem
    Bild? Fotografiere danach **Einstellungen → Letztes Spiel** und das Protokoll, auch wenn alles klappt.
 3. **HDR:** Zeigt der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus? Wenn nicht: Einstellungen →
-   Erweitert → „Helligkeitsdaten des PC-Bildschirms mitsenden“ einschalten und nochmal schauen.
+   Erweitert → „Helligkeitsdaten des PC-Bildschirms mitsenden“ einschalten und nochmal schauen. Hilft es nicht, schalte es wieder aus.
 4. **Home-Taste** drücken, zehn Sekunden warten, die App wieder öffnen. Bist du zurück im Spiel?
 5. **Eine halbe Stunde spielen.** Danach wieder „Letztes Spiel“ fotografieren.
 6. **Reserve beim Ton:** je zehn Minuten mit 15, 25 und 40 ms (Einstellungen → Erweitert). Fotografiere **nach jedem Mal** „Letztes
-   Spiel“, denn das nächste Spiel überschreibt die Zahlen.
+   Spiel“, denn das nächste Spiel überschreibt die Zahlen. Stelle danach wieder 25 ms ein.
 7. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen.
+8. **Ausschalten und wecken:** Schalte den PC über das Menü aus, einmal aus The Witcher 3 und einmal aus Cyberpunk heraus. Sieh nach
+   zwei Minuten nach, ob er wirklich aus ist. Drücke danach in der App auf ein Spiel: Wacht er auf, und startet es von selbst?
 
 Zeigt Schritt 2 kein Bild, oder stürzt die App ab: **erst das Protokoll fotografieren**, dann einmal HEVC probieren und noch einmal
 fotografieren.

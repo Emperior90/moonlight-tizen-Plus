@@ -24,6 +24,7 @@ exports.main = async (scenarios, only) => {
       until: async (f, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(50)) if (await page.evaluate(f)) return true; return false; },
       log: async (n = 14) => out.push('   ' + await page.evaluate(n => Log.lines.slice(-n).map(([a, b]) => a + ' ' + b).join('\n   '), n)),
       play: async () => { await page.waitForTimeout(900); await page.keyboard.press('Enter'); await page.waitForTimeout(700); } };
+    await t.until(() => window.App && App.ready, 20000);  // on a busy machine the modules take longer than the first wait of a case
     try { await how(t); } catch (e) { bad++; out.push('  BAD FAILED ' + e.stack.slice(0, 500)); }
     if (/BAD/.test(out.join())) await t.log().catch(() => {});
     console.log(`## ${name}\n` + out.join('\n'));

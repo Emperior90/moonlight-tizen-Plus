@@ -193,11 +193,12 @@ function carry(module, memory, link) {
     let n;
     while ((n = module.control_next()) > 0) receive(n);
     if (reason || n < 0) return { reason: reason || 'gone', code };
+    if (!module.control_time(4)) Atomics.store(link, LINK.THERE, Atomics.load(link, LINK.READ));
     Atomics.wait(link, LINK.WAKE, seen, 10);
   }
 }
 
-serve(({ module, way }) => startModule(module, 32, () => ({}), way), ({ exports, memory }, { order, link }) => {
+serve(() => ({}), ({ exports, memory }, { order, link }) => {
   new Uint8Array(memory.buffer).set(order.key, exports.key.value);
   new DataView(memory.buffer).setUint32(exports.seed.value, crypto.getRandomValues(new Uint32Array(1))[0], true);
   exports.set_key();

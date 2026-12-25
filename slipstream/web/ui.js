@@ -115,8 +115,8 @@ const UI = {
 
   // `back` answers the back key, `key` hears every key first and returns true if it took it. With `remote` only the keys count
   // that no keyboard has: the others belong to the PC
-  open(root, { back, key, first, closed, remote } = {}) {
-    const layer = { root, back, key, closed, remote, focus: null, since: performance.now() };
+  open(root, { back, key, first, closed, remote, ring } = {}) {
+    const layer = { root, back, key, closed, remote, ring, focus: null, since: performance.now() };
     this.layers.push(layer);
     document.body.appendChild(root);
     root.querySelectorAll('.slant').forEach(slant);
@@ -181,7 +181,7 @@ const UI = {
 
   // To the nearest choice in the direction of the key. What lies straight ahead comes before what lies aside. `among` can leave
   // some of them out
-  move(across, down, among = () => true) {
+  move(across, down, among = () => true, round = false) {
     const layer = this.top, from = layer && layer.focus;
     if (!from) return this.select(null);
     const a = from.getBoundingClientRect();
@@ -199,6 +199,7 @@ const UI = {
     }
     // Down to the line below: always to its first way, not to the one that happens to lie nearest
     if (best && best.closest('.foot') && !from.closest('.foot')) best = this.choices(layer).find(one => one.closest('.foot'));
+    if (!best && round && down && from.matches('.line')) best = this.choices(layer).filter(one => one.matches('.line')).slice(down > 0 ? 0 : -1)[0];
     if (best) this.select(best);
   },
 
@@ -217,7 +218,7 @@ const UI = {
     if (across || down) layer.since = 0;
     if (layer.key && layer.key(name, repeated)) return;
     const element = layer.focus;
-    if (across || down) this.move(across, down);
+    if (across || down) this.move(across, down, undefined, layer.ring && !repeated);  // a key that is held stops at the end
     else if (repeated) return;
     // The second half of a double press belongs to the screen before
     else if (name === 'ok') performance.now() - layer.since > 300 && element && element.press && element.press();

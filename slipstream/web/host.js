@@ -199,12 +199,9 @@ const TASKS = {
 onmessage = async ({ data }) => {
   if (data.module) {
     try {
-      const m = await startModule(data.module, 192, mem => {
-        memory = mem;
-        return { random: (at, length) => { bytes.set(random(length), at); } };
-      }, data.way);
+      const m = await startModule(data, () => ({ random: (at, length) => { bytes.set(random(length), at); } }));
       core = m.exports;
-      memory = m.memory;  // it may have tried another module after this one
+      memory = m.memory;
       bytes = new Uint8Array(memory.buffer);
       postMessage({ kind: 'prepared', way: m.way, report: m.report });
     } catch (e) {

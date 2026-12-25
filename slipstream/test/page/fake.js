@@ -36,10 +36,11 @@ window.Worker = class {
   every(f, ms) { const t = setInterval(() => this.dead ? clearInterval(t) : f(), ms); this.timers.push(t); }
   terminate() { this.dead = true; this.timers.forEach(t => (clearTimeout(t), clearInterval(t))); }
   postMessage(d) {
-    if (d.module) sim.made = (sim.made || []).concat(this.file + ':' + d.way);
+    if (d.module) sim.made = (sim.made || []).concat(this.file + ':' + d.way), sim.memories = (sim.memories || []).concat({ file: this.file, memory: d.memory, used: d.used });
     if (d.module && sim.deaf && sim.deaf[this.file] && sim.deaf[this.file]-- > 0) return void (this.dumb = true);
     if (this.dumb) return;
-    if (d.module) return this.say({ kind: 'prepared', way: 'direct', report: ['direct: ok'] }, 20);
+    if (d.module && !(d.memory instanceof WebAssembly.Memory)) return this.say({ kind: 'unprepared', text: 'no memory' });  // like the real ones
+    if (d.module) return this.say({ kind: 'prepared', way: 'direct', report: ['direct: ok'] }, sim.readyMs || 20);
     this[this.file.slice(0, -3)](d);
   }
   host({ id, task, resume, app, pc, patience }) {
@@ -62,12 +63,12 @@ window.Worker = class {
     this.say({ kind: 'arranged', video: { port: 1, ping: 'a' }, audio: { port: 2, ping: 'a' }, canSkip: false }, 40);
     this.say({ kind: 'connected' }, 50); this.say({ kind: 'hdr', on: true, light: [] }, 55);
     sim.link = link; sim.say = m => this.say(m); let n = 0;
-    this.every(() => { if (!sim.control.silent) Atomics.store(link, LINK.HEARD, ++n); Atomics.store(link, LINK.READ, Atomics.load(link, LINK.WRITTEN)); if (Atomics.load(link, LINK.STOP) && !this.bye) this.bye = true, this.say({ kind: 'end', reason: 'app', code: 0 }); }, 20);
+    this.every(() => { if (!sim.control.silent) Atomics.store(link, LINK.HEARD, ++n); Atomics.store(link, LINK.READ, Atomics.load(link, LINK.WRITTEN)); if (!sim.control.holds) Atomics.store(link, LINK.THERE, Atomics.load(link, LINK.READ)); if (Atomics.load(link, LINK.STOP) && !this.bye) this.bye = true, this.say({ kind: 'end', reason: 'app', code: 0 }); }, 20);
   }
   core(names, step) {
     const w = new Int32Array(new SharedArrayBuffer(4096)), at = 100; const add = (n, v = 1) => { w[at + names.indexOf(n)] += v; };
     this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, light: 800 });
-    this.every(() => { if (w[0] & 1 && !this.bye) this.bye = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = false, Atomics.and(w, 0, ~2); if (!this.bye) step(add); }, 16);
+    this.every(() => { if (w[0] & 1 && !this.bye && sim.hangs !== this.file) this.bye = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = false, Atomics.and(w, 0, ~2); if (!this.bye) step(add); }, 16);
   }
   video() {
     const p = player(); let first = true, shown = true;

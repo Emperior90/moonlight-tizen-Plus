@@ -153,8 +153,9 @@ const Settings = {
 //   marks: { name of the game: 'first' or 'hidden' }, host: the name by which the router knows it }
 const Pcs = {
   all: [],
+  // One that was there before stays the same object: a game may already run on it
   reload() {
-    this.all = [].concat(Store.read('pcs', [])).filter(pc => pc && pc.id && pc.ip);
+    this.all = [].concat(Store.read('pcs', [])).filter(pc => pc && pc.id && pc.ip).map(pc => Object.assign(this.all.find(one => one.id === pc.id) || {}, pc));
   },
   get active() {
     return this.all[0] || null;  // the one used last stands first
@@ -165,6 +166,12 @@ const Pcs = {
   put(pc) {
     this.all = [pc, ...this.all.filter(one => one !== pc && one.id !== pc.id)];
     this.save();
+  },
+  // A PC has answered: the one that is known by now, perhaps with a new address, or a new one
+  found(pc) {
+    const known = this.all.find(one => one.id === pc.id);
+    if (known) Object.assign(known, pc), this.save();
+    return known || pc;
   },
   remove(pc) {
     this.all = this.all.filter(one => one !== pc);
@@ -183,6 +190,8 @@ const Pcs = {
     pc.marks = how ? Object.assign(others, { [app.name]: how }) : others;
     this.save();
   },
+  // The entry that shows the screen of the PC and starts nothing
+  desktop: pc => (pc.apps || []).find(app => /^desktop$/i.test(app.name)),
   // The games as the start screen shows them: the one that runs, the favourites, then the others. Hidden are only those that don't
   // run, and never all of them
   games(pc, running) {

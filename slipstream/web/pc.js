@@ -11,10 +11,20 @@ class PcError extends Error {
 }
 
 let usualWay;  // to the sockets of this TV, 'direct' or 'script'. The first worker that gets ready by itself tells
+// The memory of each module, in units of 64 KB as in build.sh, and what the last worker of each kind has left to the next one: the
+// browser takes back what nobody uses any more only now and then, and after a few interruptions that would be some hundred megabytes
+const PAGES = { host: 192, control: 32, video: 768, audio: 32 }, memories = {};
+const room = pages => {
+  try {
+    return new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
+  } catch (e) {
+    return null;  // the TV has no more. The worker says so, and then everything goes on as usual
+  }
+};
 
 // A worker with its module. One that doesn't get ready hangs in a function of the TV: then a second one tries the other way to
 // the sockets and hears again what was said to the first. That counts only for this one, the TV may just have been busy.
-// `heard` gets what it says, `failed` a reason and a text
+// `heard` gets what it says, `failed` a reason and a text. The check of the TV sets `ready`, which gets the report about the ways
 class Helper {
   constructor(name, module, heard, failed) {
     Object.assign(this, { name, module, heard, failed, said: [], took: 0 });
@@ -43,8 +53,12 @@ class Helper {
       this.took = Math.round(performance.now() - begun);
       if (!this.forced) usualWay = data.way;
       Log.once('Netzzugang: ' + data.report.join(', '));
+      if (this.ready) this.ready(data.report);
     };
-    worker.postMessage({ module: this.module, way });
+    const used = memories[this.name];
+    delete memories[this.name];
+    this.memory = used || room(PAGES[this.name]);
+    worker.postMessage({ module: this.module, way, memory: this.memory, used: !!used });
   }
 
   say(job) {
@@ -52,10 +66,12 @@ class Helper {
     this.worker.postMessage(job);
   }
 
-  stop() {
+  // `idle`: it surely doesn't write into its memory any more
+  stop(idle) {
     clearTimeout(this.patience);
     this.worker.terminate();
     this.worker = null;
+    if (idle && !this.said) memories[this.name] = this.memory;
   }
 }
 

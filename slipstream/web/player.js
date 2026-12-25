@@ -42,8 +42,7 @@ class Player {
   }
 
   note(text) {
-    if (this.quiet) return;
-    Log.say('Player: ' + text);
+    Log[this.quiet ? 'once' : 'say']('Player: ' + text);  // a trial says everything only once
   }
 
   on(target, name, how) {

@@ -46,7 +46,8 @@ The three threads of a stream block while they work or wait, so messages can't r
 memory: `link.js` describes the one between page, picture and connection; each module's own memory is shared as well, and the page
 reads the figures there once per second and writes commands (`command` in `core/video.c` and `core/audio.c`).
 
-A module never lets its memory grow: the TV may keep pointers into it.
+A module never lets its memory grow: the TV may keep pointers into it. The page gives it to the module, and the next stream uses that of
+the last one again. The browser would take back the old one much later, which is some hundred megabytes after a few interruptions.
 
 ### The way of the picture (`core/video.c`, `core/pace.h`)
 
@@ -68,6 +69,9 @@ Sunshine sends one packet every 100 ms: that is silence and no loss.
 The page reads the controllers every few milliseconds and sends only what has changed. What somebody changed at a controller lies in
 the settings under the name that the browser gives it. `adjusted()` applies it at the last moment, on the way to the game. The menus,
 the combinations and the controller as a mouse always see the buttons as they are, so nobody can lock themselves out.
+
+The connection also notes how much of it the PC has confirmed (`THERE` in `link.js`). The command to switch off waits for that at every
+step: otherwise it could get lost with the network, and the PC would stay on all night.
 
 ### The name of the PC (`web/pc.js`)
 
@@ -153,12 +157,14 @@ gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/silence_test test/silence_test.c -
 /tmp/silence_test 1
 gcc -O2 -o /tmp/pace_test test/pace_test.c -lm && /tmp/pace_test   # how even the motion is
 node test/input_test.js
-NODE_PATH=../tests/node_modules CHROME=/path/to/chrome node test/page/cases.js   # the page with a made-up TV and PC
+export NODE_PATH=../tests/node_modules CHROME=/path/to/chrome
+node test/page/cases.js                  # the page with a made-up TV and PC
+node test/page/random/fuzz.js 1 200      # somebody who presses anything at any moment, while anything goes wrong
 ```
 
 `test/stand` runs the real worker scripts and modules on threads of Node with real sockets, against a PC with Sunshine:
-`pair.js` pairs and reads the games, `stream.js` plays and shows the figures, `input.js` compares what Sunshine says it got. Their
-first lines name their options.
+`pair.js` pairs and reads the games, `stream.js` plays and shows the figures, `input.js` compares what Sunshine says it got. `ways.js`
+needs no PC: it shows what the app does on a TV that refuses some of its network functions. Their first lines name their options.
 
 ## Licences and rights
 

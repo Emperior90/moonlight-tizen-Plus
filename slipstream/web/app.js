@@ -1,7 +1,7 @@
 // The app itself: what it knows of the TV and the PC, and its screens outside a stream.
 'use strict';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 
 const App = {
   modules: {},
@@ -19,9 +19,12 @@ const App = {
     this.introduce();
     document.addEventListener('visibilitychange', () => {
       if (!Play.now) Log.say(document.hidden ? 'Die App ist verdeckt' : 'Die App ist wieder da');
-      if (document.hidden) return this.hiddenAt = Date.now(), Log.keep();
+      if (document.hidden) return this.hiddenAt = Date.now(), hushToast(), Log.keep();  // whoever is back only the next evening doesn't need the words of today
       this.screenSaver(this.saver);  // the TV can forget it meanwhile
+      // After long nobody knows any more what the PC does. If it sleeps, OK then wakes it at once
+      if (Date.now() - this.hiddenAt > AWAY) Object.assign(this.state, { asked: false, here: false, game: 0, trouble: '' }), this.changed && this.changed();
       if (!Play.now && this.watching) this.watching();
+      if (this.ready) this.measure();
     });
     home();
     Log.say('Startseite steht');
@@ -42,10 +45,17 @@ const App = {
     await repaired;
     this.ready = true;
     if (this.watching) this.watching();
-    this.rate = await pictureRate();
-    Log.say(`Der Fernseher wechselt das Bild ${comma(this.rate, 3)}-mal pro Sekunde`);
+    await this.measure();
     if (!Play.now) Speakers.watchFirmware();
-    if (this.rate > 45 && this.rate < 53) toast('Der Fernseher läuft gerade mit nur 50 Bildern pro Sekunde. Schalte kurz auf ein eingeschaltetes HDMI-Gerät um und wieder zurück.');
+  },
+
+  // How often does the TV change its picture? Another app, an HDMI device and a stream can change that, so this runs again after each of them
+  async measure() {
+    const rate = await pictureRate();
+    if (!rate) return;  // the app was hidden meanwhile, and measures when it is back
+    if (comma(rate, 2) !== comma(this.rate || 0, 2)) Log.say(`Der Fernseher wechselt das Bild ${comma(rate, 3)}-mal pro Sekunde`);
+    this.rate = rate;
+    if (rate > 45 && rate < 53 && !Play.now) toast('Der Fernseher läuft gerade mit nur 50 Bildern pro Sekunde. Schalte kurz auf ein eingeschaltetes HDMI-Gerät um und wieder zurück.');
   },
 
   // The first line of the log: which TV is this
@@ -91,6 +101,7 @@ const App = {
     const news = info.trouble === 'other-pc' ? {} : { name: info.name || pc.name, https: info.https || pc.https };  // another one says nothing about ours
     if (info.trouble !== 'other-pc' && /[1-9a-f]/i.test(info.mac.replace(/[^\da-f]/gi, ''))) news.mac = info.mac;
     if (Object.keys(news).some(key => pc[key] !== news[key])) Object.assign(pc, news), Pcs.save();
+    if (pc === Pcs.active && this.state.asked && !this.state.here) this.awoke = performance.now();  // it slept, or it was off
     if (pc === Pcs.active) Object.assign(this.state, { asked: true, here: true, game: info.paired ? info.game : 0, trouble: info.paired ? '' : info.trouble || 'unknown-here' });
   },
 
@@ -110,6 +121,7 @@ const App = {
   },
 
   wake(pc) {
+    if (!this.host) return this.loading.then(() => this.wake(pc));  // never later than needed: a PC that sleeps hears it before the first question
     const targets = ['255.255.255.255'], own = this.ownAddress();
     const [mask, ip] = [tv('Netzmaske', () => webapis.network.getSubnetMask(), ''), own].map(text => String(text).split('.').map(Number));
     if (ip.length === 4 && mask.length === 4) targets.push(ip.map((part, i) => (part & mask[i]) | (~mask[i] & 255)).join('.'));
@@ -233,13 +245,13 @@ function home() {
     line.textContent = go.textContent = '';
     if (!chosen) {
       headline(pc.name || 'Dein PC', title);
-      line.textContent = state.trouble ? 'Dieser Fernseher ist noch nicht gekoppelt.' : away ? 'Der PC ist aus oder nicht im Netz.' : pc.apps ? 'In Sunshine ist am PC noch kein Spiel eingetragen.' : 'Ich hole die Spiele vom PC …';
+      line.textContent = state.trouble === 'refused' ? 'Der PC ist an, aber Sunshine läuft dort nicht.' : state.trouble ? 'Dieser Fernseher ist noch nicht gekoppelt.' : away ? 'Der PC ist aus oder nicht im Netz.' : pc.apps ? 'In Sunshine ist am PC noch kein Spiel eingetragen.' : 'Ich hole die Spiele vom PC …';
       return;
     }
     const played = pc.played && pc.played[chosen.name], runs = chosen.id === state.game, off = state.asked && pc.offUntil > Date.now();
     headline(chosen.name, title);
     if (like.star !== liked(chosen)) like.firstChild.replaceWith(icon((like.star = liked(chosen)) ? 'starred' : 'star'));
-    line.textContent = !state.asked ? (played ? past(played) : '')
+    line.textContent = !state.asked && !runs ? (played ? past(played) : '')
       : state.trouble === 'refused' ? 'Der PC ist an, aber Sunshine läuft dort nicht.'
         : off ? (pc.offKind === '/r' ? 'Der PC startet gerade neu.' : 'Der PC geht gerade aus. Danach weckt OK ihn wieder.')
         : away ? (!App.online() ? 'Der Fernseher hat gerade keine Netzwerkverbindung.' : pc.mac ? 'Der PC schläft.' : 'Der PC antwortet nicht. Ist er an?')
@@ -307,21 +319,24 @@ function home() {
     if (Play.now) return;  // OK was pressed twice meanwhile
     const { trouble, total, message, played } = await Play.start(pc, app, power).catch(e => ({ trouble: troubleOf.other(e.message) }));
     App.state.asked = false;
-    if (played && !power) App.chosen = played.id;  // can be another one, if that still ran
+    if (trouble) App.state.game = 0;  // who knows
+    if (played && !power) app = played, App.chosen = app.id;  // can be another one, if that still ran
     home();
     await visible();
+    const said = pc.offUntil < Date.now() ? '' : message;  // the next evening nobody wants to hear that the PC goes off in a moment
     if (trouble) {
       const answer = await question(trouble.title, trouble.help.filter(Boolean), trouble.pair ? [['Neu koppeln', 'pair'], ['Zurück']]
-        : trouble.anyway ? [['Warten'], ['Trotzdem starten', 'anyway']] : trouble.final ? [['Zurück']] : [['Nochmal versuchen', 'again'], ['Zurück']]);
+        : trouble.anyway ? [['Warten'], ['Trotzdem starten', 'anyway']] : trouble.final ? [['Zurück']] : [['Nochmal versuchen', 'again'], ...(trouble.desktop ? [['Zum Desktop', 'desktop']] : []), ['Zurück']]);
       if (answer === 'pair') pairing(pc);
       if (answer === 'anyway') delete pc.offUntil, delete pc.offKind, Pcs.save();  // somebody stopped it at the PC
       if (answer === 'again' || answer === 'anyway') begin(app, power);
+      if (answer === 'desktop') begin(trouble.desktop);
     } else {
       const [text, , less] = total && total.seconds > 60 ? verdict(total) : [];
-      const words = [message, text && `${span(total.seconds)} gespielt. ${text}`].filter(Boolean).join(' ');
+      const words = [said, text && `${span(total.seconds)} gespielt. ${text}`].filter(Boolean).join(' ');
       // Something was wrong, and less data helps: that is one press from here. Who doesn't want it isn't asked again
       if (less && !total.settled && less < Settings.all.mbits && Store.read('enough', 0) !== Settings.all.mbits) {
-        const answer = await question(text, [message, `Mit weniger Datenmenge passiert das seltener. Jetzt sind ${Settings.all.mbits} Mbit/s eingestellt.`].filter(Boolean), [[`Auf ${less} Mbit/s senken`, 'less'], ['So lassen', 'keep']]);
+        const answer = await question(text, [said, `Mit weniger Datenmenge passiert das seltener. Jetzt sind ${Settings.all.mbits} Mbit/s eingestellt.`].filter(Boolean), [[`Auf ${less} Mbit/s senken`, 'less'], ['So lassen', 'keep']]);
         if (answer === 'less') Settings.set('mbits', less), toast(`Ab jetzt sind es ${less} Mbit/s.`);
         else if (answer === 'keep') Store.write('enough', Settings.all.mbits);
       } else if (words) {
@@ -341,10 +356,12 @@ function home() {
     if (chosen && !list.includes(chosen)) chosen = list.find(app => app.id === chosen.id) || null;
     place();
     like.hidden = !list.length;
-    const first = tiles.get(App.chosen) || shelf.firstElementChild;
+    // Until a person has chosen one it is the first one, and so the running one, even if the PC tells that only later
+    const free = !App.chosen, first = tiles.get(App.chosen) || shelf.firstElementChild;
     if (!chosen && list.length && !open) UI.layers[0].focus = first;  // behind a question
-    else if (!chosen && list.length) UI.select(first);
+    else if (list.length && (!chosen || free && now && shelf.contains(now))) UI.select(first);
     else if (now) UI.select(now.isConnected ? now : chosen && tiles.get(chosen.id));
+    if (free) App.chosen = 0;
     buttons();
     say();
   };
@@ -404,7 +421,7 @@ function home() {
     // Somebody may add a game at the PC while the app is open
     if (state.here && !state.trouble && (!before || Date.now() - App.gamesAt > 60000)) {
       App.gamesAt = Date.now();
-      App.learnGames(pc).catch(e => Log.say('Spieleliste: ' + e.message));
+      App.learnGames(pc).catch(e => (App.gamesAt = 0, Log.once('Spieleliste: ' + e.message)));
     }
   };
   const watch = setInterval(() => App.watching(), 10000);
@@ -412,15 +429,16 @@ function home() {
 }
 
 async function askToLeave() {
-  if (await question('Slipstream beenden?', '', [['Beenden', true], ['Bleiben', false]])) App.leave();
+  const pc = Pcs.active, app = pc && App.state.here && (pc.apps || []).find(one => one.id === App.state.game);  // of a PC that sleeps nobody knows
+  if (await question('Slipstream beenden?', app && app !== Pcs.desktop(pc) ? `${app.name} läuft am PC mit voller Last weiter.` : '', [['Beenden', true], ['Bleiben', false]])) App.leave();
 }
 
 async function quitGame(pc, app) {
   const name = app ? app.name : 'Das laufende Programm';
-  if (!await question(`${name} beenden?`, 'Nicht gespeicherter Fortschritt geht verloren.', [['Abbrechen', false], ['Beenden', true, 'danger']])) return;
+  if (!await question(`${name} beenden?`, endsWith(pc, app), [['Abbrechen', false], ['Beenden', true, 'danger']])) return;
   toast(`${name} wird beendet …`);
   try {
-    toast(await App.host.ask('quit', { pc }) ? `${name} ist beendet.` : 'Am PC läuft noch etwas.');
+    toast(await App.host.ask('quit', { pc }) ? `Sunshine hat ${name} beendet.` : 'Am PC läuft noch etwas.');
   } catch (e) {
     const { title } = explain(e.reason, e.message, pc);
     toast(title, 'bad');
@@ -433,18 +451,20 @@ async function powerQuestion(pc, begin) {
   const { state } = App, apps = pc.apps || [];
   if (state.trouble === 'refused') return toast('Dafür muss Sunshine am PC laufen.');
   if (!state.here) {
+    if (!state.asked) return toast('Einen Moment noch: Ich frage den PC gerade.');
     if (!pc.mac) return toast('Der PC lässt sich erst wecken, wenn er einmal an war und die App ihn erreicht hat.');
     toast('Der PC wird geweckt …');
+    App.searched = null;  // awake it may have another address: then the start screen looks for it once more
     delete pc.offUntil;
     delete pc.offKind;
     Pcs.save();
     App.changed();
     return App.wake(pc).catch(e => toast('Der Fernseher konnte das Wecksignal nicht senden (' + e.reason + ').', 'bad'));
   }
-  const app = apps.find(one => one.id === state.game) || apps.find(one => /^desktop$/i.test(one.name));
+  const app = apps.find(one => one.id === state.game) || Pcs.desktop(pc);
   if (!app) return toast('Dafür braucht Sunshine am PC den Eintrag „Desktop“.');
   const answer = await question('PC ausschalten?', [
-    `Die App verbindet sich kurz und gibt dem PC den Befehl. Nach ${comma(SHUTDOWN_AFTER / 60)} Minuten geht er aus.`,
+    `Die App verbindet sich kurz und gibt dem PC den Befehl. Lass den Fernseher an, bis die Startseite wieder da ist. Nach ${comma(SHUTDOWN_AFTER / 60)} Minuten geht der PC aus.`,
     state.game ? `${app.name} wird dabei beendet. Nicht gespeicherter Fortschritt geht verloren.` : 'Dafür muss jemand am PC angemeldet sein.',
   ], [...(state.game ? [['Abbrechen']] : []), ['Ausschalten', 'shutdown'], ['Neu starten', 'restart'], ...(state.game ? [] : [['Abbrechen']])]);
   if (answer) begin(app, answer);
@@ -467,7 +487,7 @@ function welcome() {
   searchNetwork(own, pc => {
     if (found.has(pc.ip) || !list.isConnected) return;
     const known = Pcs.all.find(one => one.id === pc.id);
-    const one = make('button', { class: 'choice', press: () => (stopped = true, pairing(Object.assign(known || {}, pc))) }, make('div', { class: 'name' }, pc.name || pc.ip),
+    const one = make('button', { class: 'choice', press: () => (stopped = true, pairing(Pcs.found(pc))) }, make('div', { class: 'name' }, pc.name || pc.ip),
       make('small', null, pc.ip + (known ? ' · schon gekoppelt' : '')), make('div', { class: 'go' }, known ? 'Neu koppeln' : 'Koppeln'));
     found.set(pc.ip, pc.id);
     list.append(one);
@@ -506,7 +526,7 @@ function address() {
     asks = false;
     if (!field.isConnected) return;  // somebody went back meanwhile
     if (!pc) return void (text.textContent = number ? `Unter ${host} antwortet kein Sunshine. Stimmt die Adresse, und ist der PC an?` : `Einen PC mit dem Namen ${host} finde ich nicht. Stimmt der Name, und ist der PC an? Sonst nimm die Adresse.`);
-    pairing(Object.assign(Pcs.all.find(one => one.id === pc.id) || {}, pc));
+    pairing(Pcs.found(pc));
   };
   field.press = () => (field.focus(), field.click());
   field.done = () => (field.blur(), check());
@@ -522,7 +542,7 @@ async function pairing(pc) {
     over = true;
     Log.say(`Koppeln nach ${Math.round((performance.now() - begun) / 1000)} s abgebrochen`);
     cancelPairing(pc, attempt);
-    App.host.drop('left');
+    if (App.host) App.host.drop('left');  // the modules may still be loading
     Pcs.active ? home() : welcome();
   };
   UI.show(sheet('pairing', `Mit ${pc.name || pc.ip} koppeln`, [
@@ -532,6 +552,7 @@ async function pairing(pc) {
   const begun = performance.now();
   try {
     await App.loading;
+    if (over) return;
     const keys = await App.host.ask('pair', { pc, pin, name: 'Slipstream', attempt });
     if (over) return;
     over = true;
@@ -576,14 +597,13 @@ function settings(section = 'picture') {
       s.tone === 'stereo' ? null : button('Nochmal prüfen', () => Speakers.check(s.tone)),
       make('div', { class: 'hint' }, 'Viele Samsung-Fernseher machen aus dem Mehrkanalton einer App nur Stereo, ohne es zu sagen. Darum prüft die App 5.1 und 7.1 erst mit dir zusammen: Ein Lautsprecher nach dem anderen rauscht, und du sagst, ob es stimmt.'),
       make('div', { class: 'hint' }, 'Ein Spiel, das schon läuft, übernimmt eine andere Einstellung vielleicht erst nach einem Neustart.'),
-      make('div', { class: 'hint' }, '3D-Klang für Kopfhörer: Lass hier Stereo und schalte am PC unter Einstellungen → System → Sound beim Gerät „Steam Streaming Speakers“ den Raumklang ein. Für die Soundbar wieder aus. Dolby Atmos geht auf diesem Weg nicht: Der PC schickt fertige Kanäle und keine einzelnen Klänge.'),
     ]],
     control: ['Steuerung', () => [
       pick('Vibration', '', YES_NO, s.rumble, set('rumble')),
       pick('Controller am PC', 'Davon hängt ab, welche Tasten ein Spiel anzeigt', [[0, 'Automatisch'], [1, 'Xbox-Controller'], [2, 'PlayStation-Controller']], s.family, set('family')),
       make('h3', null, 'Am Fernseher'), ...padRows(),
       make('h3', null, 'Während des Spiels'),
-      make('div', { class: 'hint' }, 'SELECT und START zusammen eine Sekunde halten oder „Zurück“ auf der Fernbedienung öffnet das Menü. SELECT + START + L1 + R1 verlässt den Stream. SELECT + L1 + R1 + X zeigt die Zahlen.'),
+      make('div', { class: 'hint' }, 'SELECT und START zusammen eine Sekunde halten oder „Zurück“ auf der Fernbedienung öffnet das Menü. SELECT + START + L1 + R1 verlässt den Stream. SELECT + L1 + R1 + X (PlayStation: Quadrat) zeigt die Zahlen.'),
     ]],
     games: ['Spiele', () => {
       const pc = Pcs.active, apps = (pc && pc.apps || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })), marks = pc && pc.marks || {};
@@ -607,7 +627,7 @@ function settings(section = 'picture') {
       pick('Helligkeitsdaten des PC-Bildschirms mitsenden', 'Zum Ausprobieren bei HDR: Der Fernseher kann damit anders abdunkeln', YES_NO, s.light, set('light')),
       pick('Verlorene Bilder ohne Vollbild reparieren', 'Zum Ausprobieren. Braucht am PC etwas mehr Grafikspeicher', YES_NO, s.skip, set('skip')),
       button('Alles auf Anfang', async () => {
-        if (await question('Alle Einstellungen zurücksetzen?', 'Auch angepasste Controller sind dann wieder wie am Anfang. Gekoppelte PCs, Favoriten und ausgeblendete Spiele bleiben.', [['Zurücksetzen', true], ['Abbrechen', false]])) Settings.reset(), draw(), toast('Die Einstellungen stehen wieder auf Anfang.');
+        if (await question('Alle Einstellungen zurücksetzen?', 'Auch angepasste Controller sind dann wieder wie am Anfang. Gekoppelte PCs, Favoriten und ausgeblendete Spiele bleiben.', [['Abbrechen', false], ['Zurücksetzen', true, 'danger']])) Settings.reset(), draw(), toast('Die Einstellungen stehen wieder auf Anfang.');
       }),
     ]],
     last: ['Letztes Spiel', () => lastGame()],
@@ -669,10 +689,11 @@ async function pcMenu(pc) {
     App.gamesAt = 0;
     home();
   } else if (answer === 'wake') {
+    App.searched = null;
     App.wake(pc).then(() => toast('Das Wecksignal ist unterwegs.'), e => toast('Das Wecksignal ließ sich nicht senden (' + e.reason + ').', 'bad'));
   } else if (answer === 'pair') {
     pairing(pc);
-  } else if (answer === 'forget' && await question(`${pc.name || pc.ip} vergessen?`, 'Der Fernseher muss danach neu gekoppelt werden. Am PC bleibt er eingetragen, bis du ihn dort in Sunshine entfernst.', [['Vergessen', true, 'danger'], ['Abbrechen', false]])) {
+  } else if (answer === 'forget' && await question(`${pc.name || pc.ip} vergessen?`, 'Der Fernseher muss danach neu gekoppelt werden, und Favoriten, ausgeblendete Spiele und Spielzeiten sind weg. Am PC bleibt er eingetragen, bis du ihn dort in Sunshine entfernst.', [['Abbrechen', false], ['Vergessen', true, 'danger']])) {
     Pcs.remove(pc);
     Object.assign(App.state, { asked: false, here: false, game: 0, trouble: '' });
     App.gamesAt = 0;
@@ -689,7 +710,7 @@ function lastGame() {
   if (!g) return [make('div', { class: 'hint' }, 'Hier stehen nach dem ersten Spiel seine Zahlen.')];
   const p = g.picture, s = g.sound, frames = p.frames || 1, words = verdict(g);
   // Both screens change their picture 60 times per second, but not exactly: the difference shows as a small jerk now and then
-  const pcRate = p.beats > 1000 ? p.beats * 90000 / p.beatTicks : 0, tvRate = App.rate || 0, times = pcRate / tvRate;
+  const pcRate = p.beats > 1000 ? p.beats * 90000 / p.beatTicks : 0, tvRate = g.tvRate || App.rate || 0, times = pcRate / tvRate;
   const apart = tvRate ? Math.abs(pcRate - tvRate * (times < 0.8 ? 1 / Math.round(1 / times) : Math.round(times))) : 0;
   const n = value => value.toLocaleString('de-DE');
   return [table([
@@ -717,7 +738,7 @@ function verdict(g) {
   if (g.fps > 60 && g.dropped / all > 0.2) return ['Dein Fernseher zeigt hier wohl nur 60 Bilder pro Sekunde. Mit 60 hat der PC weniger Arbeit.', 'warn'];
   if (p.lost >= 10 && p.lost / all >= 0.005) return ['Das WLAN hat viele Bilder verloren.', 'warn', less];
   if (p.refused >= 10 && p.refused / all >= 0.005) return ['Der Fernseher kam mit dem Bild nicht mit.', 'warn', less];
-  if (g.hostMs > 0.75 * time) return [`Der PC brauchte ${comma(g.hostMs)} ms für jedes Bild und hat nur ${comma(time)} ms Zeit.`, 'warn'];
+  if (g.hostMs > 0.75 * time) return [`Der PC war ${g.hostMs > time ? 'zu langsam' : 'fast am Limit'}: ${comma(g.hostMs)} von ${comma(time)} ms für jedes Bild. Weniger Last im Spiel hilft, zum Beispiel DLSS „Performance“.`, 'warn'];
   if (g.dropped >= 10 && g.dropped / all >= 0.01) {
     const sound = (g.sound.workUs + g.sound.appendUs) / 1e6 / (g.seconds || 1);  // the share of one core
     return ['Der Fernseher hat viele Bilder ausgelassen, die ankamen.' + (sound > 0.3 ? ' Der Ton kostet ihn viel Zeit. Mit Stereo wird das besser.' : ''), 'warn'];
@@ -744,6 +765,7 @@ function logScreen() {
 
 function selfTest() {
   const holder = make('div', { class: 'told' }), rows = [];
+  let running = null;  // its own words ask for a button of the controller, and that one presses „Fernseher prüfen“ again
   holder.append(make('div', { class: 'hint' }, 'Die Prüfung zeigt in ein paar Sekunden, was der Fernseher der App erlaubt. Im Protokoll steht, was die App zuletzt getan hat: Ein Foto davon hilft bei der Fehlersuche.'));
   const tell = (name, value, kind) => (rows.push([name, value, kind]), holder.replaceChildren(table(rows)), Log.say(`${name}: ${value}`));  // takes the place of the words, so that all of it is on one photo
   const run = async () => {
@@ -752,14 +774,12 @@ function selfTest() {
     const shared = typeof SharedArrayBuffer !== 'undefined';
     tell('Technik', `${shared ? 'gemeinsamer Speicher' : 'KEIN gemeinsamer Speicher'}, ${App.simd ? 'Vektorrechnung' : 'ohne Vektorrechnung'}, ${navigator.hardwareConcurrency} Kerne`, shared ? 'good' : 'bad');
     const kind = tv('Netzart', () => ({ 0: 'keins', 1: 'WLAN', 2: 'Mobilfunk', 3: 'Kabel' }[webapis.network.getActiveConnectionType()]));
-    const net = await new Promise(done => {
-      const worker = new Worker('host.js'), timer = setTimeout(() => end({ kind: 'unprepared', text: 'keine Antwort' }), 6000);
-      const end = data => (clearTimeout(timer), worker.terminate(), done(data));
-      worker.onmessage = ({ data }) => end(data);
-      worker.onerror = e => end({ kind: 'unprepared', text: e.message });
-      App.loading.then(() => worker.postMessage({ module: App.modules.host }));
-    });
-    tell('Netzwerk', [kind, net.kind === 'prepared' ? 'Zugang: ' + net.report.join(', ') : net.text].filter(Boolean).join(' · '), net.kind === 'prepared' ? 'good' : 'bad');
+    usualWay = undefined;  // it shall try both ways to the sockets
+    const net = await App.loading.then(() => new Promise(done => {
+      const helper = new Helper('host', App.modules.host, () => {}, (reason, text) => done({ text }));
+      helper.ready = report => (helper.stop(true), done({ report }));
+    }));
+    tell('Netzwerk', [kind, net.report ? 'Zugang: ' + net.report.join(', ') : net.text].filter(Boolean).join(' · '), net.report ? 'good' : 'bad');
     const parts = playerParts();
     parts.forEach(({ name, can }) => Log.say(`${name}: ${can.join(' ')}`));
     tell('Videoplayer', parts.map(({ name, levels }) => `${name} ${levels.join('/')}`).join(', ') || 'nicht vorhanden', parts.length ? 'good' : 'bad');
@@ -784,6 +804,7 @@ function selfTest() {
     }, '?');
     tell('Gibt den Ton weiter', [tv('Tonausgabe', () => tizen.tvaudiocontrol.getOutputMode()), `Browser bis ${browser} Kanäle`,
       proven.length && 'kommt an: ' + names(proven), failed.length && 'kommt nicht an: ' + names(failed)].filter(Boolean).join(' · '));
+    tell('Bildwechsel', `${comma(await pictureRate(), 3)}-mal pro Sekunde`);
     // Only what was moved once is surely there. It vibrates for a moment, and the TV says whether that works
     const pads = [];
     for (const { pad, family } of new Pads().read()) {
@@ -795,12 +816,11 @@ function selfTest() {
     tell('Controller', pads.join(', ') || `keiner${listed && ', der sich bewegt hat (der Fernseher nennt: ' + listed + ')'}. Drücke eine Taste an ihm und prüfe nochmal`, pads.length ? 'good' : '');
     const kept = await Shelf.act('copies', 'readonly', all => all.getAllKeys()).then(names => names.length > 0, () => false);
     tell('Speicher', kept ? 'Einstellungen bleiben erhalten' : 'Einstellungen können verloren gehen', kept ? 'good' : 'warn');
-    tell('Bildwechsel', `${comma(await pictureRate(), 3)}-mal pro Sekunde`);
     tell('Fertig', 'Jetzt fotografieren');
     Log.keep();
   };
   return [
-    make('div', { class: 'row pair' }, button('Fernseher prüfen', () => run().catch(e => tell('Fehler', e.message, 'bad'))), button('Protokoll zeigen', logScreen)), holder,
+    make('div', { class: 'row pair' }, button('Fernseher prüfen', () => (running = running || run().catch(e => tell('Fehler', e.message, 'bad')).then(() => (running = null)))), button('Protokoll zeigen', logScreen)), holder,
   ];
 }
 
@@ -821,7 +841,7 @@ function pictureRate() {
   });
 }
 
-// Would the player take this format, or this sound?
+// Would the player take this format, or this sound? If not, the log tells why
 async function accepts(format, channels = 2) {
   const player = new Player(document.body, new Int32Array(new SharedArrayBuffer(8)), () => {});
   player.quiet = true;
@@ -830,6 +850,7 @@ async function accepts(format, channels = 2) {
     await player.prepare([format || { codec: 0, tenBit: false, width: 1920, height: 1080, fps: 60 }], channels);
     return player.channels === channels;
   } catch (e) {
+    player.note(e.message);
     return false;
   } finally {
     player.close();

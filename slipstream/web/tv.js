@@ -67,7 +67,7 @@ function scriptSockets(memory) {
     setSockOpt: (fd, level, name, at) => attempt(() => {
       const known = option(level, name), value = view.getInt32(at, true);
       if (!known) return -1;
-      return S.setSockOpt(fd, options[level][0], known, /buf|idle|intvl|cnt/.test(known) ? value : !!value);
+      return S.setSockOpt(fd, options[level][0], known, value);
     }),
     getSockOpt: (fd, level, name, at) => attempt(() => {
       const known = option(level, name);
@@ -80,13 +80,14 @@ function scriptSockets(memory) {
 
 const numberAt = (memory, field) => new DataView(memory.buffer).getInt32(field.value, true);
 
-// Starts a module with the way to the sockets that works. `pages` is the size of its memory, `more` its other imports.
-// `wish` is 'direct' or 'script' if the way is already known, otherwise both are tried.
-async function startModule(module, pages, more, wish) {
-  const report = [];
+// Starts a module with the way to the sockets that works: `wish` is 'direct' or 'script' if the page knows it already, otherwise both
+// are tried. The page also gives the memory; `used`: an earlier worker had it. `more(memory)` returns the other imports.
+async function startModule({ module, way: wish, memory, used }, more) {
+  if (!memory) throw new Error('Der Fernseher hat keinen Speicher mehr frei');
+  const report = [], pages = memory.buffer.byteLength / 65536;
   let best = null;
+  if (used) new Uint8Array(memory.buffer).fill(0);  // a module counts on that
   for (const way of wish ? [wish, wish === 'direct' ? 'script' : 'direct'] : ['direct', 'script']) {
-    const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
     const sockets = way === 'direct' ? directSockets() : scriptSockets(memory);
     if (!sockets) {
       report.push(`${way}: ${lacks(TV && (way === 'direct' ? TV.SocketsHostBindings : TV.SocketsManager))}`);
@@ -95,7 +96,8 @@ async function startModule(module, pages, more, wish) {
     try {
       const env = Object.assign({ memory, now: () => performance.now() }, sockets, more(memory));
       const { exports } = await WebAssembly.instantiate(module, { env }).then(i => i.exports ? i : i.instance);
-      const step = exports.net_check(20000 + Math.floor(Math.random() * 30000));
+      let step = 2;
+      for (let i = 0; i < 3 && step === 2; i++) step = exports.net_check(20000 + Math.floor(Math.random() * 12000));  // another program may have the port
       report.push(`${way}: ${step ? 'step ' + step : 'ok'} (${numberAt(memory, exports.netError)})`);
       const started = { exports, memory, way, report };
       if (!step) return started;
@@ -104,17 +106,18 @@ async function startModule(module, pages, more, wish) {
     } catch (e) {
       report.push(way + ': ' + e.message);
     }
+    memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });  // the first one may still be the better one
   }
   if (best) return best;
   throw new Error('Kein Zugang zu den Netzwerkfunktionen des Fernsehers (' + report.join(', ') + ')');
 }
 
 // A worker for a stream gets two messages: first its module, so that it is ready by the time the PC is, then its work
-function serve(prepare, work) {
+function serve(more, work) {
   let ready;
   self.onmessage = ({ data }) => {
     if (data.module) {
-      ready = prepare(data);
+      ready = startModule(data, more);
       ready.then(m => postMessage({ kind: 'prepared', way: m.way, report: m.report }), e => postMessage({ kind: 'unprepared', text: e.message }));
     } else {
       ready.then(m => work(m, data)).catch(e => postMessage({ kind: 'error', step: e.step || '', reason: e.reason || '', text: e.message }));

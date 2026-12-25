@@ -216,9 +216,11 @@ EXPORT void control_flush(void) {
   if (host) enet_host_flush(host);
 }
 
-// Time to the PC and back, its variation (ms), lost messages (of 65536), and when it last confirmed something
+// Time to the PC and back, its variation (ms), lost messages (of 65536), when it last confirmed something, and how many messages
+// it hasn't confirmed yet
 EXPORT int control_time(int what) {
   if (!peer || peer->state != ENET_PEER_STATE_CONNECTED) return -1;
+  if (what == 4) return (int)(enet_list_size(&peer->outgoingSendReliableCommands) + enet_list_size(&peer->outgoingCommands) + enet_list_size(&peer->sentReliableCommands));
   return (int)(what == 0 ? peer->roundTripTime : what == 1 ? peer->roundTripTimeVariance : what == 2 ? peer->packetLoss : peer->lastReceiveTime);
 }
 
