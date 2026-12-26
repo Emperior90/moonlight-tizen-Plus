@@ -22,6 +22,8 @@ typedef struct {
   int single, refuse;                                      // packets come one by one and not in pairs; for so long the player refuses all
   double stall, lead;                                      // every few seconds this thread stands still for up to so long; more lead than usual
   double lagMax, replacedMax, clicksMax; int dryMax;       // what is allowed: delay of the sound on average, replaced packets per minute
+  int whole;                                               // nothing may be left out: the way never gets shorter
+  double climb, back;                                      // the way gets longer bit by bit within so many seconds, and after so many it is short again
 } World;
 static const World worlds[] = {
   {"quiet",    2, .jitter = 0.3, .lagMax = 34},
@@ -33,6 +35,7 @@ static const World worlds[] = {
   {"single",   2, .jitter = 0.5, .single = 1, .lagMax = 34},
   {"outages",  2, .jitter = 0.5, .drift = 20e-6, .outageEach = 7, .outage = 180, .lagMax = 40, .replacedMax = 6},
   {"queue",    2, .jitter = 0.5, .drift = 20e-6, .outageEach = 5, .outage = 90, .drain = 1.8, .lagMax = 40, .replacedMax = 6},
+  {"breaks",   2, .jitter = 0.5, .outageEach = 2, .outage = 30, .drain = 1.8, .lagMax = 63, .replacedMax = 150, .whole = 1},
   {"pauses",   2, .jitter = 0.5, .pauseAt = 12, .pause = 700, .lagMax = 40, .replacedMax = 70},
   {"longer",   2, .jitter = 0.5, .longerAt = 12, .longer = 60, .lagMax = 40, .replacedMax = 70},
   {"shorter",  2, .jitter = 0.5, .longerAt = 12, .longer = -60, .lagMax = 40, .replacedMax = 2},
@@ -44,6 +47,7 @@ static const World worlds[] = {
   {"asleep",   2, .jitter = 0.5, .stall = 900, .lead = 60, .lagMax = 90, .replacedMax = 400, .dryMax = 1000},
   {"deaf 60",  2, .jitter = 0.5, .refuse = 3000, .lead = 60, .lagMax = 72, .replacedMax = 2},
   {"deaf 100", 2, .jitter = 0.5, .refuse = 300, .lead = 100, .lagMax = 112, .replacedMax = 2},
+  {"busy",     2, .jitter = 0.5, .longerAt = 6, .longer = 60, .climb = 2, .back = 6, .lagMax = 40, .replacedMax = 100, .clicksMax = 3},
 };
 static World w;
 
@@ -114,7 +118,8 @@ static void make_packet(void) {
 }
 static void world(void) {
   if (w.pause && !pcPaused && T > 1000 + w.pauseAt * 1000) pcPaused = w.pause;
-  if (w.longer && T > 1000 + w.longerAt * 1000) wayExtra = w.longer > 0 ? w.longer : 0;
+  const double since = T / 1000 - 1 - w.longerAt;
+  if (w.longer && since > 0) wayExtra = w.longer < 0 || (w.back && since > w.back) ? 0 : since < w.climb ? w.longer * since / w.climb : w.longer;
   while (created(made | 1) <= T) make_packet();
 }
 
@@ -263,9 +268,9 @@ static int test(const World* what, int seed, double seconds, const char* file) {
     run(20);
     if (w.sleep && !slept && T > 1000 + w.sleepAt * 1000) slept = 1, T += w.sleep;
   }
-  // As many replaced packets as allowed per minute, and room for chance
-  const double minutes = seconds / 60, lag = lagCount ? lagSum / lagCount : 0, allowed = w.replacedMax * minutes + 2 * sqrt(w.replacedMax * minutes) + 20 * outagesMade;
-  const int bad = badStamps || dry > w.dryMax || lag > w.lagMax || (!w.longer && !w.stall && aheadHigh > 48 + (w.lead > 25 ? w.lead - 25 : 0)) || figures.replaced > allowed + 0.01 || (!w.sleep && !w.refuse && !w.stall && clicks > w.clicksMax);
+  // As many replaced packets as allowed per minute, and room for chance. An outage may cost some more, a short pause doesn't have to
+  const double minutes = seconds / 60, lag = lagCount ? lagSum / lagCount : 0, allowed = w.replacedMax * minutes + 2 * sqrt(w.replacedMax * minutes) + (w.whole ? 0 : 20 * outagesMade);
+  const int bad = badStamps || dry > w.dryMax || lag > w.lagMax || (!w.longer && !w.stall && aheadHigh > (w.whole ? 55 : 48) + (w.lead > 25 ? w.lead - 25 : 0)) || figures.replaced > allowed + 0.01 || (!w.sleep && !w.refuse && !w.stall && clicks > w.clicksMax) || (w.whole && figures.left);
   printf("%-8s %s| sound is %.1f ms old (%.1f to %.1f), at most %.1f ms ahead | dry %d, clicks %d (biggest %.0f), bad stamps %d | packets %u late %u repaired %u replaced %u silent %u left %u | per second: wakes %.0f, hand-overs %.0f, bent %.2f %% | lead %.1f spare %.1f\n",
     w.name, bad ? "BAD " : "ok  ", lag, lagLow, lagHigh, aheadHigh, dry, clicks, biggest, badStamps, figures.packets, figures.late, figures.repaired, figures.replaced, figures.silent, figures.left,
     figures.wakes / seconds, figures.appends / seconds, 100.0 * figures.bent / (seconds * 48000), figures.leadUs / 1000.0, figures.spareUs / 1000.0);

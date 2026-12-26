@@ -1,8 +1,7 @@
 // The video player of the TV. A stream opens one, its workers fill it, and nobody uses it a second time.
 'use strict';
 
-const PLAYER_STEP = 5000;  // ms: the TV needs far less than a second for each step
-const CODEC_NAMES = ['H.264', 'HEVC', 'AV1'];
+const PLAYER_STEP = 5000;  // ms in which the page is awake: the TV needs far less than a second for each step
 
 // What the player calls a format, best name first. Above some size and rate the TV wants to hear a higher level.
 function formatNames({ codec, tenBit, width, height, fps }) {
@@ -61,11 +60,11 @@ class Player {
     this.tell('broken', text);
   }
 
-  // Waits until `test` is true. Every event of the player asks again
+  // Waits until `test` is true. Every event of the player asks again, and so does every quarter of a second
   until(test, step) {
     return new Promise((done, broken) => {
       const end = (how, what) => {
-        clearTimeout(timer);
+        clearInterval(timer);
         this.checks.delete(check);
         how(what);
       };
@@ -74,7 +73,8 @@ class Player {
         else if (this.failure) end(broken, new Error(this.failure));
         else if (test()) end(done);
       };
-      const timer = setTimeout(() => end(broken, new Error('no answer: ' + step)), PLAYER_STEP);
+      let looks = PLAYER_STEP / 250;  // an interval doesn't catch up after the TV has let the page stand still
+      const timer = setInterval(() => (--looks ? check() : end(broken, new Error('no answer: ' + step))), 250);
       this.checks.add(check);
       check();
     });
@@ -137,7 +137,8 @@ class Player {
 
   counters() {
     const quality = this.video.getVideoPlaybackQuality ? this.video.getVideoPlaybackQuality() : {};
-    return { shown: quality.totalVideoFrames || 0, dropped: quality.droppedVideoFrames || 0, time: this.video.currentTime };
+    const taken = quality.totalVideoFrames || 0, dropped = quality.droppedVideoFrames || 0;  // the first contains the second
+    return { taken, dropped, shown: Math.max(0, taken - dropped), time: this.video.currentTime };
   }
 
   // The workers must have stopped before

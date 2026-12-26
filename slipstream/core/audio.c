@@ -277,11 +277,16 @@ static void replace(void);
 static double latest, highs[SECONDS];
 static int seconds;
 
+static double calmest(void) {
+  double calm = 1e18;
+  for (int i = 0; i < seconds && i < SECONDS; i++)
+    if (highs[i] < calm) calm = highs[i];
+  return calm;
+}
 static double usual_latest(void) {
   const int n = seconds < SECONDS ? seconds : SECONDS;
-  double calm = 1e18, first = -1e18, second = -1e18;
-  for (int i = 0; i < n; i++)
-    if (highs[i] < calm) calm = highs[i];
+  const double calm = calmest();
+  double first = -1e18, second = -1e18;
   for (int i = 0; i < n; i++) {
     if (highs[i] > calm + MOST - RESERVE) continue;
     if (highs[i] > first) second = first, first = highs[i];
@@ -519,11 +524,16 @@ static void judge(double t) {
   lateTimes = 0;
   if (t - heardAt > 250) count_replaced();
   if (latest > -1e17) {
+    const double calm = calmest();
     highs[seconds++ % SECONDS] = latest;
     // How much earlier than needed the packets come: usually, and in this second
     const double need = settings.hold + RESERVE, usual = due() - usual_latest() - need, now = due() - latest - need;
     figures.spareUs = (int)(usual * 1000);
-    if (now > TOO_MUCH && !cut) cut = (int)((now - 3) / packetMs), owed = 0;
+    // Earlier than in the calmest second before: the way got shorter. After a second that only had no pause the lead is needed again.
+    // The calmest one may be from before a busy time, so more than pauses ever ask for is cut out as well
+    const int shorter = latest < calm - 10;
+    const double much = shorter || now < usual ? now : usual;
+    if (much > (shorter ? TOO_MUCH : MOST - RESERVE) && !cut) cut = (int)((much - 3) / packetMs), owed = 0;
     else if (usual > 3 || usual < -1) owed = usual > 0 ? (int)((usual - 1) * 48) : (int)(usual * 48);
     if (owed > 72) owed = 72;
     if (owed < -72) owed = -72;

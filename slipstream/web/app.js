@@ -1,7 +1,7 @@
 // The app itself: what it knows of the TV and the PC, and its screens outside a stream.
 'use strict';
 
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 
 const App = {
   modules: {},
@@ -111,8 +111,9 @@ const App = {
     if (JSON.stringify(apps) !== JSON.stringify(pc.apps)) pc.apps = apps, Pcs.save();
     if (this.changed) this.changed();
     for (const app of apps) {
-      if (Play.now || !Pcs.all.includes(pc)) return;
-      if (await Pictures.url(pc.id, app.id) !== undefined) continue;
+      const known = await Pictures.url(pc.id, app.id);
+      if (Play.now || !Pcs.all.includes(pc)) return;  // a game that starts doesn't wait behind a picture
+      if (known !== undefined) continue;
       const data = await this.host.ask('picture', { pc, app: app.id }).catch(e => (e.reason === 'http' || e.reason.startsWith('pc-') ? null : undefined));
       if (data === undefined) return;
       const url = await Pictures.keep(pc.id, app.id, data);
@@ -126,7 +127,9 @@ const App = {
     const [mask, ip] = [tv('Netzmaske', () => webapis.network.getSubnetMask(), ''), own].map(text => String(text).split('.').map(Number));
     if (ip.length === 4 && mask.length === 4) targets.push(ip.map((part, i) => (part & mask[i]) | (~mask[i] & 255)).join('.'));
     targets.push(pc.ip);
-    return this.host.ask('wake', { mac: pc.mac, targets });
+    // A question to a PC that sleeps keeps its worker busy for two seconds. The signal doesn't wait behind it
+    const aside = this.host.waiting.size > 0, worker = aside ? new PcWorker(this.modules.host) : this.host;
+    return worker.ask('wake', { mac: pc.mac, targets }).finally(() => aside && worker.drop('left'));
   },
 
   // The router may have given a PC another address. Its name is a cheap question, a look at the whole network is not
@@ -232,7 +235,7 @@ function home() {
       if (one.way) one.way.cancel();
       // To the other side of the words: it leaves on this side and comes in on that one
       one.way = jumps && one.animate(x < 0 ? [way(from, 1, 0), way(from - 90, 0, 0.5), way(x + 90, 0, 0.5), way(x, 1, 1)] : [way(x - 90, 0, 0), way(x, 1, 1)], { duration: 180, easing: 'ease-out' });
-      if (seen && one.url && !one.windy) one.windy = true, wind(one.url).then(colours => colours && one.lastChild.prepend(colours));
+      if (seen && one.dress) one.dress();
     });
     words.x = left * step;
     stage.style.transform = words.style.transform = `translate3d(${words.x}px,0,0)`;
@@ -292,7 +295,8 @@ function home() {
     let one = tiles.get(app.id);
     if (!one) {
       tiles.set(app.id, one = make('button', { class: 'choice tile' }, cover(app.name), strip(app.name)));
-      Pictures.url(pc.id, app.id).then(url => url && App.pictureCame(app, url));
+      // Its picture comes when it is to be seen for the first time: forty at once would keep the TV busy
+      one.dress = () => (one.dress = null, Pictures.url(pc.id, app.id).then(url => url && App.pictureCame(app, url)));
     }
     one.press = () => (lost() ? mend() : begin(app));
     one.look = () => {
@@ -315,8 +319,11 @@ function home() {
   };
   const begin = async (app, power) => {
     if (Play.now) return;
-    if (!App.host) toast('Einen Moment noch …'), await App.loading;
-    if (Play.now) return;  // OK was pressed twice meanwhile
+    if (!App.host) {
+      toast('Einen Moment noch …');
+      await App.loading;
+      if (Play.now || !UI.top.root.querySelector('.shelf') || Pcs.active !== pc) return;  // OK was pressed twice meanwhile, or somebody has gone on to another page
+    }
     const { trouble, total, message, played } = await Play.start(pc, app, power).catch(e => ({ trouble: troubleOf.other(e.message) }));
     App.state.asked = false;
     if (trouble) App.state.game = 0;  // who knows
@@ -370,7 +377,7 @@ function home() {
     if (!one || one.url) return;
     one.url = url;
     one.firstChild.append(make('img', { class: 'picture', src: url }));
-    place();
+    wind(url).then(colours => colours && one.lastChild.prepend(colours));
     if (chosen && chosen.id === app.id) paint(url);
   };
 
@@ -396,6 +403,7 @@ function home() {
       App.learn(pc, await App.host.ask('info', { pc, patience: 2500 }));
       misses = 0;
     } catch (e) {
+      if (pc !== Pcs.active) return;  // somebody has chosen another one meanwhile, and that one has its own answer
       // It was to go off by now, and doesn't answer: so it did, whoever may switch it on again
       if (!App.host.busy && pc.offKind === '/s' && goesOff(pc) < 30000) pc.offKind = 'off', Pcs.save();
       // One lost answer doesn't mean that a PC is off
@@ -467,7 +475,8 @@ async function powerQuestion(pc, begin) {
   if (!app) return toast('Dafür braucht Sunshine am PC den Eintrag „Desktop“.');
   const answer = await question('PC ausschalten?', [
     `Die App verbindet sich kurz und gibt dem PC den Befehl. Lass den Fernseher an, bis die Startseite wieder da ist. Nach ${comma(SHUTDOWN_AFTER / 60)} Minuten geht der PC aus.`,
-    state.game ? `${app.name} wird dabei beendet. Nicht gespeicherter Fortschritt geht verloren.` : 'Dafür muss jemand am PC angemeldet sein.',
+    state.game ? `${app.name} wird dabei beendet. Nicht gespeicherter Fortschritt geht verloren.`
+      : state.asked ? 'Dafür muss jemand am PC angemeldet sein.' : 'Ein Spiel, das dort noch läuft, wird dabei beendet.',  // somebody was quicker than the answer of the PC
   ], [...(state.game ? [['Abbrechen']] : []), ['Ausschalten', 'shutdown'], ['Neu starten', 'restart'], ...(state.game ? [] : [['Abbrechen']])]);
   if (answer) begin(app, answer);
 }
@@ -626,8 +635,7 @@ function settings(section = 'picture') {
       pick('Bilder in gleichem Abstand ausgeben', 'Gleicht das Zittern des WLANs aus. Aus: jedes Bild so früh wie möglich', YES_NO, s.even, set('even')),
       pick('Reserve beim Ton', 'Mehr hilft gegen Knacken, weniger lässt den Ton früher kommen', [[15, '15 ms'], [25, '25 ms'], [40, '40 ms'], [60, '60 ms'], [100, '100 ms']], s.reserve, set('reserve')),
       pick('PC darf die Auflösung anpassen', 'Nur, wenn Sunshine dafür eingestellt ist', YES_NO, s.adapt, set('adapt')),
-      pick('Helligkeitsdaten des PC-Bildschirms mitsenden', 'Zum Ausprobieren bei HDR: Der Fernseher kann damit anders abdunkeln', YES_NO, s.light, set('light')),
-      pick('Verlorene Bilder ohne Vollbild reparieren', 'Zum Ausprobieren. Braucht am PC etwas mehr Grafikspeicher', YES_NO, s.skip, set('skip')),
+      pick(CHOICES.light[0], CHOICES.light[2], CHOICES.light[1], s.light, set('light')),
       button('Alles auf Anfang', async () => {
         if (await question('Alle Einstellungen zurücksetzen?', 'Auch angepasste Controller sind dann wieder wie am Anfang. Gekoppelte PCs, Favoriten und ausgeblendete Spiele bleiben.', [['Abbrechen', false], ['Zurücksetzen', true, 'danger']])) Settings.reset(), draw(), toast('Die Einstellungen stehen wieder auf Anfang.');
       }),
@@ -715,13 +723,13 @@ function lastGame() {
   // Both screens change their picture 60 times per second, but not exactly: the difference shows as a small jerk now and then
   const pcRate = p.beats > 1000 ? p.beats * 90000 / p.beatTicks : 0, tvRate = g.tvRate || App.rate || 0, times = pcRate / tvRate;
   const apart = tvRate ? Math.abs(pcRate - tvRate * (times < 0.8 ? 1 / Math.round(1 / times) : Math.round(times))) : 0;
-  const n = value => value.toLocaleString('de-DE');
+  const n = value => value.toLocaleString('de-DE'), slow = slowly(g);
   return [table([
     ['Spiel', `${g.app}, ${day(g.when)}, ${span(g.seconds)}`],
     ['Ergebnis', words[0], words[1]],
     ['Format', formatName(g) + ', ' + g.tone],
     ['Datenmenge', `${comma(g.mbits, 0)} von ${comma(g.bitrate / 1000, 0)} Mbit/s, kam mit ${comma(g.speed, 0)} Mbit/s an`],
-    ['Bilder', `${n(frames)} angekommen${g.seconds > 60 ? ` (${comma(frames / g.seconds, 0)} pro Sekunde)` : ''}, ${n(g.shown)} gezeigt, ${n(p.lost)} verloren, ${n(p.skipped || 0)} vom PC und ${n(g.dropped)} vom Fernseher ausgelassen, ${n(p.asked)}-mal ein Vollbild nachbestellt`],
+    ['Bilder', `${n(frames)} angekommen${g.seconds > 60 ? ` (${comma(frames / g.seconds, 0)} pro Sekunde${slow ? ', ' + slow : ''})` : ''}, ${n(g.shown)} gezeigt, ${n(p.lost)} verloren, ${n((p.skipped || 0) + ((g.game || [])[3] || 0))} vom PC und ${n(g.dropped)} vom Fernseher ausgelassen${g.early ? ` (${n(g.early)} beim Start)` : ''}, ${n(p.asked)}-mal ein Vollbild nachbestellt`],
     ['Pakete', `${n(p.packets)}, davon ${n(p.missing)} verloren und ${n(p.repaired)} repariert`],
     ['Arbeit des PCs je Bild', `${comma(g.hostMs)} ms, höchstens ${comma(g.hostMaxMs)} ms`],
     pcRate && ['Bildwechsel', `PC ${comma(pcRate, 2)}-mal pro Sekunde` + (tvRate ? `, Fernseher ${comma(tvRate, 2)}-mal` : '') + (apart > 0.02 ? `. Darum kann es ${apart > 1 ? 'dauernd' : `etwa alle ${Math.round(1 / apart)} s kurz`} ruckeln` : ''), apart > 0.02 ? 'warn' : ''],
@@ -734,23 +742,42 @@ function lastGame() {
   ])];
 }
 
+// Whether the game itself drew too few pictures for the stream, for a minute or more in all
+const slowly = ({ game: [all, few, pictures] = [0, 0, 0] }) => (few < 60 || few < 0.1 * all ? '' : `in ${Math.round(100 * few / all)} % der Zeit nur ${comma(pictures / few, 0)}`);
+
 // How a game went, in one sentence, whether that is good, and the data rate that would help
 function verdict(g) {
-  const p = g.picture, all = (p.frames || 1) + p.lost, time = 1000 / g.fps, less = Math.max(40, Math.round(g.bitrate * 0.8 / 10000) * 10);
+  const p = g.picture, all = (p.frames || 1) + p.lost, left = g.dropped - (g.early || 0), time = 1000 / g.fps, less = Math.max(40, Math.round(g.bitrate * 0.8 / 10000) * 10);
+  // Once in ten seconds or more often is worth words, now and then is normal
+  const often = (n, seconds) => { const every = Math.round(seconds / n); return n >= 10 && every < 10 && (every > 1 ? `etwa alle ${every} s` : 'jede Sekunde'); };
+  // After a film the TV can stay at 50 pictures per second, and none of ours fits that
+  const { tvRate = App.rate } = g;
+  if (tvRate > 45 && tvRate < 53) return ['Der Fernseher lief nur mit 50 Bildern pro Sekunde, darum ruckelte es dauernd. Schalte kurz auf ein eingeschaltetes HDMI-Gerät um und wieder zurück.', 'warn'];
   // Its screen changes 120 times per second, but it seems to show an app only 60 different pictures
-  if (g.fps > 60 && g.dropped / all > 0.2) return ['Dein Fernseher zeigt hier wohl nur 60 Bilder pro Sekunde. Mit 60 hat der PC weniger Arbeit.', 'warn'];
+  if (g.fps > 60 && left / all > 0.2) return ['Dein Fernseher zeigt hier wohl nur 60 Bilder pro Sekunde. Mit 60 hat der PC weniger Arbeit.', 'warn'];
   if (p.lost >= 10 && p.lost / all >= 0.005) return ['Das WLAN hat viele Bilder verloren.', 'warn', less];
   if (p.refused >= 10 && p.refused / all >= 0.005) return ['Der Fernseher kam mit dem Bild nicht mit.', 'warn', less];
   if (g.hostMs > 0.75 * time) return [`Der PC war ${g.hostMs > time ? 'zu langsam' : 'fast am Limit'}: ${comma(g.hostMs)} von ${comma(time)} ms für jedes Bild. Weniger Last im Spiel hilft, zum Beispiel DLSS „Performance“.`, 'warn'];
-  if (g.dropped >= 10 && g.dropped / all >= 0.01) {
+  const behind = g.behind > left / 2;  // the TV skipped them because they came so late that the next one was already there
+  if (left >= 10 && left / all >= 0.01) {
+    // Less data only helps where the Wi-Fi hardly carries it. A fast one that pauses makes them late whatever their size
+    if (behind) return ['Viele Bilder kamen zu spät an, dann ruckelt es. Meist liegt das am WLAN.', 'warn', g.speed < 1.7 * g.bitrate / 1000 && less];
     const sound = (g.sound.workUs + g.sound.appendUs) / 1e6 / (g.seconds || 1);  // the share of one core
-    return ['Der Fernseher hat viele Bilder ausgelassen, die ankamen.' + (sound > 0.3 ? ' Der Ton kostet ihn viel Zeit. Mit Stereo wird das besser.' : ''), 'warn'];
+    return ['Der Fernseher hat viele Bilder ausgelassen, die ankamen.' + (sound > 0.3 && g.tone !== 'Stereo' ? ' Der Ton kostet ihn viel Zeit. Mit Stereo wird das besser.' : ''), 'warn'];
   }
+  if (slowly(g)) return [`Das Spiel kam am PC nicht immer auf ${g.fps} Bilder pro Sekunde, ${slowly(g).replace('nur', 'nur auf')}. Dann ruckelt es. ${g.fps > 60 ? `Läuft der Bildschirm am PC mit mindestens ${g.fps} Hz? Wenn nicht, stelle ihn um. Sonst helfen weniger Details.` : 'Weniger Details helfen, oder DLSS „Performance“.'}`, 'warn'];
+  // A game without V-Sync has a clock of its own beside the screen of the PC. Where they cross, a picture is missing there
+  const [played, , , missing = 0, late = 0] = g.game || [0], times = [often(late, played), often(p.lost, g.seconds), often(left, g.seconds)];
   if (g.sound.dry >= 10 && g.sound.dry * 20 > g.seconds) return ['Der Ton ist oft kurz ausgefallen. Mehr „Reserve beim Ton“ hilft (Einstellungen, Erweitert).', 'warn'];
-  // Now and then is normal: the clocks of PC and TV drift past each other
-  const every = Math.round(g.seconds / g.dropped);
-  if (g.dropped >= 10 && every < 10) return [`Der Fernseher hat ${every > 1 ? `etwa alle ${every} s` : 'jede Sekunde'} ein Bild ausgelassen. In ruhigen Schwenks kann das kurz ruckeln.`, 'warn'];
-  return p.lost ? ['Fast alles lief glatt, die Verluste waren kaum zu sehen.', 'good'] : ['Kein Bild ging verloren.', 'good'];
+  // After a lost picture everything stands three times as long as when one came late or the TV left one out
+  if (times[0] && !(times[1] && 3 * p.lost > late)) return [`Am PC kam ${times[0]} ein Bild zu spät, das ruckelt kurz. V-Sync im Spiel kann helfen, oder weniger Details.`, 'warn'];
+  if (times[1]) return [`Im WLAN gingen ${p.lost.toLocaleString('de-DE')} Bilder verloren, dann ruckelt es.`, 'warn'];
+  if (times[2]) return [behind ? `Es kam ${times[2]} ein Bild zu spät an, das ruckelt kurz. Meist liegt das am WLAN.` : `Der Fernseher hat ${times[2]} ein Bild ausgelassen. In ruhigen Schwenks kann das kurz ruckeln.`, 'warn'];
+  // Now and then is normal and needs no advice. But whoever read of a jerk in the menu shall not hear afterwards that nothing was missing.
+  // One or two that the TV left out can come from the menu itself
+  const skipped = left + (p.refused || 0), most = Math.max(p.lost, missing, skipped);
+  const why = most === p.lost ? 'ging im WLAN ein Bild verloren' : most === missing ? 'fehlte ein Bild schon am PC' : behind ? 'kam ein Bild zu spät an' : 'ließ der Fernseher ein Bild aus';
+  return [p.lost || most > 2 ? `Fast alles lief glatt. Ab und zu ${why}.` : 'Kein Bild ging verloren.', 'good'];
 }
 
 // What the app noted, for a photo of the screen, with the seconds since its start. "v" stands for the run before this one. Up

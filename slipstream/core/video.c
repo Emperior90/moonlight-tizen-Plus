@@ -64,7 +64,7 @@ enum { FREE, FILLING, WAITING };
 // Settings, written by the script before start()
 typedef struct {
   u32 ip;
-  int port, payload, codec, frameUs, canSkip, pace, pingLength, hdr;
+  int port, payload, codec, fps, canSkip, pace, pingLength, hdr;
   u8 ping[20];
   // HDR data of the PC (as in the HDR message of Sunshine): primaries R G B and white point x y (1/50000),
   // peak (cd/m2), darkest (1/10000 cd/m2), brightest pixel and frame average of the content (cd/m2)
@@ -94,11 +94,19 @@ typedef struct {
   u32 answerUs;                          // so long the PC took to send a new picture after the last request
   u32 workUs;                            // sum: all work of this thread, without its waiting
   u32 sleptMaxUs;                        // so much later than planned this thread woke up; reset by the page
+  u32 where;                             // 0 = the hand-over follows the PC alone, 1 to 3 = it keeps to the beat of the TV (pace.h)
+  u32 gaveAt, gaveBytes;                 // the last frame handed over: when, in 1/100 ms since settings.zero, and its size
+  u32 crowdedUs;                         // sum: by how much a frame went out less than a whole step after the one before
+  u32 place;                             // of the hand-over between two refreshes of the TV, in eighths. 8 = nobody knows
+  u32 hops;                              // times that the PC had no new picture when its screen changed
+  u32 gaps[4];                           // holes in the row of packets: of up to 11, 21, 37 and more. So many fill 5, 10 and 20 % of repair data at 150 Mbit/s
+  int drift;                             // now: how much faster than that of the PC the clock of the TV runs, in ten millionths. 0 = not known yet
 } Figures;
 EXPORT Figures figures;
 EXPORT int room;  // bytes that the TV keeps for us while this thread is busy, as it says. 0 = it says nothing
-// Written by the page once per second: frames that the TV left out so far, plus 1 (0 = unknown)
-EXPORT u32 leftOutByTv;
+// Written by the page once per second: frames that the TV left out so far, plus 1 (0 = unknown), and when it changed its picture last,
+// in 1/100 ms since settings.zero
+EXPORT u32 leftOutByTv, tvTick;
 
 static Slot slots[SLOTS];
 static Slot* filling;
@@ -112,11 +120,12 @@ static u32 payload, newest;  // bytes of a packet, highest frame number seen
 static int need;             // 0 = every frame can be shown, 1 = wait for a frame that skips the lost ones, 2 = for a keyframe
 static int broken;           // the same for the frames that wait already: the player refused one that they build on
 static u32 lostFrom;         // first lost frame since the last good one
-static double askedAt, nextPing, gap, lastSecond, lateAt, lastPts;
+static double askedAt, nextPing, gap, lastSecond, lastPts, tickAt, gaveLast;
 static double needAt, answerMs;  // since when a new picture is needed; how long the PC takes to send one after a request
+static u32 requests, answerFrom;  // requests since the last good frame; the first frame that can be the answer to the last one
 static double quiet;  // until then only repair packets come that nobody needs any more
 static double pingSince;
-static u32 pingNumber, lastStamp, stampHigh, beatStamp;
+static u32 pingNumber, lastStamp, stampHigh, beatStamp, beatFrame, lastTick;
 static u32 looks;     // how often the thread has looked for packets
 static u16 lastNumber;  // the highest packet number so far
 static int hole;        // a packet number is missing since the last complete frame
@@ -151,29 +160,35 @@ static double patience(void) { return pace_limit(1.25 * answerMs, 50, 250); }
 static void ask(double t, int key) {
   if (closed) return;
   askedAt = t;
+  answerFrom = newest + 2;  // the PC looks for requests only after the next frame
+  requests++;
   figures.asked++;
   if (key) event(EV_KEY, 0, 0);
   else event(EV_LOST, (int)lostFrom, (int)newest);
 }
 
 static void want(int what, double t) {
-  if (!need) needAt = t, askedAt = -1e9;
+  if (!need) needAt = t, askedAt = -1e9, requests = 0;
   if (need < what) need = what;
 }
 
-// The frames from..to can't be shown: ask for one that doesn't build on them
-static void without(u32 from, u32 to, double t) {
+// The frames from..to can't be shown: ask for one that doesn't build on them. key: was the last one a keyframe (-1 = unknown)?
+static void without(u32 from, u32 to, double t, int key) {
   if (!need) lostFrom = from;
   want(settings.canSkip ? 1 : 2, t);
   if (newest < to) newest = to;
-  if (need == 1 || t - askedAt > patience()) ask(t, need == 2);
+  // The answer itself got lost: ask again at once. The first request brings a keyframe besides the next frame, and a router may
+  // have no room for both. The other kind of request makes the next frame a keyframe, because the encoder has only one reference
+  const int again = need == 2 && requests && (key >= 0 ? key : (int)(to - answerFrom) >= 0);
+  if (again) needAt = -1e9;  // how long the next answer takes then says nothing about the PC
+  if (need == 1 || again || t - askedAt > patience()) ask(t, need == 2 && (!again || settings.canSkip));
 }
 
 // If no packet number is missing, the network is innocent: the PC was too slow and left the frames out
-static void lost(u32 from, u32 to, double t) {
+static void lost(u32 from, u32 to, double t, int key) {
   if (hole) figures.lost += to - from + 1;
   else figures.skipped += to - from + 1;
-  without(from, to, t);
+  without(from, to, t, key);
 }
 
 static void release(Slot* s) {
@@ -188,6 +203,7 @@ static inline u8* spare(const Slot* s, int block, int index) { return s->spare +
 static inline u32 bit(int block, int index, int data) { return index < data ? (u32)index + (u32)block * 1024 : MAX_DATA + (u32)block * 1024 + (u32)(index - data); }
 static inline int has(const Slot* s, u32 b) { return s->got[b >> 5] >> (b & 31) & 1; }
 static inline void set(Slot* s, u32 b) { s->got[b >> 5] |= 1u << (b & 31); }
+static inline int is_key(const Slot* s) { return has(s, 0) ? s->mem[3] == 2 : -1; }  // of a frame with gaps, -1 = nobody knows
 
 static int repair(Slot* s, int number) {
   static u8 sum[MAX_PARITY][MAX_PAYLOAD + 16] __attribute__((aligned(16)));
@@ -346,7 +362,7 @@ static void complete(Slot* s, double t) {
   filling = 0;
   if (h[0] != 1 || used <= 8) {
     release(s);
-    lost(s->frame, s->frame, t);
+    lost(s->frame, s->frame, t, -1);
     return;
   }
   hole = 0;
@@ -388,19 +404,22 @@ static void complete(Slot* s, double t) {
   // nothing about the pace.
   const int again = !host && figures.hostFrames;
   figures.again += (u32)again;
+  const int next = s->frame == beatFrame + 1;  // nothing got lost since the last picture
   if (!again) {
     // The usual steps together tell exactly how fast the screen of the PC runs
     const double step = (s->stamp - beatStamp) / 90.0;
     if (figures.frames && step > 0.7 * pace.frame && step < 1.3 * pace.frame) figures.beats++, figures.beatTicks += s->stamp - beatStamp;
+    if (figures.frames && next && step > 1.5 * pace.frame) figures.hops++;
     beatStamp = s->stamp;
   }
+  if (!again || next) beatFrame = s->frame;
   s->due = again ? t : pace_frame(&pace, host_ms, t);
   if (!settings.pace) s->due = t;
   if (!started) {
     started = 1;
     event(EV_FIRST, (int)s->frame, 0);
   }
-  if (!again && t > pace.place[pace.own] + pace.wait + 0.5 * pace.frame) figures.late++, lateAt = t;
+  if (!again && t > pace.due + 0.5 * pace.frame) figures.late++;
   if (waitingCount && waiting[waitingCount - 1]->due > s->due) s->due = waiting[waitingCount - 1]->due;
   s->pts = s->due - settings.zero;
   if (s->pts < lastPts + 1) s->pts = lastPts + 1;
@@ -409,8 +428,8 @@ static void complete(Slot* s, double t) {
   s->until = s->due + (pace.frame > 16 ? pace.frame : 16);
   s->state = WAITING;
   waiting[waitingCount++] = s;
-  figures.waitUs = (u32)(pace_limit(pace.wait - pace.usual, 0, 1000) * 1000);
-  figures.spreadUs = (u32)(pace.spread * 1000);
+  figures.waitUs = (u32)(pace_limit(pace.due - pace.place[pace.own] - pace.usual, 0, 1000) * 1000);
+  figures.spreadUs = (u32)(pace.uneven * 1000);
 }
 
 static void give(double t) {
@@ -431,6 +450,10 @@ static void give(double t) {
   if (answer < 0) {
     figures.left++;
   } else if (answer == GAVE) {
+    figures.crowdedUs += (u32)(pace_limit(pace.frame - (t - gaveLast), 0, pace.frame) * 1000);
+    gaveLast = t;
+    figures.gaveAt = (u32)(u64)((t - settings.zero) * 100);  // begins anew after twelve hours
+    figures.gaveBytes = s->length;
     if (!figures.frames++) event(EV_SHOWN, 0, 0);
     figures.kilobytes += s->length >> 10;
     figures.appendUs += us;
@@ -452,8 +475,9 @@ static Slot* begin(u32 frame, double t) {
   if (filling || (newest && frame > newest + 1)) {
     // The next frame begins, and the one before still has gaps or never came: it won't be complete any more
     const u32 from = filling ? filling->frame : newest + 1;
+    const int key = filling && filling->frame == frame - 1 ? is_key(filling) : -1;
     if (filling) release(filling);
-    lost(from, frame - 1, t);
+    lost(from, frame - 1, t, key);
   }
   if (!newest) {
     askedAt = t;
@@ -495,8 +519,10 @@ static void take(u8* at, int n, double t) {
   // The numbers of the packets only have 16 bits, so with a new frame they count anew
   const u16 packetNumber = swap16(h.sequence);
   const int step = (short)(packetNumber - lastNumber), forward = (int)(h.frame - newest) > 0;
-  if (step > 1 || (step != 1 && forward)) hole = 1;
-  else if (step != 1) figures.overtaken++;
+  if (step > 1 || (step != 1 && forward)) {
+    hole = 1;
+    if (step > 1 && newest) figures.gaps[(step > 12) + (step > 22) + (step > 38)]++;
+  } else if (step != 1) figures.overtaken++;
   if (step > 0 || forward) lastNumber = packetNumber;
   if (!payload || (!filling && !waitingCount && (u32)(n - HEAD) != payload && n - HEAD <= MAX_PAYLOAD)) payload = (u32)(n - HEAD);
   if ((u32)(n - HEAD) != payload) return;
@@ -518,7 +544,7 @@ static void take(u8* at, int n, double t) {
     if (!s->perBlock && (number < last || !last)) s->perBlock = (u16)count;
     if (!s->perBlock || count > s->perBlock || (number < last && count != s->perBlock) || (u32)(last * s->perBlock + count) > MAX_DATA) {
       release(s);
-      lost(h.frame, h.frame, t);
+      lost(h.frame, h.frame, t, -1);
       return;
     }
     b->data = (u16)count;
@@ -558,8 +584,9 @@ static void take(u8* at, int n, double t) {
     if (ready) complete(s, t);
   } else if (b->high + 1 - b->have - b->haveParity > b->parity) {
     // More gaps than repair packets: this frame is lost, so ask for a new one now and not only when the next one begins
+    const int key = is_key(s);
     release(s);
-    lost(h.frame, h.frame, t);
+    lost(h.frame, h.frame, t, key);
   }
 }
 
@@ -624,19 +651,33 @@ EXPORT int start(void) {
   broken = 0;
   lostFrom = 0;
   answerMs = 80;
-  askedAt = lateAt = needAt = -1e9;
+  requests = 0;
+  askedAt = needAt = -1e9;
   lastPts = -1;
-  nextPing = lastSecond = quiet = pingSince = 0;
+  nextPing = lastSecond = quiet = pingSince = tickAt = 0;
   gap = 0.03;
-  stampHigh = 0;
+  stampHigh = lastTick = 0;
   hole = 1;  // the first frame counts from the very beginning: what came before our first packet got lost
-  pace_init(&pace, settings.frameUs / 1000.0);
+  pace_init(&pace, 1000.0 / settings.fps);
   return 0;
 }
 
 static void every_second(double t) {
   lastSecond = t;
-  if (leftOutByTv && pace_dropped(&pace, leftOutByTv - 1, t, t - lateAt < 2500)) figures.guardMoves++;
+  const u32 tick = __atomic_load_n(&tvTick, __ATOMIC_RELAXED);
+  if (tick != lastTick) {
+    tickAt += (tick - lastTick) / 100.0;  // it begins anew after twelve hours
+    lastTick = tick;
+    pace_tick(&pace, settings.zero + tickAt);
+  }
+  if (leftOutByTv && settings.pace && pace_dropped(&pace, leftOutByTv - 1, t)) figures.guardMoves++;
+  figures.where = (u32)pace.where;
+  figures.drift = (int)(pace.faster * 1e7);
+  figures.place = 8;
+  if (pace_beats(&pace)) {
+    const double beats = (pace.due - pace.tick) / pace.beat;
+    figures.place = (u32)((beats - __builtin_floor(beats)) * 8) & 7;
+  }
 }
 
 // Runs until it is told to stop, and then returns 0. steps: about how often it may wait before it returns 1 in between, 0 = never does.
@@ -654,7 +695,7 @@ EXPORT int run(int steps) {
     if (c & 2) {
       // The player starts anew: only a keyframe can be the first picture
       __atomic_fetch_and(&command, ~2u, __ATOMIC_ACQ_REL);
-      if (!need) needAt = now_ms();
+      if (!need) needAt = now_ms(), requests = 0;
       need = broken = 2;
       lostFrom = newest + 1;
       if (closed || newest) closed = 0, ask(now_ms(), 1);

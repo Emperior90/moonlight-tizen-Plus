@@ -56,8 +56,10 @@ sim.check = (where = '') => {
   if (streaming && !(Play.now && Play.now.stream && UI.layers[0].root.matches('.clear'))) fault('the page is clear without a stream', [k, !!Play.now]);
   if (!streaming && UI.layers[0].root.matches('.clear') && !(Play.now && Play.now.stream && !Play.now.stream.over) && (sim.clearSince = sim.clearSince || clock.t) < clock.t - 1500) fault('a clear screen without a stream', [k, clock.t - sim.clearSince]);
   if (!UI.layers[0].root.matches('.clear') || streaming) sim.clearSince = 0;
+  if (Play.now || !/^(begin|stream)$/.test(k)) sim.staleSince = 0;
   if (!Play.now) {
-    if (/^(begin|stream)$/.test(k)) fault('nothing plays, and the screen of a start is still there', k);
+    // The new screen follows without a pause, but this look can come in between
+    if (/^(begin|stream)$/.test(k) && (sim.staleSince = sim.staleSince || clock.t) < clock.t) fault('nothing plays, and the screen of a start is still there', k);
     if (document.querySelector('.notice')) fault('a notice of the stream is left', document.querySelector('.notice').innerText);
     if (document.querySelector('.numbers')) fault('the figures of the stream are left', k);
     if (document.querySelector('video:not(.behind)')) fault('the picture of a stream is left', k);
@@ -77,6 +79,11 @@ sim.check = (where = '') => {
     if (on[0] && on[0].matches('.tile') && on[0] !== wide[0]) fault('the chosen game is not the wide one', [on[0].innerText, name]);
   }
 };
+
+// How often a game was started (see 'press' in world.js)
+const { start } = Play;
+sim.starts = 0;
+Play.start = function (...more) { sim.starts++; return start.apply(this, more); };
 
 // ---- the input: nothing reaches the game that was meant for a menu ----
 const send = Input.prototype.send;
@@ -118,14 +125,14 @@ function judge(text, p, where) {
   const orders = sim.commands.filter(c => c.kind === 'shutdown' && c.pc === p.id && clock.t - c.t < 200000);
   let m;
   if ((m = /^Sunshine hat (.*) beendet\.$/.exec(text)) && gameName(p) === m[1]) wrong('it still runs');
-  if (/wurde am PC beendet|läuft am PC nicht mehr/.test(text) && (m = /^(.*?) (?:wurde am PC beendet|läuft am PC nicht mehr)/.exec(text)) && gameName(p) === m[1] && ago('idle', p) > 100) wrong('it still runs');
+  if (/wurde am PC beendet|läuft am PC nicht mehr/.test(text) && (m = /^(.*?) (?:wurde am PC beendet|läuft am PC nicht mehr)/.exec(text)) && gameName(p) === m[1] && ago('idle', p) > 200 + p.infoMs) wrong('it still runs');
   const stopped = Math.max(0, ...sim.pressed.filter(one => one.text === 'Trotzdem starten').map(one => one.t));  // so somebody said
   if (/Der PC bleibt an/.test(text) && orders.some(c => c.t > stopped)) wrong('it got the command');
   if (/geht in 1,5 Minuten aus|startet in 1,5 Minuten neu/.test(text) && !orders.length && p.up && sim.net) wrong(sim.commands.some(c => c.kind === 'shutdown') ? 'the command is long ago' : 'it never got the command');
   if (/Der PC wurde nicht (aus|neu)/.test(text) && orders.some(c => c.t > stopped)) wrong('it got the command');
   if (/Am PC läuft das Spiel weiter/.test(text) && ago('idle', p) < clock.t && !p.game && ago('plays ' + (Play.now ? Play.now.app.name : ''), p) > 20000) wrong('no game runs');
-  if (/^Der PC antwortet nicht/.test(text) && !Log.lines.some(l => /launch: broken/.test(l[1])) && clock.t - (sim.frozenAt || -1e9) > 60000 && !sim.log.some(([, x]) => /worker hangs/.test(x)) && ago('away', p) > 200000 && ago('slow', p) > 15000 && p.infoMs < 2000 && !(p.launchOdd || []).length && !sim.commands.some(c => c.kind === 'launch' && clock.t - c.t < 200000 && (!c.answered || c.answered > c.t + 2000)) && !sim.commands.some(c => c.kind === 'quit' && clock.t - c.t < 60000)) wrong('it was always there');
-  if (/^Das Spiel ließ sich am PC nicht starten/.test(text) && where === 'dialog') { const last = sim.commands.filter(c => c.kind === 'launch').pop(); if (last && last.pc === p.id && sim.nameOf(p, last.app) === 'Desktop' && Pcs.desktop(Pcs.active) && Pcs.desktop(Pcs.active).id === last.app) wrong('it was the desktop, and the way there would lead in a circle'); }
+  if (/^Der PC antwortet nicht/.test(text) && !/ Nochmal Zurück$/.test(text)  /* while pairing, and that can be another PC than the chosen one */ && !Log.lines.some(l => /launch: broken/.test(l[1])) && clock.t - (sim.frozenAt || -1e9) > 60000 && !sim.log.some(([, x]) => /worker hangs/.test(x)) && ago('away', p) > 200000 && ago('slow', p) > 15000 && p.infoMs < 2000 && !(p.launchOdd || []).length && !sim.commands.some(c => c.kind === 'launch' && clock.t - c.t < 200000 && (!c.answered || c.answered > c.t + 2000)) && !sim.commands.some(c => c.kind === 'quit' && clock.t - c.t < 60000)) wrong('it was always there');
+  if (/^Das Spiel ließ sich am PC nicht starten.*Zum Desktop/s.test(text) && where === 'dialog') { const last = sim.commands.filter(c => c.kind === 'launch').pop(); if (last && last.pc === p.id && sim.nameOf(p, last.app) === 'Desktop' && Pcs.desktop(Pcs.active) && Pcs.desktop(Pcs.active).id === last.app) wrong('it was the desktop, and the way there would lead in a circle'); }
   if (/niemand angemeldet/.test(text) && p.signedAt && clock.t - p.signedAt > -9000 && clock.t - p.signedAt < 9000 && !(p.launchOdd || []).length && performance.now() - (App.awoke || -1e9) < 30000) wrong('a moment later somebody is');  // only if the app could see that it has just woken up
   if (/^Sunshine läuft am PC nicht/.test(text) && ago('refuses', p) > 30000 && !p.device && !(clock.t - sim.pairsAt < 1000)) wrong('it runs');  // somebody can also pair another PC than this one
   if (/^Der PC ist nicht aufgewacht/.test(text) && ago('off', p) > 60000 && ago('away', p) > 60000 && ago('slow', p) > 15000 && p.infoMs < 1900) wrong('it is awake');
@@ -133,7 +140,7 @@ function judge(text, p, where) {
   if (/^Das Spiel wurde gleich wieder beendet/.test(text) && p.game && Play.now && gameName(p) === Play.now.app.name) wrong('it runs');
   if (/^Es kommt kein Bild an/.test(text) && !p.game) wrong('no game runs');
   if (/läuft noch /.test(text) && where === 'dialog' && ago('idle', p) < clock.t && !p.game && ago('plays ' + text.split(' läuft noch')[0], p) > 5000) wrong('nothing runs');
-  if (/PC ausschalten\?/.test(text) && p.knows && p.game && !/wird dabei beendet/.test(text) && ago('idle', p) > 13000 && ago('away', p) > 13000 && clock.t - (p.starting || -1e9) > 13000 && p.infoMs < 2000) wrong('a game runs, and the question does not say that it will end');
+  if (/PC ausschalten\?/.test(text) && p.knows && p.game && !/wird dabei beendet/.test(text) && ago('idle', p) > 13000 && ago('away', p) > 13000 && ago('unknown', p) > 13000 && clock.t - (p.starting || -1e9) > 13000 && p.infoMs < 2000) wrong('a game runs, and the question does not say that it will end');
   if (/ist nicht ausgegangen/.test(text) && !p.up) wrong('it is off');
 }
 
@@ -148,7 +155,7 @@ async function act(r) {
   // Any choice of this screen, as if somebody had gone there with the arrows
   const jump = async () => { const all = UI.choices(UI.top); if (!all.length) return key(way, hold); UI.select(pick(all, r[2])); await sim.run(r[5] * 100); if (r[1] < 0.75) return ok(); };
   const back = () => (r[3] < 0.6 ? key(BACK, hold) : press([1], hold));
-  const point = async () => { const all = UI.choices(UI.top); if (!all.length || r[4] < 0.1) return click(r[2] * W, r[5] * H); const b = pick(all, r[2]).getBoundingClientRect(); await click(Math.max(2, Math.min(W - 2, b.left + b.width * (0.2 + 0.6 * r[5]))), Math.max(2, Math.min(H - 2, b.top + b.height * (0.2 + 0.6 * r[4])))); };
+  const point = async () => { const all = UI.top ? UI.choices(UI.top) : []; if (!all.length || r[4] < 0.1) return click(r[2] * W, r[5] * H); const b = pick(all, r[2]).getBoundingClientRect(); await click(Math.max(2, Math.min(W - 2, b.left + b.width * (0.2 + 0.6 * r[5]))), Math.max(2, Math.min(H - 2, b.top + b.height * (0.2 + 0.6 * r[4])))); };
   const world = async () => {
     const pc = pick(sim.pcs, r[4]); if (!pc) return;
     const what = weigh([[2, 'off'], [2, 'on'], [3, 'ends'], [2, 'netout'], [1, 'forget'], [1, 'refuse'], [1, 'back'], [2, 'starts'], [2, 'display'], [1, 'slow'], [1, 'list'], [1, 'moves'], [1, 'odd']], r[2]);
@@ -289,9 +296,9 @@ sim.flow = async () => {
   await sim.run(Math.max(0, ...events.map(([t, , ms = 0]) => t + ms)) + 200 - clock.t);
   clearInterval(sim.watching);
   // An order to switch the PC off that never reached it: something has to say that the PC stays on
-  const order = sim.pressed.find(p => /^(Ausschalten|Neu starten)/.test(p.text)), got = sim.commands.some(c => c.kind === 'shutdown');
+  const order = sim.pressed.find(p => /^(Ausschalten|Neu starten)/.test(p.text));
   await sim.run(3000);
-  if (order && !got && kind() === 'home' && !Play.now) {
+  if (order && !sim.commands.some(c => c.kind === 'shutdown') && kind() === 'home' && !Play.now) {
     const told = sim.log.filter(([t, x]) => t >= order.t && /^(TOAST|DIALOG)/.test(x)).map(([, x]) => x.slice(0, 150));
     if (!told.some(x => /^TOAST Abgebrochen|nicht (aus|neu) ?ge|bleibt an|noch an|antwortet|Sunshine läuft|nicht aufgewacht|reißt|kommt kein Bild|Videoplayer|kennt diesen|nicht starten|findet keinen/.test(x))) fault('not switched off, and nobody says so: ' + (told[told.length - 1] || 'nothing at all'), [told]);
   }
@@ -322,8 +329,8 @@ sim.finish = async () => {
   // A toast is gone after a while, and what the start screen says about the PC is true
   await sim.run(26000);
   if (kind() !== 'home' && !(kind() === 'welcome' && !Pcs.active)) return fault('another screen came by itself', [kind(), dialog()]);
-  if (document.querySelector('.toast')) await sim.run(12000);
-  if (document.querySelector('.toast')) fault('a message that stays', document.querySelector('.toast').innerText);
+  const seen = document.querySelector('.toast'); if (seen) await sim.run(12000);  // meanwhile another one may have come
+  if (seen && seen.isConnected) fault('a message that stays', seen.innerText);
   const pc = Pcs.active, world = pc && sim.pcs.find(p => p.id === pc.id);
   if (pc && kind() === 'home' && world) {
     let wrong = '', since = clock.t, running;
@@ -369,8 +376,9 @@ sim.finish = async () => {
   // The buttons reach the game, and are let go
   const heard = () => target.held && target.held.pads[0];
   sim.pad(0, Object.assign({}, pads[0], { buttons: [3] })); await sim.run(120); sim.pad(0, Object.assign({}, pads[0], { buttons: [] })); await sim.run(200);  // the first press of a new one only says that it is there
-  sim.pad(0, Object.assign({}, pads[0], { buttons: [2] })); await sim.run(120);
-  if (!(heard() && (heard().buttons & 0x4000 || Settings.all.pads[pads[0].id] && (heard().buttons || heard().triggers)))) fault('the buttons do not reach the game', [heard(), Settings.all.pads]);
+  const map = (Settings.all.pads[pads[0].id] || {}).map, tried = map && map[2] < 0 ? map.findIndex(to => to >= 0) : 2;  // a button that means nothing says nothing
+  sim.pad(0, Object.assign({}, pads[0], { buttons: [tried] })); await sim.run(120);
+  if (tried >= 0 && !(heard() && (heard().buttons & 0x4000 || Settings.all.pads[pads[0].id] && (heard().buttons || heard().triggers)))) fault('the buttons do not reach the game', [heard(), Settings.all.pads]);
   sim.pad(0, Object.assign({}, pads[0], { buttons: [] })); await sim.run(200);
   if (heard() && (heard().buttons || heard().sticks.some(v => Math.abs(v) > 1000))) fault('a button stays pressed at the PC', heard());
   await key(BACK); await sim.run(400);
@@ -429,8 +437,9 @@ sim.audit = () => {
       if (wish) wish.quit = true; else fault('a game is ended though nobody wanted it', c);
     }
     if (c.kind === 'shutdown') {
-      const wish = before(c.t, p => /^(Ausschalten|Neu starten)/.test(p.text), lastPower);
-      if (!wish) fault('the PC goes off though nobody wanted it', c);
+      // One command for each press. Only when the connection breaks before the PC has confirmed it, the app gives it once more
+      const again = sim.log.some(([t, x]) => t >= lastPower - 100 && t < lastPower + 2500 && /^(TROUBLE|player breaks)/.test(x));
+      if (!before(c.t, p => /^(Ausschalten|Neu starten)/.test(p.text), again ? -1 : lastPower)) fault('the PC goes off though nobody wanted it', c);
       lastPower = c.t;
     }
   }

@@ -11,7 +11,7 @@ werden muss. Er steht unten in Abschnitt 7.
 1. Ist Moonlight Plus schon auf dem Fernseher, ist der Entwicklermodus an. Sonst: Apps → App-Einstellungen öffnen, auf der
    Fernbedienung 1 2 3 4 5 drücken (die Zahlen zeigt die Taste 123), den Entwicklermodus einschalten und die Adresse deines PCs
    eintragen. Danach die Einschalttaste halten, bis der Fernseher neu startet. Kurz drücken reicht nicht.
-2. Am PC in Apps2Samsung die Datei `Slipstream-1.0.1.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
+2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.0.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
 3. Hast du die App schon unter ihrem ersten Namen „Mondschein“ installiert, lösche diese am Fernseher. Für ihn sind das zwei
    verschiedene Apps. Kopple den PC in Slipstream neu.
 
@@ -68,6 +68,19 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
 - **Den PC entlastet** eine kleinere Auflösung hier kaum. Dafür muss das Spiel selbst kleiner rechnen, zum Beispiel mit DLSS
   „Performance“. Begrenze es außerdem auf 60 Bilder pro Sekunde, im Spiel selbst oder in seinem NVIDIA-Profil („Maximale
   Bildfrequenz“). Mehr Bilder schickt der PC nicht, sie kosten nur Strom.
+- **Ruckelt es?** Einzelne kleine Ruckler sind normal. Öffne gleich danach das Menü: Oben steht eine halbe Minute lang, woher der
+  letzte kam. Fehlt diese Zeile, hat die App keinen bemerkt. Nach dem Spiel sagt sie, woran es meistens lag.
+  - **„Bild fehlte schon am PC“:** Schalte im Spiel **V-Sync** ein, dann richtet es sich nach dem Bildschirm des PCs. Schafft es die
+    60 Bilder trotzdem nicht ganz, helfen weniger Details oder DLSS „Performance“. Reagiert das Spiel mit V-Sync spürbar träger,
+    schalte es wieder aus.
+  - **„Bild ging unterwegs verloren“** oder **„Bild kam zu spät an“:** Meist war das WLAN kurz gestört. Passiert das oft und
+    hilft eine kleinere Datenmenge, bietet dir die App sie nach dem Spiel an.
+  - **„Fernseher ließ ein Bild aus“:** Meist kannst du dagegen nichts einstellen. Sind die „Zahlen im Bild“ an, schalte sie aus. Kommt
+    es oft vor, hilft mir ein Foto vom Protokoll (Abschnitt 7).
+  - **Gegenprobe:** Starte den Desktop und öffne am PC im Browser `testufo.com` im Vollbild. Gleitet die Figur dort eine Minute lang
+    gleichmäßig, liegt es am Spiel und nicht am Stream.
+- **Reagiert ein Spiel träge?** Damit es nicht ruckelt, hält die App jedes Bild kurz zurück, meist 10 bis 20 Tausendstel Sekunden.
+  Stört dich das, schalte unter Einstellungen → Erweitert „Bilder in gleichem Abstand ausgeben“ aus. Dann ruckelt es aber deutlich öfter.
 - **90 oder 120 Bilder:** Vermutlich zeigt der Fernseher aus einer App nur 60 verschiedene Bilder pro Sekunde, sicher ist das
   nicht. Zum Ausprobieren muss auch der Bildschirm am PC auf 120 Hz stehen. Danach steht unter Einstellungen → „Letztes Spiel“, wie
   viele Bilder der Fernseher ausgelassen hat. Ist es etwa die Hälfte, bleib bei 60, das spart dem PC Arbeit. Bei 90 ruckelt es immer
@@ -162,16 +175,18 @@ Bitte in dieser Reihenfolge. Bei einem Fehler hilft mir ein Foto von **Einstellu
 runter blätterst du darin. Klappt schon das Koppeln nicht, führt auf der ersten Seite der Knopf **Diagnose** dorthin.
 
 1. **Einstellungen → Diagnose → „Fernseher prüfen“.** Warte, bis „Fertig“ dasteht, und fotografiere das Ergebnis.
-2. **Fünf Minuten spielen**, ohne etwas umzustellen. Stimmen Bild, Controller und Vibration? Kommt der Ton gleichzeitig mit dem
-   Bild? Fotografiere danach **Einstellungen → Letztes Spiel** und das Protokoll, auch wenn alles klappt.
-3. **HDR:** Zeigt der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus? Wenn nicht: Einstellungen →
-   Erweitert → „Helligkeitsdaten des PC-Bildschirms mitsenden“ einschalten und nochmal schauen. Hilft es nicht, schalte es wieder aus.
+2. **Fünf Minuten spielen**, ohne in der App etwas umzustellen. Stimmen Bild, Controller und Vibration? Kommt der Ton gleichzeitig
+   mit dem Bild? Öffne dabei einmal kurz die Bildeinstellungen des Fernsehers: Ist der Spielemodus an? Fotografiere danach
+   **Einstellungen → Letztes Spiel** und das Protokoll, auch wenn alles klappt.
+3. **HDR:** Zeigt der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus? Stell dich dann im Spiel vor
+   eine helle Lampe, öffne Menü → „Bild und Ton“ und drücke dreimal auf „Helligkeitsdaten für den Fernseher“. Ändert sich die Lampe,
+   nimm den Wert, der dir am besten gefällt, und sag mir, welcher es ist. Sonst lass es bei „Keine“.
 4. **Home-Taste** drücken, zehn Sekunden warten, die App wieder öffnen. Bist du zurück im Spiel?
-5. **Eine halbe Stunde spielen.** Danach wieder „Letztes Spiel“ fotografieren.
-6. **Reserve beim Ton:** je zehn Minuten mit 15, 25 und 40 ms (Einstellungen → Erweitert). Fotografiere **nach jedem Mal** „Letztes
-   Spiel“, denn das nächste Spiel überschreibt die Zahlen. Stelle danach wieder 25 ms ein.
-7. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen.
-8. **Ausschalten und wecken:** Schalte den PC über das Menü aus, einmal aus The Witcher 3 und einmal aus Cyberpunk heraus. Sieh nach
+5. **Eine halbe Stunde spielen**, ohne dabei die Einstellungen des Fernsehers zu öffnen. Ruckelt es, öffne gleich das Menü und lies oben,
+   woher es kam. Danach wieder „Letztes Spiel“ und das Protokoll fotografieren. Beides zusammen verrät, ob und warum der Fernseher
+   Bilder auslässt.
+6. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen.
+7. **Ausschalten und wecken:** Schalte den PC über das Menü aus, einmal aus The Witcher 3 und einmal aus Cyberpunk heraus. Sieh nach
    zwei Minuten nach, ob er wirklich aus ist. Drücke danach in der App auf ein Spiel: Wacht er auf, und startet es von selbst? Will
    Windows eine PIN, probiere auch das Anmelden vom Sofa aus.
 

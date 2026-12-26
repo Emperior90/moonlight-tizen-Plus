@@ -31,6 +31,7 @@ const CHOICES = {
   codec: ['Codec', [['auto', 'Automatisch', 'Nimmt AV1, wenn PC und Fernseher es können, sonst HEVC'], ['av1', 'AV1', 'Das beste Bild bei gleicher Datenmenge'],
     ['hevc', 'HEVC', 'Fast so gut wie AV1'], ['h264', 'H.264', 'Für alte Grafikkarten. Ohne HDR, ohne 10 Bit und höchstens 1440p']]],
   full: ['Voller Farbbereich', YES_NO],
+  light: ['Helligkeitsdaten für den Fernseher', [[0, 'Keine'], [1000, '1.000 Nits'], [4000, '4.000 Nits']], 'Zum Ausprobieren bei HDR: sagt dem Fernseher, wie hell das Spiel höchstens wird'],
 };
 const sizeName = lines => (lines === 2160 ? '4K' : lines + 'p');
 const formatName = ({ height, fps, codec, tenBit, hdr, full }) => `${sizeName(height)} · ${fps} Bilder/s · ${CODECS[codec]}${tenBit ? ' 10 Bit' : ''}${hdr ? ' HDR' : ''}${full ? ' · voller Farbbereich' : ''}`;
@@ -70,7 +71,7 @@ const troubleOf = {
   closed: () => new Trouble('Der Desktop ließ sich am PC nicht starten', ['Sunshine führt davor einen Befehl aus, und der ist gescheitert. Meistens ist dann am PC noch niemand angemeldet: Melde dich dort einmal an.',
     'Wie es künftig auch vom Sofa aus geht, steht in der Anleitung unter „Zum ersten Mal starten“.']),
   short: () => new Trouble('Das Spiel wurde gleich wieder beendet', 'Der PC hat es geöffnet und sofort wieder geschlossen. Starte es einmal direkt am PC.'),
-  torn: () => new Trouble('Die Verbindung reißt immer wieder ab', ['Am PC läuft das Spiel weiter.', 'Prüfe das WLAN, oder stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein.']),
+  torn: () => new Trouble('Die Verbindung reißt immer wieder ab', ['Am PC läuft das Spiel wahrscheinlich weiter.', 'Prüfe das WLAN, oder stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein.']),
   picture: () => new Trouble('Es kommt kein Bild an', ['Der PC hat das Spiel gestartet, aber seine Bilder erreichen den Fernseher nicht.', 'Oft hilft ein zweiter Versuch. Sonst lässt vielleicht die Firewall am PC Sunshine nicht durch.']),
   weak: () => new Trouble('Das Bild kommt nicht vollständig an', ['Der PC schickt Bilder, aber unterwegs geht so viel verloren, dass keines ganz ankommt.', 'Stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein, oder prüfe das WLAN.']),
   format: text => new Trouble('Der Fernseher nimmt dieses Bildformat nicht an', [`Wähle in den Einstellungen unter „Bild“ ${Settings.all.fps > 60 ? '60 Bilder pro Sekunde, ' : ''}einen anderen Codec oder eine kleinere Auflösung.`, text]),
@@ -203,8 +204,8 @@ class Session {
 
     this.tries = this.since = 0;
     for (;;) {
-      // Nothing starts behind another app
-      if (document.hidden) {
+      // Nothing starts behind another app, also if somebody only looked in while the PC woke up
+      while (document.hidden) {
         if (!await this.returned() || !this.goesOn(await this.wait(this.reach()))) return;
       }
       const end = await this.once(this.running), next = this.judge(end);
@@ -406,7 +407,7 @@ class Session {
         search = search || App.findAgain(pc).then(found => found && (refused = 0));
         if (++refused > (before || this.tries || App.slept ? 20 : 4) && (await search, refused)) throw why;
       }
-      if (!pc.mac && t > 6000) throw troubleOf.silent();
+      if (!pc.mac && t > 6000 && why.reason !== 'socket') throw troubleOf.silent();
       if (t > PC_STARTS) throw why.reason === 'refused' ? why : troubleOf.asleep();
       if (why.reason !== 'refused' && pc.mac) {
         asleep = App.slept = true;  // somebody may leave this start and begin another one just when it wakes up
@@ -428,7 +429,7 @@ class Session {
     const order = {
       formats: this.formats, channels, outputs, hdr: s.hdr, bitrate: s.mbits * 1000, packetSize: 1392, soundMs: 5,
       lead: s.reserve, hold: Math.max(3, s.reserve - 18),
-      even: s.even, colors: 1, fullRange: s.full ? 1 : 0, adapt: s.adapt, skip: s.skip, light: s.light,
+      even: s.even, colors: 1, fullRange: s.full ? 1 : 0, adapt: s.adapt, light: s.light,
     };
     this.begun = performance.now();
     Store.write('playing', { since: Date.now(), starts: true });
@@ -571,11 +572,11 @@ class Session {
     const hosted = both('hostFrames'), watched = both('arriveBytes') * 8;
     this.latest = {
       // A picture that the PC sends again because nothing moves isn't a new one
-      rate: (both('frames') - both('again')) / seconds, skipped: both('skipped'), mbits: both('kilobytes') * 8.192 / 1000 / seconds, lost: both('lost'), dropped: a.dropped + b.dropped,
+      rate: (both('frames') - both('again')) / seconds, skipped: both('skipped') + a.hops + b.hops, mbits: both('kilobytes') * 8.192 / 1000 / seconds, lost: both('lost'), dropped: a.dropped + b.dropped,
       pcMs: hosted ? both('hostTenths') / hosted / 10 : 0, arriveMs: watched ? both('kilobytes') * 8.192 / frames * both('arriveUs') / watched : 0, waitMs: b.picture.waitUs / 1000,
       soundMs: b.sound.leadUs / 1000, repaired: both('repaired'), trip: Atomics.load(this.stream.link, LINK.TRIP), hdr: b.hdr,
     };
-    if (this.numberBox) this.numberBox.textContent = this.describe();
+    if (this.numberBox) this.numberBox.textContent = this.describe(), this.stream.drew = true;
     if (this.menuLine) this.menuLine.textContent = this.shortly();
   }
 
@@ -590,26 +591,26 @@ class Session {
       `PC ${comma(f.pcMs)} ms · Weg ${f.trip} ms · ${f.arriveMs >= 0.05 ? `Bild kommt an in ${comma(f.arriveMs)} ms · ` : ''}Reserve Bild ${comma(f.waitMs, 0)} ms, Ton ${comma(f.soundMs, 0)} ms`;
   }
 
-  // Two lines, and a third one for what isn't as it should be
+  // Two lines, and a third one for the last jerk: whoever opens the menu because of it reads where it came from
   shortly() {
-    const f = this.latest, { order, hdr } = this.stream;
+    const f = this.latest, { order, hdr, jerk } = this.stream, ago = jerk ? Math.round((performance.now() - jerk.at) / 1000) : 99;
     return [this.format(), f && `${f.rate < 2 ? 'Das Bild steht' : comma(f.rate, 0) + ' Bilder/s'} · ${comma(f.mbits, 0)} Mbit/s · PC ${comma(f.pcMs)} ms`,
-      [order.hdr && !hdr && 'HDR ist am PC aus', f && f.lost && 'verloren ' + f.lost].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+      ago < 30 ? `Ruckler vor ${Math.max(1, ago)} s: ${jerk.why}` : order.hdr && !hdr && 'HDR ist am PC aus'].filter(Boolean).join('\n');
   }
 
   // For the log: a line for each of the first ten minutes, then every ten minutes
   minute(second) {
     const { picture, sound, dropped, shown } = second, all = this.sums = this.sums || { n: 0, minutes: 0 };
-    const now = { frames: picture.frames, again: picture.again, lost: picture.lost, skipped: picture.skipped, packets: picture.packets, missing: picture.missing, kilobytes: picture.kilobytes,
-      arriveBytes: picture.arriveBytes, arriveUs: picture.arriveUs, holdUs: picture.holdUs, appendUs: picture.appendUs, late: picture.late, asked: picture.asked, overtaken: picture.overtaken, moves: picture.guardMoves, replaced: sound.replaced, dry: sound.dry, dropped, shown,
+    const now = { frames: picture.frames, again: picture.again, lost: picture.lost, skipped: picture.skipped, packets: picture.packets, missing: picture.missing, kilobytes: picture.kilobytes, gap11: picture.gap11, gap21: picture.gap21, gap37: picture.gap37, gapMore: picture.gapMore,
+      arriveBytes: picture.arriveBytes, arriveUs: picture.arriveUs, holdUs: picture.holdUs, appendUs: picture.appendUs, late: picture.late, hops: picture.hops, crowdedUs: picture.crowdedUs, asked: picture.asked, overtaken: picture.overtaken, moves: picture.guardMoves, replaced: sound.replaced, dry: sound.dry, dropped, shown,
       beats: picture.beats, beatTicks: picture.beatTicks, pictureUs: picture.workUs, soundUs: sound.workUs + sound.appendUs };
     for (const name in now) all[name] = (all[name] || 0) + now[name];
     for (const [name, value] of [['appendMaxUs', picture.appendMaxUs], ['hostMax', picture.hostMax], ['pictureLate', picture.sleptMaxUs], ['soundLate', sound.sleptMaxUs]]) all[name] = Math.max(all[name] || 0, value);
     if (++all.n % 60) return;
     const minutes = ++all.minutes, n = all.frames || 1;
     if (minutes > 10 && minutes % 10) return;
-    Log.say(`Minute ${minutes}: ${all.frames} Bilder, ${all.again} wiederholt, ${all.lost} verloren, PC ließ ${all.skipped} aus, TV ${all.dropped}, zeigte ${all.shown}; Pakete fehlten ${all.missing}, Vollbilder bestellt ${all.asked}${all.asked ? `, das letzte kam nach ${comma(picture.answerUs / 1000, 0)} ms` : ''}${all.overtaken ? `, doppelt oder überholt ${all.overtaken}` : ''}${all.moves ? `, Ausgabe ${all.moves}-mal verschoben` : ''}`);
-    Log.say(`… ${comma(all.kilobytes * 8.192 / 1000 / all.n, 0)} Mbit/s, kamen mit ${comma(all.arriveBytes * 8 / (all.arriveUs || 1), 0)} an, Weg ${Atomics.load(this.stream.link, LINK.TRIP)} ms, Takt ${comma(all.beats * 90000 / (all.beatTicks || 1), 2)}, gehalten ${comma(all.holdUs / n / 1000)} ms, übergeben ${comma(all.appendUs / n / 1000, 2)} bis ${comma(all.appendMaxUs / 1000)} ms, zu spät ${all.late}, ` +
+    Log.say(`Minute ${minutes}: ${all.frames} Bilder, ${all.again} wiederholt, ${all.lost} verloren, PC ließ ${all.skipped} aus, TV ${all.dropped} (ungleiche Übergabe kostet ${comma(all.crowdedUs * this.stream.order.fps / n / 1000)} von 1000), zeigte ${all.shown}; Pakete fehlten ${all.missing}${all.gap11 + all.gap21 + all.gap37 + all.gapMore ? ` (Lücken bis 11: ${all.gap11}, bis 21: ${all.gap21}, bis 37: ${all.gap37}, länger: ${all.gapMore})` : ''}, Vollbilder bestellt ${all.asked}${all.asked ? `, das letzte kam nach ${comma(picture.answerUs / 1000, 0)} ms` : ''}${all.overtaken ? `, doppelt oder überholt ${all.overtaken}` : ''}${all.moves ? `, Ausgabe ${all.moves}-mal verschoben` : ''}${picture.where ? `, sie folgt dem Fernseher (${picture.where})` : ''}`);
+    Log.say(`… ${comma(all.kilobytes * 8.192 / 1000 / all.n, 0)} Mbit/s, kamen mit ${comma(all.arriveBytes * 8 / (all.arriveUs || 1), 0)} an, Weg ${Atomics.load(this.stream.link, LINK.TRIP)} ms, Takt ${comma(all.beats * 90000 / (all.beatTicks || 1), 2)} mit ${all.hops} Lücken, gehalten ${comma(all.holdUs / n / 1000)} ms, Reserve ${comma(picture.waitUs / 1000)} ms, ${picture.drift ? `Uhren ${comma(picture.drift / 10)} ppm auseinander, ` : ''}übergeben ${comma(all.appendUs / n / 1000, 2)} bis ${comma(all.appendMaxUs / 1000)} ms, zu spät ${all.late}, ` +
       `PC bis ${comma(all.hostMax / 10)} ms, Ton ${comma(sound.leadUs / 1000, 0)} ms, ersetzt ${all.replaced}, leer ${all.dry}, Arbeit Bild ${comma(all.pictureUs / 1000 / all.n)} und Ton ${comma(all.soundUs / 1000 / all.n)} ms/s, verschlafen Bild ${comma(all.pictureLate / 1000)} und Ton ${comma(all.soundLate / 1000)} ms, Controller höchstens ${Math.round(this.stream.input.longest)} ms nicht gelesen`);
     this.stream.input.longest = 0;
     this.sums = { n: 0, minutes };
@@ -678,6 +679,7 @@ class Session {
         this.closeMenu();
         if (changed.length) this.stream.end('change');
       }, 'Das Bild ist dafür kurz\u00a0weg. Das\u00a0Spiel\u00a0läuft\u00a0weiter'),
+      this.stream.hdr && pick(CHOICES.light[0], 'Wirkt sofort. Vergleiche an einer hellen Lampe', CHOICES.light[1], wish.light, how => (Settings.set('light', wish.light = how), this.stream.lightUp(how)), '', true),
       entry('back', 'Zurück', () => this.openMain()),
     ];
   }

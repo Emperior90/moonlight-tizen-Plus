@@ -42,12 +42,18 @@ const along = way => `translate3d(${way * LEAN}px,${-way}px,0)`;
 // Rows begin at the cut, so what stands lower begins further left. They all end at the same edge. A list longer than the screen moves
 // to the right on its way up: so that its values stay on the screen, they follow the cut as well, or keep a little space if it is short
 function slant(list) {
-  const rows = [...list.children].filter(one => one.matches('.choice, .row')), ways = rows.map(one => one.offsetTop + one.offsetHeight / 2);
-  const over = Math.max(0, list.scrollHeight - list.parentElement.clientHeight);
-  rows.forEach((one, i) => {
-    one.style.marginLeft = -ways[i] * LEAN + 'px';
-    one.style.setProperty('--off', (over > 400 ? ways[i] : over) * LEAN + 'px');
-  });
+  const rows = [...list.children].filter(one => one.matches('.choice, .row'));
+  // A row that begins further left is wider: its words may need a line less, and then all below it move up. So there is a second look
+  for (let look = 0, before = ''; look < 2; look++) {
+    const ways = rows.map(one => one.offsetTop + one.offsetHeight / 2), now = ways.join();
+    if (now === before) break;
+    before = now;
+    const over = Math.max(0, list.scrollHeight - list.parentElement.clientHeight);
+    rows.forEach((one, i) => {
+      one.style.marginLeft = -ways[i] * LEAN + 'px';
+      one.style.setProperty('--off', (over > 400 ? ways[i] : over) * LEAN + 'px');
+    });
+  }
 }
 
 // Roughly how long a text is in the letters of the headlines, as a multiple of their size. Other scripts come from the fonts of the TV and are wider
@@ -344,7 +350,7 @@ const button = (text, press, { image, kind = '', note } = {}) =>
 
 // A line of the settings. OK turns it on and off, or opens the list of its values. Without a `note` it shows the one of its value.
 // `values`: [[value, text, note, quiet], …], quiet = nothing to notice
-function pick(title, note, values, now, changed, image) {
+function pick(title, note, values, now, changed, image, around) {
   let at = values.find(([value]) => value === now) || values[0];
   const shown = make('span'), show = () => Object.assign(shown, { textContent: at[1], className: at[3] ? 'value quiet' : 'value' });
   const go = to => {
@@ -355,7 +361,7 @@ function pick(title, note, values, now, changed, image) {
   };
   show();
   const words = make('span', { class: 'words' }, title, (note === undefined ? at[2] : note) && make('small', null, note || at[2]));
-  return make('button', { class: 'choice line', press: () => (values.length > 2 ? selection(title, values, at).then(go) : go(values.find(one => one !== at))) },
+  return make('button', { class: 'choice line', press: () => (values.length > 2 && !around ? selection(title, values, at).then(go) : go(values[(values.indexOf(at) + 1) % values.length])) },
     image && icon(image), words, shown);
 }
 const YES_NO = [[false, 'Aus'], [true, 'An']];

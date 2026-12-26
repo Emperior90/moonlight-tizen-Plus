@@ -45,7 +45,7 @@ const imports = memory => {
 serve(imports, async ({ exports, memory }, data) => {
   job = data;
   const at = exports.settings.value, s = data.settings, words = new DataView(memory.buffer);
-  [ipNumber(s.ip), s.port, s.payload, s.codec, Math.round(1e6 / s.fps), s.canSkip, s.even, s.ping.length + 4, s.light ? 1 : 0]
+  [ipNumber(s.ip), s.port, s.payload, s.codec, s.fps, s.canSkip, s.even, s.ping.length + 4, s.light ? 1 : 0]
     .forEach((v, i) => words.setUint32(at + 4 * i, v, true));
   new Uint8Array(memory.buffer).set(s.ping, at + 36);
   if (s.light) s.light.forEach((v, i) => words.setUint16(at + 56 + 2 * i, v, true));
@@ -53,7 +53,7 @@ serve(imports, async ({ exports, memory }, data) => {
   const result = exports.start();
   if (result < 0) throw new Error(`Kein Netzwerkanschluss für das Bild (${result}, ${numberAt(memory, exports.netError)})`);
   postMessage({ kind: 'running', buffer: memory.buffer, room: numberAt(memory, exports.room),
-    figures: exports.figures.value, command: exports.command.value, leftOutByTv: exports.leftOutByTv.value, light: at + 32 });
+    figures: exports.figures.value, command: exports.command.value, leftOutByTv: exports.leftOutByTv.value, tvTick: exports.tvTick.value, light: at + 32 });
   while (exports.run(8)) await breathe();
   postMessage({ kind: 'end' });
 });

@@ -189,8 +189,9 @@ const keyboardKey = (code, modifiers, down) => message(down ? 3 : 4, 6, view => 
 const typedText = part => message(0x17, part.length, (view, bytes) => bytes.set(part, 8));
 
 const MENU_HOLD = 1000, TOGETHER = 100, CALM_AFTER = 10000, REPEAT = 100, GONE_AFTER = 4000;
-// Milliseconds between two looks at the controllers. Waking up is what costs the TV, not the look
-const LOOK = { PLAY: 5, CALM: 20, NOTHING: 50, MENU: 100 };
+// Milliseconds between two looks at the controllers. Waking up is what costs the TV, not the look, and while a button is held the browser wakes
+// three more of its threads at every look. A usual controller speaks every 8 ms
+const LOOK = { PLAY: 8, CALM: 20, NOTHING: 50, MENU: 100 };
 const BOTH = BUTTON.SELECT | BUTTON.START;
 const busy = ({ buttons, left, right, sticks }) => buttons || left || right || sticks.some(value => Math.abs(value) > 4000);
 
@@ -282,7 +283,7 @@ class Input {
       this.changed = t;
     }
     for (const place of found) {
-      if (!this.known[place.number] && !this.welcome(place, present)) return;
+      if (!this.known[place.number] && !this.welcome(place)) return;
     }
 
     const elapsed = Math.min(t - this.last, 50);
@@ -323,7 +324,7 @@ class Input {
   }
 
   // A controller the PC doesn't know yet
-  welcome(place, present) {
+  welcome(place) {
     const abilities = (place.pad.buttons.length > 7 ? 1 : 0) | (this.rumble.can(place.pad) ? 2 : 0);
     const buttons = ORDER.slice(0, place.pad.buttons.length).reduce((all, one) => all | one, place.pad.buttons.length > 17 ? place.extra : 0);
     if (!this.send(CONTROLLER + place.number, padArrives(place.number, this.family || place.family, abilities, buttons))) return false;

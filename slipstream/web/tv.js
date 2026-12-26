@@ -134,11 +134,12 @@ function serve(more, work) {
   };
 }
 
-// A moment on the clock of the page, in the numbers of performance.now() in this worker. The page sends { moment, sent } with
-// performance.timeOrigin added. Should the clock of the TV have been set in between, the message counts as instant.
+// A moment on the clock of the page, in the numbers of performance.now() in this worker. The page sends { moment, sent } in the numbers
+// of Date.now(), which are the same everywhere: performance.timeOrigin isn't once the clock of the TV was set. A worker may read this
+// seconds later (see Helper in pc.js). Should the clock have been set in between, the message counts as instant.
 function fromPage({ moment, sent }) {
-  const delay = performance.timeOrigin + performance.now() - sent;
-  return performance.now() - (delay >= 0 && delay < 1000 ? delay : 0) - (sent - moment);
+  const delay = Date.now() - sent;
+  return performance.now() - (delay >= 0 && delay < 10000 ? delay : 0) - (sent - moment);
 }
 
 const ipNumber = text => text.split('.').reduce((n, part, i) => n + part * 2 ** (8 * i), 0) >>> 0;

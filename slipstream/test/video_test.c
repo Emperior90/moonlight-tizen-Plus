@@ -72,21 +72,22 @@ double now_ms(void) { return T; }
 int net_create(int a, int b, int c) { (void)a; (void)b; (void)c; return 5; } int net_bind(int a, const void* b, int c) { (void)a; (void)b; (void)c; return 0; } int net_connect(int a, const void* b, int c) { (void)a; (void)b; (void)c; return 0; } int net_close(int a) { (void)a; return 0; } int net_set(int a, int b, int c, const void* d, int e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; } int net_get(int a, int b, int c, void* d, int e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; }
 void native_rest(double ms) { T += ms + 0.05; }
 int net_poll(void* f, int c, int ms) { (void)c; struct { int fd; short e, r; }* p = f; double end = T + ms; world(); while (qh == qt && nextFrame < end && (int)frameNo < framesTotal) { T = nextFrame > T ? nextFrame : T; world(); } if (qh != qt && q[qh % QUEUE]->at <= end) { if (q[qh % QUEUE]->at > T) T = q[qh % QUEUE]->at; T += 0.03; p->r = 1; return 1; } T = end; return 0; }
-void event(int k, int a, int b) { if (k == EV_KEY) { keyAsked++; pendingKey = 1; requestAt = T + 3 + 8; } else if (k == EV_LOST) { lostAsked++; if (askN < 64) asks[askN].at = T + 3 + 8, asks[askN++].from = (u32)a; (void)b; } }
+void event(int k, int a, int b) { if (k == EV_KEY) { keyAsked++; pendingKey = 1; requestAt = T + 3 + 8; } else if (k == EV_LOST) { lostAsked++; if (!settings.canSkip) { pendingKey = 1; requestAt = T + 3 + 8; } else if (askN < 64) asks[askN].at = T + 3 + 8, asks[askN++].from = (u32)a; (void)b; } }
 // Single cases: small frames that carry nothing but their number, and a player that refuses some of them
-static int single, handed; static u32 list[64]; static int answers[64];  // answers[n]: with what frame n is refused, and in the tens how often
+static int single, handed; static u32 list[64], missed; static int answers[64];  // answers[n]: with what frame n is refused, and in the tens how often
 static void part(u32 f, int i, int count, int kind, int end) {
-  Packet* p = calloc(1, sizeof *p); Head h = {0}; h.rtp = 0x90; h.sequence = swap16((u16)seq++); h.timestamp = swap32(f * 1500); h.frame = f; h.fec = (u32)i << 12 | (u32)count << 22;
+  Packet* p = calloc(1, sizeof *p); Head h = {0}; h.rtp = 0x90; h.sequence = swap16((u16)seq++); h.timestamp = swap32((f + missed) * 1500); h.frame = f; h.fec = (u32)i << 12 | (u32)count << 22;
   u8 first[12] = {1, 40, 0, (u8)kind, (u8)end, (u8)(end >> 8), 0, 0, (u8)f, 0, 0, 0};
   memcpy(p->d, &h, HEAD); if (!i) memcpy(p->d + HEAD, first, 12); p->n = HEAD + P; p->at = T; push(p);
 }
 static void whole(u32 f, int kind) { for (int i = 0; i < 3; i++) part(f, i, 3, kind, 100); }
+static void torn(u32 f, int without, int kind) { for (int i = 0; i < 3; i++) if (i == without) seq++; else part(f, i, 3, kind, 100); run(1); T += 17; }
 static int judge(const char* name, int n, const u32* wish) {
   int ok = handed == n; for (int i = 0; i < n && ok; i++) ok = list[i] == wish[i];
   printf("%s %s: handed over", ok ? "ok  " : "BAD ", name); for (int i = 0; i < handed; i++) printf(" %u", list[i]); printf(", lost %u, left %u, refused %u\n", figures.lost, figures.left, figures.refused);
   return !ok;
 }
-static void fresh(int skip) { settings = (Settings){.payload = P, .codec = AV1, .frameUs = 16667, .canSkip = (u32)skip, .pace = 1, .pingLength = 20, .hdr = 1}; T = 1000; seq = 0; handed = 0; memset(answers, 0, sizeof answers); command = 0; start(); }
+static void fresh(int skip) { settings = (Settings){.payload = P, .codec = AV1, .fps = 60, .canSkip = (u32)skip, .pace = 1, .pingLength = 20, .hdr = 1}; T = 1000; seq = 0; handed = 0; memset(answers, 0, sizeof answers); command = 0; start(); }
 static int cases(void) {
   int bad = 0; single = 1; framesTotal = 0;
   fresh(0); whole(1, 2); run(1); whole(2, 1); run(1); whole(3, 1); run(1); whole(4, 1); part(5, 0, 3, 1, 100); seq++; part(5, 2, 3, 1, 100); run(8);
@@ -97,6 +98,26 @@ static int cases(void) {
   bad |= judge("a player that lost its state gets a keyframe", 3, (u32[]){1, 2, 7});
   fresh(0); part(1, 0, 1, 2, 3); run(3); whole(2, 2); run(3);
   bad |= judge("a frame that claims to have 3 bytes", 1, (u32[]){2});
+  fresh(1); for (u32 f = 1; f < 9; f++) { missed = f > 3; if (f != 6) whole(f, f == 1 ? 2 : f == 7 ? 5 : 1); T += 16.7; run(3); } run(8);
+  bad |= judge("a picture that the PC missed is a gap, one that got lost isn't", 7, (u32[]){1, 2, 3, 4, 5, 7, 8}) || figures.hops != 1 && printf("BAD  %u gaps\n", figures.hops);
+  // Frame 2 is lost: one request. 3 and 4 are no answer, though 4 could be one by its number: gaps in them ask for nothing. The answer is 5, and it gets lost
+  // as well: the second request goes out at once, and it is the other kind, for a full picture in place of the next one
+  fresh(0); whole(1, 2); run(1); T += 17; keyAsked = lostAsked = 0; torn(2, 1, 1); torn(3, 1, 1); torn(4, 1, 1);
+  if (figures.asked != 1) bad = 1, printf("BAD  %u requests before the answer\n", figures.asked);
+  torn(5, 1, 2); if (keyAsked != 1 || lostAsked != 1) bad = 1, printf("BAD  the lost answer: %d requests for a keyframe, %d for one in place\n", keyAsked, lostAsked);
+  seq += 30; whole(6, 2); run(8); T += 17; if (answerMs != 80) bad = 1, printf("BAD  a second answer says nothing about how long the PC takes: %.0f ms\n", answerMs);
+  // The next loss begins anew, with the quick kind, and its answer tells how long the PC takes
+  torn(7, 1, 1); if (keyAsked != 2 || lostAsked != 1) bad = 1, printf("BAD  the next loss: %d requests for a keyframe, %d for one in place\n", keyAsked, lostAsked);
+  whole(8, 2); run(8); if (answerMs > 40) bad = 1, printf("BAD  the answer took %.0f ms\n", answerMs);
+  bad |= judge("a request whose answer gets lost goes out again at once", 3, (u32[]){1, 6, 8});
+  if (figures.gaps[0] != 5 || figures.gaps[1] || figures.gaps[2] != 1 || figures.gaps[3]) bad = 1, printf("BAD  the lengths of the gaps: %u %u %u %u\n", figures.gaps[0], figures.gaps[1], figures.gaps[2], figures.gaps[3]);
+  // An answer that took longer than the patience tells it as well. So the next loss that takes as long costs one request, not two or three
+  fresh(0); whole(1, 2); run(1); T += 17; u32 before = 0;
+  for (u32 f = 2; f < 14; f++) { if (f == 8) before = figures.asked; if (f == 2 || f == 8) torn(f, 1, 1); else whole(f, f == 7 || f == 13 ? 2 : 1), run(1), T += 16.7; }
+  run(8); if (figures.asked - before != 1) bad = 1, printf("BAD  %u requests, although the PC is known to take %.0f ms\n", figures.asked - before, answerMs);
+  // Without its first packet nobody knows what a frame was. Then its number counts
+  fresh(0); whole(1, 2); run(1); T += 17; torn(2, 1, 1); torn(3, 0, 1); const u32 early = figures.asked; torn(4, 0, 2); const u32 late = figures.asked; whole(5, 2); run(8);
+  bad |= judge("… also when only its number tells that it was the answer", 2, (u32[]){1, 5}) || early != 1 && printf("BAD  %u requests too early\n", early - 1) || late != 2 && printf("BAD  %u requests in all\n", late);
   return bad;
 }
 int append(const void* data, int n, int key, double pts, double dur) {
@@ -121,10 +142,10 @@ int main(int c, char** v) {
   if (c > 1) rng ^= (u64)atoi(v[1]) * 0x9E3779B97F4A7C15ull; framesTotal = c > 2 ? atoi(v[2]) : 1200; lossRate = c > 3 ? (u32)atoi(v[3]) : 0; burst = c > 4 ? (u32)atoi(v[4]) : 1; swapRate = c > 5 ? (u32)atoi(v[5]) : 0; mode = c > 6 ? (u32)atoi(v[6]) : 0; if (c > 7) P = atoi(v[7]) - 16; if (c > 8) FEC = atoi(v[8]);
   if (c > 1 && atoi(v[1]) < 0) return cases();
   reed_solomon_init(); nextFrame = T + 30;
-  settings = (Settings){.payload = c > 9 ? atoi(v[9]) - 16 : P, .codec = AV1, .frameUs = 16667, .canSkip = !(mode & 2), .pace = 1, .pingLength = 20, .hdr = 1, .light = {34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450, 1000, 10, 1000, 400}}; full = mode & 4;
+  settings = (Settings){.payload = c > 9 ? atoi(v[9]) - 16 : P, .codec = AV1, .fps = 60, .canSkip = !(mode & 2), .pace = 1, .pingLength = 20, .hdr = 1, .light = {34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450, 1000, 10, 1000, 400}}; full = mode & 4;
   if (start()) return printf("start failed\n"), 1;
   double begin_ = T; while (lastGood < (u32)framesTotal && T < begin_ + framesTotal * 16.7 + 3000) { run(50); if (qh == qt && (int)frameNo >= framesTotal) break; } for (int i = 0; i < 20; i++) run(5);
-  u32 g = figures.frames, sum = g + figures.lost + figures.left + figures.refused + figures.skipped;
+  u32 g = figures.frames, sum = g + figures.lost + figures.left + figures.refused + figures.skipped + !!filling;  // nothing follows the last one: with a gap it waits for ever
   printf("seed %s: made %u gave %d bad %d | lost %u left %u refused %u keys %u skips %u | packets %u missing %u repaired %u | asked lost %d key %d | hold %.2f ms spread %.2f late %u | per frame: calls %.0f sleeps %.1f polls %.1f\n", c > 1 ? v[1] : "0", frameNo, gaveCount, badCount, figures.lost, figures.left, figures.refused, figures.keys, figures.skips, figures.packets, figures.missing, figures.repaired, lostAsked, keyAsked, g ? figures.holdUs / 1000.0 / g : 0, figures.spreadUs / 1000.0, figures.late, figures.calls / (double)frameNo, figures.sleeps / (double)frameNo, figures.polls / (double)frameNo);
   if (mode & 8) printf("  left out by the PC %u of %u, sent again %u of %u, out of order %u\n", figures.skipped, skippedMade, figures.again, sameMade, figures.overtaken);
   if ((mode & 8) && !lossRate && !figures.overtaken && (figures.skipped != skippedMade || figures.lost)) { printf("  took frames that the PC left out for lost ones\n"); return 3; }

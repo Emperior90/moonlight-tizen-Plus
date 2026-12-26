@@ -32,7 +32,7 @@ function world() {
   w.pass = ms => {
     const got = [];
     for (const end = w.now + ms; w.now < end;) {
-      w.now += 5;
+      w.now += 1;
       w.timers.forEach(timer => {
         const f = timer.f;
         if (f && timer.at <= w.now) timer.f = null, f();
@@ -86,7 +86,7 @@ const tests = {
   'a controller arrives, moves and leaves'() {
     const w = world(), { BUTTON } = w;
     w.pad(1);
-    let got = w.pass(5);
+    let got = w.pass(8);
     assert.deepEqual(got.map(m => m.kind), [0x55000004, 0x0c]);
     assert.deepEqual([got[0].number, got[0].family, got[0].abilities, got[0].channel, got[0].buttons], [1, 1, 3, 0x11, 0x20f7ff]);
     assert.deepEqual([got[1].number, got[1].present, got[1].buttons], [1, 2, 0]);
@@ -94,7 +94,7 @@ const tests = {
     w.hold(1, A, PS, SHARE);
     w.pads[1].axes = [1, -1, -0.5, 0.25];
     w.pads[1].buttons[7] = { pressed: true, value: 0.5 };
-    got = w.pass(5);
+    got = w.pass(8);
     assert.equal(got.length, 1);
     assert.equal(got[0].buttons, BUTTON.A | BUTTON.HOME | BUTTON.SHARE);
     assert.deepEqual([got[0].left, got[0].right, got[0].sticks.join()], [0, 128, '32767,32767,-16383,-8192']);
@@ -111,7 +111,7 @@ const tests = {
     const pad = w.pad(0);
     w.pass(10);
     w.hold(0, A);
-    assert.equal(w.pass(5)[0].buttons, w.BUTTON.A);
+    assert.equal(w.pass(8)[0].buttons, w.BUTTON.A);
     w.pads[0] = null;
     assert.deepEqual(w.pass(2000).map(m => [m.kind, m.present, m.buttons]), [[0x0c, 1, 0]]);
     // Back again: no new arrival, and it goes on where it was
@@ -163,13 +163,13 @@ const tests = {
     w.pads[0].axes = [0.0015, NaN, undefined, 0];
     assert.equal(w.pass(1000).length, 0);
     w.pads[0].axes = [0.5, NaN, 0, 3];
-    assert.deepEqual(w.pass(5).map(m => m.sticks.join()), ['16384,0,0,-32767']);
+    assert.deepEqual(w.pass(8).map(m => m.sticks.join()), ['16384,0,0,-32767']);
     w.pads[0].axes = [0.0001, NaN, 0, 0];
-    assert.deepEqual(w.pass(5).map(m => m.sticks.join()), ['3,0,0,0']);
+    assert.deepEqual(w.pass(8).map(m => m.sticks.join()), ['3,0,0,0']);
     w.pads[0].axes = [0, 0, 0, 0];
-    assert.deepEqual(w.pass(5).map(m => m.sticks.join()), ['0,0,0,0']);
+    assert.deepEqual(w.pass(8).map(m => m.sticks.join()), ['0,0,0,0']);
     w.pads[0].buttons[7].value = 1.2;
-    assert.deepEqual(w.pass(5).map(m => [m.left, m.right]), [[0, 255]]);
+    assert.deepEqual(w.pass(8).map(m => [m.left, m.right]), [[0, 255]]);
   },
   'what chose the game is not meant for it'() {
     const w = world();
@@ -177,9 +177,9 @@ const tests = {
     w.hold(0, A);
     assert.deepEqual(w.pass(500).map(m => [m.kind, m.buttons]), [[0x55000004, 0x20f7ff], [0x0c, 0]]);
     w.hold(0);
-    w.pass(5);
+    w.pass(8);
     w.hold(0, A);
-    assert.equal(w.pass(5)[0].buttons, w.BUTTON.A);
+    assert.equal(w.pass(8)[0].buttons, w.BUTTON.A);
   },
   'another controller at the same place'() {
     const w = world();
@@ -190,7 +190,7 @@ const tests = {
     assert.deepEqual(got.map(m => m.kind), [0x0c, 0x55000004, 0x0c]);
     assert.equal(got[1].family, 2);
     w.hold(0, SHARE);
-    assert.equal(w.pass(5)[0].buttons, w.BUTTON.TOUCHPAD);
+    assert.equal(w.pass(8)[0].buttons, w.BUTTON.TOUCHPAD);
   },
   'START and SELECT alone, short and long'() {
     for (const [button, flag] of [[START, 'START'], [SELECT, 'SELECT']]) {
@@ -219,7 +219,7 @@ const tests = {
     w.hold(0, SELECT);
     w.pass(20);
     w.hold(0, SELECT, A);
-    assert.equal(w.pass(5)[0].buttons, w.BUTTON.SELECT | w.BUTTON.A);
+    assert.equal(w.pass(8)[0].buttons, w.BUTTON.SELECT | w.BUTTON.A);
   },
   'both for a second open the menu, the game notices nothing'() {
     const w = world();
@@ -241,7 +241,7 @@ const tests = {
     w.hold(0);
     w.pass(10);
     w.hold(0, A);
-    assert.equal(w.pass(5)[0].buttons, w.BUTTON.A);
+    assert.equal(w.pass(8)[0].buttons, w.BUTTON.A);
     assert.equal(w.heard.length, 1);
   },
   'both for a short time go to the game'() {
@@ -262,7 +262,7 @@ const tests = {
     w.pass(1000);
     assert(w.repeats >= 9 && w.repeats <= 10, w.repeats);
     w.hold(0);
-    w.pass(5);
+    w.pass(8);
     w.repeats = 0;
     w.pass(1000);
     assert.equal(w.repeats, 0);
@@ -291,7 +291,7 @@ const tests = {
     w.pad(0);
     w.pass(10);
     w.hold(0, A);
-    assert.deepEqual(w.pass(5).map(m => m.kind), [0x0c]);
+    assert.deepEqual(w.pass(8).map(m => m.kind), [0x0c]);
     key('keydown', 'Enter', 13);
     key('keyup', 'Enter', 13);
     assert.equal(w.take().length, 0);
@@ -352,7 +352,7 @@ const tests = {
     const press = (i, buttons, pulls = {}) => {
       w.hold(i, ...buttons);
       for (const [n, value] of Object.entries(pulls)) w.pads[i].buttons[n] = { pressed: value > 0.5, value };
-      const got = states(w.pass(5)), last = got[got.length - 1];
+      const got = states(w.pass(8)), last = got[got.length - 1];
       w.hold(i);
       w.pass(300);
       return last && [last.buttons, last.left, last.right];
@@ -396,7 +396,7 @@ const tests = {
     w.input.own = { [id]: { sticks: [[at(0.1), at(-0.7), at(0.9)], [at(-0.05), at(-1), at(0.8)], [0, -32767, 32767], [0, -32767, 32767]] } };
     w.pad(0);
     w.pass(10);
-    const move = (...axes) => (w.pads[0].axes = axes, states(w.pass(5)).pop().sticks), near = (got, want) => got.forEach((value, i) => assert.ok(Math.abs(value - at(want[i])) < 40, got + ' instead of ' + want.map(at)));
+    const move = (...axes) => (w.pads[0].axes = axes, states(w.pass(8)).pop().sticks), near = (got, want) => got.forEach((value, i) => assert.ok(Math.abs(value - at(want[i])) < 40, got + ' instead of ' + want.map(at)));
     near(move(0.1, 0.05, 0, 0), [0, 0, 0, 0]);
     near(move(0.9, -0.8, 1, -1), [1, 1, 1, 1]);
     near(move(1, -1, 0.5, 0), [1, 1, 0.5, 0]);  // further than ever measured: still the end
@@ -452,7 +452,7 @@ const tests = {
     w.hold(0);
     w.pass(10);
     w.hold(0, B);
-    assert.equal(w.pass(5)[0].buttons, w.BUTTON.B);
+    assert.equal(w.pass(8)[0].buttons, w.BUTTON.B);
     assert.deepEqual(w.heard, [['mouse', true], ['mouse', false]]);
   },
   'nobody touches anything: fewer looks, and the first press still arrives'() {
@@ -464,17 +464,17 @@ const tests = {
     assert.equal(during(1000), 20);  // no controller at all
     w.pad(0);
     w.pass(50);
-    assert.equal(during(9000), 1800);
+    assert.equal(during(9000), 1125);
     w.pass(2000);
     assert.equal(during(1000), 50);
     w.hold(0, A);
     assert.equal(w.pass(20).length, 1);
-    assert.equal(during(1000), 200);
+    assert.equal(during(1000), 125);
     w.input.pause(true);
     w.pass(100);
     assert.equal(during(1000), 0);  // the menu looks itself
     w.input.pause(false);
-    assert.equal(during(1000), 200);
+    assert.equal(during(1000), 125);
   },
   'a full queue loses nothing'() {
     const w = world();

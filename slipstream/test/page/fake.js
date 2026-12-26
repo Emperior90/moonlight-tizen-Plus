@@ -28,10 +28,10 @@ URL.createObjectURL = o => (o instanceof Source ? (pending = o, 'blob:fake') : r
 const VP = HTMLMediaElement.prototype;
 Object.defineProperty(VP, 'src', { set(v) { this.source = pending; if (pending) pending.attach(); }, get() { return ''; }, configurable: true });
 VP.play = () => Promise.resolve(); VP.load = () => {}; VP.pause = () => {};
-HTMLVideoElement.prototype.getVideoPlaybackQuality = function () { return { totalVideoFrames: this.source ? this.source.shown : 0, droppedVideoFrames: 0 }; };
+HTMLVideoElement.prototype.getVideoPlaybackQuality = function () { return { totalVideoFrames: this.source ? this.source.shown : 0, droppedVideoFrames: this.source ? this.source.dropped || 0 : 0 }; };
 const player = () => sim.players[sim.players.length - 1];
 window.Worker = class {
-  constructor(file) { this.file = file; this.timers = []; if (file === 'host.js') this.queue = Promise.resolve(); }
+  constructor(file) { this.file = file; this.timers = []; (sim.workers = sim.workers || []).push(this); if (file === 'host.js') this.queue = Promise.resolve(); }
   say(data, ms = 0) { this.timers.push(setTimeout(() => !this.dead && this.onmessage && this.onmessage({ data }), ms)); }
   every(f, ms) { const t = setInterval(() => this.dead ? clearInterval(t) : f(), ms); this.timers.push(t); }
   terminate() { this.dead = true; this.timers.forEach(t => (clearTimeout(t), clearInterval(t))); }
@@ -40,7 +40,9 @@ window.Worker = class {
     if (d.module && sim.deaf && sim.deaf[this.file] && sim.deaf[this.file]-- > 0) return void (this.dumb = true);
     if (this.dumb) return;
     if (d.module && !(d.memory instanceof WebAssembly.Memory)) return this.say({ kind: 'unprepared', text: 'no memory' });  // like the real ones
-    if (d.module) return this.say({ kind: 'prepared', way: 'direct', report: ['direct: ok'] }, sim.readyMs || 20);
+    if (d.module) return this.say({ kind: 'prepared', way: 'direct', report: ['direct: ok'] }, (sim.readyMs && (sim.readyMs[this.file] || +sim.readyMs)) || 20);
+    (this.jobs = this.jobs || []).push(d);
+    if (sim.begins && sim.begins[this.file]) return void this.timers.push(setTimeout(() => this[this.file.slice(0, -3)](d), sim.begins[this.file]));
     this[this.file.slice(0, -3)](d);
   }
   host({ id, task, resume, app, pc, patience }) {
@@ -60,14 +62,14 @@ window.Worker = class {
     note('control job', hid ? 'WHILE HIDDEN' : ''); sim.streams++;
     if (sim.control.hang) return;
     if (performance.now() < (sim.pendingUntil || 0)) return note('PC still holds the first start: wrong key'), this.say({ kind: 'error', step: 'OPTIONS', reason: 'key', text: 'OPTIONS: key' }, 60);
-    this.say({ kind: 'arranged', video: { port: 1, ping: 'a' }, audio: { port: 2, ping: 'a' }, canSkip: false }, 40);
+    this.say({ kind: 'arranged', video: { port: 1, ping: 'a' }, audio: { port: 2, ping: 'a' } }, 40);
     this.say({ kind: 'connected' }, 50); this.say({ kind: 'hdr', on: true, light: [] }, 55);
     sim.link = link; sim.say = m => this.say(m); let n = 0;
     this.every(() => { if (!sim.control.silent) Atomics.store(link, LINK.HEARD, ++n); Atomics.store(link, LINK.READ, Atomics.load(link, LINK.WRITTEN)); if (!sim.control.holds) Atomics.store(link, LINK.THERE, Atomics.load(link, LINK.READ)); if (Atomics.load(link, LINK.STOP) && !this.bye) this.bye = true, this.say({ kind: 'end', reason: 'app', code: 0 }); }, 20);
   }
   core(names, step) {
     const w = new Int32Array(new SharedArrayBuffer(4096)), at = 100; const add = (n, v = 1) => { w[at + names.indexOf(n)] += v; };
-    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, light: 800 });
+    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, light: 800 });
     this.every(() => { if (w[0] & 1 && !this.bye && sim.hangs !== this.file) this.bye = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = false, Atomics.and(w, 0, ~2); if (!this.bye) step(add); }, 16);
   }
   video() {

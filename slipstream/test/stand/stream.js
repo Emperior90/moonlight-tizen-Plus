@@ -8,7 +8,7 @@ const stand = require('./stand'), { host, paired } = require('./pair');
 const FIGURES = ['frames', 'keys', 'skips', 'lost', 'left', 'refused', 'packets', 'missing', 'repaired', 'kilobytes', 'arriveUs',
   'arriveBytes', 'hostTenths', 'hostFrames', 'hostMax', 'holdUs', 'appendUs', 'repairUs', 'appendMaxUs', 'repairMaxUs', 'late', 'calls',
   'sleeps', 'polls', 'guardMoves', 'waitUs', 'spreadUs', 'lastFrame', 'asked', 'strange', 'skipped', 'again', 'overtaken', 'beats',
-  'beatTicks', 'answerUs', 'workUs'];
+  'beatTicks', 'answerUs', 'workUs', 'sleptMaxUs', 'where', 'gaveAt', 'gaveBytes', 'crowdedUs', 'place', 'hops', 'gap11', 'gap21', 'gap37', 'gapMore', 'drift'];
 const SOUND = ['packets', 'repaired', 'replaced', 'late', 'left', 'silent', 'dry', 'appends', 'refused', 'workUs', 'appendUs', 'appendMaxUs', 'wakes', 'bent', 'leadUs', 'spareUs', 'strange', 'size'];
 const [seconds = 5, codec = 0, width = 1280, height = 720, fps = 60, bitrate = 20000, channels = 2] = process.argv.slice(2).map(Number);
 const since = performance.now(), at = () => ((performance.now() - since) / 1000).toFixed(3);
@@ -53,11 +53,11 @@ const say = (...what) => console.log(at(), ...what);
       say('sound:', m.kind, m.text || '');
     }, __dirname + '/track.js', more, used.audio);
     const control = stand.start('control.js', m => {
-      say('connection:', m.kind, m.kind === 'arranged' ? `video ${m.video.port} audio ${m.audio.port} skip ${m.canSkip} sound ${m.sound}` : JSON.stringify(m).slice(0, 200));
+      say('connection:', m.kind, m.kind === 'arranged' ? `video ${m.video.port} audio ${m.audio.port} sound ${m.sound}` : JSON.stringify(m).slice(0, 200));
       if (m.kind === 'arranged') {
         video.postMessage({
           session, link, zero: zero(), trackId: 1,
-          settings: { ip: pc.ip, port: m.video.port, payload: order.packetSize - 16, codec, fps, canSkip: m.canSkip ? 1 : 0, even: 1, ping: Buffer.from(m.video.ping, 'latin1') },
+          settings: { ip: pc.ip, port: m.video.port, payload: order.packetSize - 16, codec, fps, canSkip: 0, even: 1, ping: Buffer.from(m.video.ping, 'latin1') },
         });
         audio.postMessage({
           session, zero: zero(), trackId: 2,

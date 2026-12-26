@@ -64,8 +64,7 @@ function handshake(module, memory, order, link) {
   // What the PC demands and we don't offer
   const secrecy = number('x-ss-general.encryptionRequested');
   if (secrecy & 2) throw new Failure('SETUP', 'encryption');
-  const has = { hevc: /sprop-parameter-sets=AAAAAU/.test(offer), av1: /AV1\/90000/.test(offer), skip: number('x-nv-video[0].refPicInvalidation') > 0 };
-  const skip = has.skip && !!order.skip;
+  const has = { hevc: /sprop-parameter-sets=AAAAAU/.test(offer), av1: /AV1\/90000/.test(offer) };
   if (order.codec === 2 && !has.av1 || order.codec === 1 && !has.hevc) throw new Failure('SETUP', 'codec');
 
   const rate = String(Math.min(100000, Math.floor(order.bitrate * 0.8)));
@@ -97,7 +96,7 @@ function handshake(module, memory, order, link) {
     'x-nv-clientSupportHevc': order.codec === 1 ? 1 : 0,
     'x-nv-vqos[0].bitStreamFormat': order.codec,
     'x-nv-video[0].dynamicRangeMode': order.tenBit ? 1 : 0,
-    'x-nv-video[0].maxNumReferenceFrames': skip ? 0 : 1,
+    'x-nv-video[0].maxNumReferenceFrames': 1,             // with more of them the PC would repair a loss a picture later, and need more memory
     'x-nv-video[0].encoderCscMode': order.colors << 1 | order.fullRange,
     'x-nv-audio.surround.numChannels': order.channels,
     'x-nv-audio.surround.channelMask': { 2: 0x3, 6: 0x3f, 8: 0x63f }[order.channels],
@@ -114,7 +113,7 @@ function handshake(module, memory, order, link) {
     if (!['silent', 'broken'].includes(e.reason)) throw e;
   }
   // The PC has started its side and waits for our first packets
-  postMessage({ kind: 'arranged', video, audio, canSkip: skip, soundSecret: !!(secrecy & 4),
+  postMessage({ kind: 'arranged', video, audio, soundSecret: !!(secrecy & 4),
     sound: (offer.match(/surround-params=(\d+)/g) || []).map(line => line.slice(16)) });
   try {
     ask('PLAY', '/', []);
@@ -134,7 +133,7 @@ async function carry(module, memory, link) {
 
   const receive = length => {
     const kind = view.getUint16(inbox, true), at = inbox + 2, n = length - 2;
-    const u16 = i => view.getUint16(at + i, true), i16 = i => view.getInt16(at + i, true);
+    const u16 = i => view.getUint16(at + i, true);
     if (kind === MESSAGE.END) {
       reason = 'pc';
       code = n >= 4 ? view.getUint32(at) : n >= 2 ? u16(0) : 0;

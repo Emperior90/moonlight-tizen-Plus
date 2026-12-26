@@ -111,8 +111,8 @@ const request = (ip, secure, timeout, connect, work) => new Promise((done, broke
       const result = typeof answer === 'function' ? answer() : answer;
       free();
       if (!pc.up) return;  // the answer gets lost; the limit ends it
+      if (result === 'lost') return sim.net ? end(broken, new Failure('broken', 'broken -80')) : undefined;
       if (!sim.net) { const again = () => { if (over || !pc.up) return; sim.net ? result instanceof Failure ? end(broken, result) : end(done, result) : later(700, again); }; return later(700, again); }  // TCP sends it again until it arrives
-      if (result === 'lost') return end(broken, new Failure('broken', 'broken -80'));
       result instanceof Failure ? end(broken, result) : end(done, result);
     });
   });
@@ -315,7 +315,7 @@ window.Worker = class {
       if (this.dead) return;
       if (!pc.up || !sim.net || Atomics.load(link, LINK.STOP)) return this.say({ kind: Atomics.load(link, LINK.STOP) ? 'end' : 'error', step: 'PLAY', reason: Atomics.load(link, LINK.STOP) ? 'app' : 'silent', text: 'PLAY: silent', code: 0 });
       pc.pending = null; if (pc.session) pc.session.replaced = true; pc.session = this;
-      this.say({ kind: 'arranged', video: { port: 1, ping: 'a' }, audio: { port: 2, ping: 'a' }, canSkip: false });
+      this.say({ kind: 'arranged', video: { port: 1, ping: 'a' }, audio: { port: 2, ping: 'a' } });
       if (S.neverConnects) return this.say({ kind: 'error', step: 'CONTROL', reason: 'silent', text: 'CONTROL: silent' }, 5000);
       this.say({ kind: 'connected' }, S.connectMs || 10);
       later(S.connectMs || 10, () => { this.connected = true; });
@@ -341,8 +341,8 @@ window.Worker = class {
   core(names, step) {
     const w = new Int32Array(new SharedArrayBuffer(4096)), from = 100, add = (name, v = 1) => { w[from + names.indexOf(name)] += v; }, set = (name, v) => { w[from + names.indexOf(name)] = v; };
     const go = () => this.every(() => { if (w[0] & 1 && !this.over) this.over = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = false, Atomics.and(w, 0, ~2); if (!this.over) step(add, set); }, 16);
-    if (CONF.stream && CONF.stream.lateWorkers) return void later(CONF.stream.lateWorkers, () => this.dead || (this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, light: 800 }), go()));
-    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, light: 800 });
+    if (CONF.stream && CONF.stream.lateWorkers) return void later(CONF.stream.lateWorkers, () => this.dead || (this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, light: 800 }), go()));
+    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, light: 800 });
     go();
   }
   get flows() { const pc = pcs.find(one => one.session && !one.session.dead); return pc && pc.up && sim.net && pc.display ? pc : null; }
@@ -388,7 +388,9 @@ sim.hear = (pc, bytes, channel) => {
 };
 
 // ---- the watch ----
-Object.defineProperty(HTMLElement.prototype, 'press', { configurable: true, get() { return this.press_; }, set(how) { this.press_ = how && (() => { const text = (this.innerText || this.className).trim().replace(/\s*\n\s*/g, ' | ').slice(0, 80), layer = UI.top && UI.top.root.className; const box = UI.top && UI.top.root.querySelector('h2, h1'); sim.pressed.push({ t: Math.round(clock.t), text, layer, title: box ? box.innerText.replace(/\s+/g, ' ') : '', tile: this.matches('.tile') ? this.querySelector('.name').innerText : '', games: pcs.map(p => p.game) }); note('PRESS', text, '@', layer); return how(); }); } });
+Object.defineProperty(HTMLElement.prototype, 'press', { configurable: true, get() { return this.press_; }, set(how) { this.press_ = how && (() => { const text = (this.innerText || this.className).trim().replace(/\s*\n\s*/g, ' | ').slice(0, 80), layer = UI.top && UI.top.root.className; const box = UI.top && UI.top.root.querySelector('h2, h1'); sim.pressed.push({ t: Math.round(clock.t), text, layer, title: box ? box.innerText.replace(/\s+/g, ' ') : '', tile: this.matches('.tile') ? this.querySelector('.name').innerText : '', games: pcs.map(p => p.game) }); note('PRESS', text, '@', layer);
+  const n = sim.starts; if (/^(Nochmal versuchen|Zum Desktop|Trotzdem starten)$/.test(text)) later(1000, () => sim.starts === n && fault('an answer does nothing', text));
+  return how(); }); } });
 const listeners = sim.listeners = {};
 for (const target of [document, window]) {
   const add = target.addEventListener, remove = target.removeEventListener, name = target === document ? 'document ' : 'window ', known = new Map();

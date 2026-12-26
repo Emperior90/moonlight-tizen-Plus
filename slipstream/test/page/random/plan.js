@@ -26,7 +26,7 @@ exports.plan = (seed, count = 60, style = '') => {
   }
   const s = {}, oddSettings = {}, put = (name, list) => { if (often(0.35)) s[name] = one(list); };
   put('size', [480, 720, 1080, 1440, 1800, 2160]); put('fps', [30, 60, 90, 120]); put('mbits', [5, 40, 150, 200]); put('codec', ['auto', 'av1', 'hevc', 'h264']); put('hdr', [true, false]); put('tenBit', [true, false]); put('full', [true, false]);
-  put('tone', ['stereo', 'rear', '5.1', '7.1']); put('rumble', [true, false]); put('family', [0, 1, 2]); put('numbers', [true, false]); put('even', [true, false]); put('reserve', [15, 25, 100]); put('light', [true, false]); put('sort', ['last', 'name', 'pc']);
+  put('tone', ['stereo', 'rear', '5.1', '7.1']); put('rumble', [true, false]); put('family', [0, 1, 2]); put('numbers', [true, false]); put('even', [true, false]); put('reserve', [15, 25, 100]); put('light', [0, 1000, 4000]); put('sort', ['last', 'name', 'pc']);
   if (often(0.12)) for (const [name, list] of [['size', ['1080', null, 0, 999]], ['fps', ['60', null, 144, 0]], ['mbits', [null, '150', 0, 75]], ['codec', [2, null, 'vvc']], ['tone', [null, 5]], ['pads', [null, [], 'x', { a: null }]], ['sort', ['when', 3]], ['unknown', [1]]]) if (often(0.4)) s[name] = one(list), oddSettings[name] = true;
   const id = one(['Xbox Wireless Controller', 'Wireless Controller', 'Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)']);
   if (often(0.2) && !oddSettings.pads) s.pads = { [id]: often(0.5) ? { map: [1, 0, ...Array.from({ length: 14 }, (_, i) => i + 2)] } : { sticks: Array(4).fill([500, -30000, 31000]) } };

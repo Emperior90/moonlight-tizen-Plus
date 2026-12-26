@@ -9,7 +9,7 @@ const Log = {
   lines: [],                      // [ms since the start of the app, text]
   say(text) {
     // The TV puts addresses of the home network into some of its messages: nobody needs them on a photo
-    text = String(text).replace(/\b(?:10|127|172|192)(?:\.\d{1,3}){3}\b/g, '…').slice(0, 300);
+    text = String(text).replace(/\b(?:10|127|172|192)(?:\.\d{1,3}){3}\b/g, '…').slice(0, 400);
     this.lines.push([Math.round(performance.now()), text]);
     if (this.lines.length > 400) this.lines.splice(60, 1);  // the beginning stays
     console.log(text);
@@ -130,8 +130,7 @@ const DEFAULTS = {
   numbers: false,     // figures over the picture
   even: true,         // hands the pictures to the TV at even intervals
   reserve: 25,        // ms of sound in the player
-  light: false,       // tells the TV the brightness data of the PC's screen
-  skip: false,        // repairs a loss without a complete new picture
+  light: 0,           // what the TV hears about the brightness: 0 = nothing, else the brightest value (cd/m2)
   adapt: true,        // the PC may change the resolution of its screen
   sort: 'last',       // the order of the games: last = the one played last comes first, name, or pc = as the PC tells them
   pads: {},           // what somebody changed at a controller, by its id. See adjusted() in input.js. Never changed in place

@@ -57,21 +57,55 @@ the last one again. The browser would take back the old one much later, which is
 ### The way of the picture (`core/video.c`, `core/pace.h`)
 
 Every packet is received directly at its final place in the frame, without a copy. Losses are repaired with Reed-Solomon in vector
-instructions. A complete frame waits until its place on an even grid made from the capture times of the PC, and the player gets it
-straight from the same memory. While a frame comes in, the thread wakes about once per millisecond instead of once per packet.
-After a loss that can't be repaired, frames that build on the lost one are left out and a new complete picture is asked for:
-at once the first time, again only after a time that fits to how long the PC took for the last one.
+instructions. A complete frame waits for its moment, and the player gets it straight from the same memory. While a frame comes in,
+the thread wakes about once per millisecond instead of once per packet.
+After a loss that can't be repaired, frames that build on the lost one are left out and a new complete picture is asked for at
+once. The PC sends that one besides the next frame. If it gets lost as well (its number and its first packet tell), the module asks
+again at once, with the other kind of request: that makes the next frame a complete picture, so nothing has to fit into the router
+twice. Otherwise it asks again only after a time that fits to how long the PC took for the last one.
+
+The moment of a frame is its place on an even grid, made from the capture times of the PC, plus a wait that covers how late frames
+come. The last minute tells how long that has to be, not the last second: while the camera turns, frames are bigger and need
+milliseconds longer through the Wi-Fi. A longer wait has to save one jerk per minute for every two milliseconds that it costs, and is
+never longer than 25 ms: that hides the usual pauses of a Wi-Fi. Those that no wait can hide don't count. The clocks of PC and TV
+drift apart by up to some milliseconds per minute. After five minutes without a jump of the way the line through all arrivals shows
+how much, and the grid runs at the speed of the TV. Three things must not be learned. The clock of the PC can stand anywhere when a
+stream begins, because Sunshine counts from the start of the oldest session that it still keeps: so the first 16 frames only tell what
+is usual. One that comes late then says nothing about the network. And a capture time that jumps is no other rate of the PC's screen;
+only when ten seconds say something else than all before, the rate is counted anew.
+
+The TV counts the pictures that it leaves out. When they show that the hand-over falls on the moment at which the TV changes its
+picture, it keeps to the beat of the TV from then on, away from that moment; the page tells the module once per second when the last
+refresh was (some milliseconds of error do no harm). That costs up to one refresh more. Pictures that the TV had to leave out because
+frames came too late and close together don't count for that. Those left out under the menu, behind another app or right after new
+figures were written over the picture stay with the page: one per second is enough to make every place look bad, for the rest of the
+game. All this rests on the idea that the TV shows the newest frame at each refresh, which is not proven for a TV. A change of the
+pacer has to be judged over many evenings, with clocks that drift in both directions: one evening alone can mislead.
+
+The log of the app has the figures that can prove it, after every game: how many pictures are inside the TV on average, for each
+millisecond since the last hand-over (their mean times the length of a frame is the time that a picture needs in there), and in which
+eighth between two refreshes the hand-over fell when the TV left pictures out. With the idea above, all of them are in one eighth.
+
+Not every jerk comes from the stream. The capture times also tell how many pictures the game made per second, and how often the PC had
+no new one when its screen changed (`hops`: a game without V-Sync has a clock of its own). The words after a game name the cause, and the
+menu over the game tells for half a minute where the last jerk came from.
+
+Sunshine doesn't tell the TV how bright an HDR picture gets, and nobody knows what this TV makes of that. For a comparison in the running
+game the module can write such data into the complete pictures itself (`add_light()`; brightest 1,000 or 4,000 nits, black at 0).
 
 ### The way of the sound (`core/audio.c`)
 
 The player always has a short lead of sound (25 ms by default) and never runs dry, because without sound it would also hold up the
-picture. The clocks of PC and TV differ, so the sound runs 1/640 faster or slower for a moment when the lead has moved. What is
-missing is replaced, and after a gap the sound goes on in time with the picture. While no program at the PC plays anything,
-Sunshine sends one packet every 100 ms: that is silence and no loss.
+picture. The clocks of PC and TV differ, so the sound runs 1/640 faster or slower for a moment when the lead has moved. A Wi-Fi
+with short pauses gets more lead. It is only cut out at once when the way got shorter, or when it is more than pauses ever ask for
+(left from a busy time in the Wi-Fi), not after a second without a pause. What is missing is replaced, and after a gap the sound goes
+on in time with the picture. While no program at the PC plays anything, Sunshine sends one packet every 100 ms: that is silence and
+no loss.
 
 ### The way of the buttons (`web/input.js`, `web/pads.js`)
 
-The page reads the controllers every few milliseconds and sends only what has changed. What somebody changed at a controller lies in
+The page reads the controllers every 8 ms and sends only what has changed. More often would cost: while a button is held, each look
+wakes three more threads of the browser. What somebody changed at a controller lies in
 the settings under the name that the browser gives it. `adjusted()` applies it at the last moment, on the way to the game. The menus,
 the combinations and the controller as a mouse always see the buttons as they are, so nobody can lock themselves out.
 
@@ -157,10 +191,11 @@ Without a TV and without a PC:
 gcc -O2 -DNATIVE -w -I../moonlight-common-c/reedsolomon -o /tmp/video_test test/video_test.c ../moonlight-common-c/reedsolomon/rs.c -lm
 /tmp/video_test 1 600 500 2 100 0        # seed, frames, loss, burst, swapped packets, codec; -1 = single cases
 gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/audio_test test/audio_test.c <libopus.a> -lm
-/tmp/audio_test 7 1 30                   # world (0 to 19), seed, seconds; -1 = the channels behind, hidden in stereo
+/tmp/audio_test 7 1 30                   # world (0 to 21), seed, seconds; -1 = the channels behind, hidden in stereo
 gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/silence_test test/silence_test.c -lm
 /tmp/silence_test 1
 gcc -O2 -o /tmp/pace_test test/pace_test.c -lm && /tmp/pace_test   # how even the motion is
+gcc -O2 -DNATIVE -w -o /tmp/evening_test test/evening_test.c -lm && /tmp/evening_test   # the same through the whole picture module
 node test/input_test.js
 export NODE_PATH=../tests/node_modules CHROME=/path/to/chrome
 node test/page/cases.js                  # the page with a made-up TV and PC

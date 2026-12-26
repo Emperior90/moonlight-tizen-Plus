@@ -592,14 +592,73 @@ const cases = {
       const looks = await t.do(name => [false, true].map(off => {
         const game = Play.now, look = () => [...document.querySelectorAll('.menu .choice')].map(one => one.getBoundingClientRect()).map(b => [b.left, b.top, b.bottom].map(Math.round));
         if (game.menu) game.closeMenu();
-        Object.assign(game, { app: { ...game.app, name }, latest: { rate: 118, mbits: 147, pcMs: 13.4, lost: off ? 123 : 0 } }); game.stream.order.hdr = true; game.stream.hdr = off ? null : {}; game.openMenu();
+        Object.assign(game, { app: { ...game.app, name }, latest: { rate: 118, mbits: 147, pcMs: 13.4 } }); game.stream.jerk = off ? { at: performance.now(), why: 'Fernseher ließ ein Bild aus' } : null; game.stream.order.hdr = true; game.stream.hdr = off ? null : {}; game.openMenu();
         const first = look(), now = document.querySelector('.menu .now'), over = now.scrollHeight > now.clientHeight;
-        game.latest.lost = 5; game.stream.hdr = null; game.menuLine.textContent = game.shortly();
+        game.stream.jerk = { at: performance.now() - 23000, why: 'Bild ging unterwegs verloren' }; game.stream.hdr = null; game.menuLine.textContent = game.shortly();
         return { first, moved: '' + look() !== '' + first, over };
       }), name);
       for (const { first, moved, over } of looks) if (first.length !== 9 || first[8][2] > 1060 || moved || over) wrong.push([name, first[8], moved, over]);
     }
     t.expect('the menu over a game: all rows are on the screen, whatever stands above them', !wrong.length, wrong);
+  },
+  // Whoever opens the menu over the game because of a jerk reads there where it came from
+  async lastJerk(t) {
+    await t.play(); await t.until(() => Play.now.stream && Play.now.stream.playing); await t.wait(300);
+    const lines = await t.do(() => {
+      const s = Play.now.stream, w = s.picture.words, real = [performance.now, s.player.counters], all = {}; let now = 2e6, tv = { taken: 0, dropped: 0, shown: 0, time: 0 }; performance.now = () => now;
+      s.player.counters = () => tv; Object.assign(s, { countedAt: now, good: now, fedAt: now, heardAt: now, arranged: now, moving: 0, still: 0, asleep: 0, seconds: 0 }); clearInterval(s.timer); clearInterval(s.watch);
+      const second = (more = {}, out = 0) => {
+        now += 1000; for (const [name, n] of Object.entries(Object.assign({ frames: 60, packets: 100 }, more))) w[s.picture.at + PICTURE.indexOf(name)] += n;
+        s.sound.words[s.sound.at] += 200; tv = { taken: tv.taken + 60, dropped: tv.dropped + out, shown: tv.shown + 60 - out, time: 0 }; Atomics.add(s.link, LINK.HEARD, 1); s.good = s.fedAt = s.heardAt = now; s.asleep = s.still = 0; s.second();
+      };
+      const line = name => (all[name] = Play.now.shortly().split('\n')[2] || '');
+      for (let i = 0; i < 10; i++) second({}, 1);  // the first seconds say nothing
+      line('begins'); second({}, 0); second({ lost: 1, left: 3 }, 1); second({ left: 2 }); line('lost'); second({ frames: 59, hops: 1 }); line('late there'); for (let i = 0; i < 5; i++) second(); second({ skipped: 1, left: 5 }); line('left out there');
+      for (let i = 0; i < 3; i++) second({ frames: 24, hops: 24 }); line('a film'); second({ late: 1 }, 1); line('late here'); const heard = [w[s.picture.dropped]], hear = () => heard.push(w[s.picture.dropped] - heard[0]); second({}, 1); hear(); line('the TV'); second({ late: 1 }); line('late, but nobody saw it'); for (let i = 0; i < 8; i++) second(); line('9 s ago'); s.menu(true); second({}, 2); hear(); second({ refused: 1 }); line('under the menu'); s.menu(false); second({}, 3); hear(); for (let i = 0; i < 3; i++) second({ frames: 0, left: 60 }); for (let i = 0; i < 30; i++) second(); line('long ago');
+      s.balance(); all.log = (Log.lines.filter(l => /Letzte Ruckler/.test(l[1])).pop() || [0, ''])[1].split(': ').pop();
+      // Behind another app the TV throws away what comes, and tells it when the app is back
+      const had = s.picture.sum.lost, listed = s.jerks.length, more = () => [s.picture.sum.lost - had, s.jerks.length - listed].join();
+      sim.hide(true); second({ frames: 0, lost: 300, refused: 60 }); sim.hide(false); second({ lost: 200, refused: 1 }, 3); hear(); all['behind another app'] = more(); for (let i = 0; i < 3; i++) second(); second({ lost: 2 }); all['back again'] = more(); second({}, 4); hear();
+      Play.now.setNumbers(true); for (let i = 0; i < 9; i++) second({}, 1); hear(); Play.now.setNumbers(false); second(); for (let i = 0; i < 9; i++) second({}, 1); hear(); all.heard = heard.slice(1).join(); all.early = s.early;
+      s.looks = s.looks || 1; s.balance(); all.table = [...(Log.lines.filter(l => /je Achtel/.test(l[1])).pop() || [0, ''])[1].split(', nach')[0].matchAll(/\d+\/(\d+)/g)].reduce((sum, one) => sum + +one[1], 0);
+      const lost = s.picture.sum.lost; sim.hide(true); w[s.picture.at + PICTURE.indexOf('lost')] += 450; sim.hide(false); all.end = s.summary().picture.lost - lost;
+      performance.now = real[0]; s.player.counters = real[1]; Play.now.openMenu(); all.menu = document.querySelector('.menu .now').textContent; return all;
+    });
+    const wish = { log: '12V 14P 20P 24S 25F', begins: '', lost: 'Ruckler vor 1 s: Bild ging unterwegs verloren', 'late there': 'Ruckler vor 1 s: Bild fehlte schon am PC', 'left out there': 'Ruckler vor 1 s: Bild fehlte schon am PC', 'a film': 'Ruckler vor 3 s: Bild fehlte schon am PC',
+      'late here': 'Ruckler vor 1 s: Bild kam zu spät an', 'the TV': 'Ruckler vor 1 s: Fernseher ließ ein Bild aus', 'late, but nobody saw it': 'Ruckler vor 1 s: Fernseher ließ ein Bild aus', '9 s ago': 'Ruckler vor 9 s: Fernseher ließ ein Bild aus', 'under the menu': 'Ruckler vor 11 s: Fernseher ließ ein Bild aus', 'long ago': '', 'behind another app': '0,0', 'back again': '2,1' };
+    t.expect('… and what the TV leaves out under the menu, behind another app or because of new figures over the picture doesn’t make the hand-over look for a better moment', /^1,1,1,1,5,(9,18|10,19)$/.test(lines.heard) && +lines.heard.split(',').pop() === lines.table, [lines.heard, lines.table]);
+    t.expect('… a look into another app counts as a new start, and what gets lost behind it stays out of the figures at the end as well', lines.early === 13 && !lines.end, [lines.early, lines.end]);
+    t.expect('the menu over the game says where the last jerk came from, and the log when and why it jerked', Object.keys(wish).every(name => lines[name] === wish[name]), lines);
+  },
+  // What the TV hears about the brightness of an HDR game: changed in the running picture, and already in the first one
+  // A row that begins further left is wider, needs a line less, and all below it move up
+  async leaning(t) {
+    const off = () => t.do(() => [...UI.top.root.querySelectorAll('.slant > .choice, .slant > .row')].map(one => one.innerText.split('\n')[0].slice(0, 24) + ' ' + Math.round((parseFloat(one.style.marginLeft) + (one.offsetTop + one.offsetHeight / 2) * LEAN) * 10) / 10));
+    const all = {}; for (const name of ['picture', 'sound', 'control', 'more']) { await t.do(name => settings(name), name); await t.wait(100); all[name] = await off(); }
+    await t.do(() => home()); await t.play(); await t.until(() => document.body.classList.contains('streaming') && Play.now.stream.hdr); await t.wait(300);
+    for (const name of ['main', 'format', 'power', 'keys']) { await t.do(name => (name === 'main' ? Play.now.openMain() : Play.now.openMenu(name)), name); await t.wait(100); all[name] = await off(); }
+    t.expect('every row begins at the cut, also below one whose words need a line less than at first', Object.values(all).every(rows => rows.length && rows.every(one => Math.abs(+one.split(' ').pop()) < 1)), all);
+  },
+  async brightness(t) {
+    const all = () => t.do(() => { const p = Play.now.stream.picture, v = new DataView(p.words.buffer); return { on: p.words[p.light / 4], data: Array.from({ length: 12 }, (_, i) => v.getUint16(p.light + 24 + 2 * i, true)).join(' '), keys: Atomics.load(sim.link, LINK.KEY), starts: sim.log.filter(l => /ask launch/.test(l)).length }; });
+    const press = () => t.do(async () => { if (!Play.now.menu) Play.now.openMenu('format'); const row = () => [...UI.top.root.querySelectorAll('.choice')].find(one => /Helligkeitsdaten/.test(one.innerText)); row().press(); await new Promise(d => setTimeout(d, 200)); return row().innerText.split('\n').pop(); });
+    const pc = on => t.do(on => sim.say({ kind: 'hdr', on, light: on ? [35400, 14600, 8500, 39850, 6550, 2300, 15635, 16450, 1671, 658, 0, 0, 0] : [] }), on).then(() => t.wait(200));
+    await t.do(() => { Store.write('settings', { light: true, mbits: 100 }); Settings.reload(); }); const old = await t.do(() => [Settings.all.light, Settings.all.mbits]);
+    await t.do(() => { const real = Worker.prototype.postMessage; window.given = []; Worker.prototype.postMessage = function (d) { if (d.settings && this.file === 'video.js') given.push(String(d.settings.light)); return real.call(this, d); }; });
+    await t.play(); await t.until(() => document.body.classList.contains('streaming') && Play.now.stream.hdr); await t.wait(300);
+    const none = await all(), w1 = await press(), one = await all(), w2 = await press(), four = await all(); await pc(true); const same = await all();
+    await pc(false); const off = await all(), menu = await t.do(() => { Play.now.openMenu('format'); return UI.top.root.innerText; }); await pc(true); const again = await all();
+    await t.do(() => Play.now.openMenu('format')); await t.wait(300); const fits = await t.do(() => [...UI.top.root.querySelectorAll('.choice')].pop().getBoundingClientRect().bottom < 1080); const w3 = await press(), last = await all();
+    t.expect('at first the TV hears nothing, and a setting of an older version is dropped', none.on === 0 && old[0] === 0 && old[1] === 100, [none, old]);
+    t.expect('… one press: our own values go in with one new complete picture, without a new start', w1 === '1.000 Nits' && one.on === 1 && one.data === '34000 16000 13250 34500 7500 3000 15635 16450 1000 1 1000 400' && one.keys === none.keys + 1 && one.starts === 1, [w1, one]);
+    t.expect('… the next press: another value; what the PC says of its screen changes nothing', w2 === '4.000 Nits' && four.on === 1 && / 4000 1 4000 400$/.test(four.data) && four.keys === one.keys + 1 && same.data === four.data && same.keys === four.keys, [w2, four, same]);
+    t.expect('… no HDR at the PC: no data and no such line in the menu. With HDR both are back', off.on === 0 && !/Helligkeitsdaten/.test(menu) && again.on === 1 && again.data === four.data, [off, again]);
+    t.expect('… the third press ends it, and everything fits on the screen', w3 === 'Keine' && last.on === 0 && last.starts === 1 && await t.do(() => Settings.all.light) === 0 && fits, [w3, last, fits]);
+    await t.do(async () => { Settings.set('light', 1000); await Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(300);
+    await t.play(); await t.until(() => document.body.classList.contains('streaming') && Play.now.stream.hdr); await t.wait(500); const first = await all(), given = await t.do(() => window.given);
+    t.expect('… chosen before a game: the first picture has it already, and none is asked for', given[0] === '0' && given[1] === '34000,16000,13250,34500,7500,3000,15635,16450,1000,1,1000,400' && first.keys === 0, [given, first]);
+    const late = await t.do(() => { const s = Play.now.stream, p = s.picture; s.picture = null; p.words[p.light / 4] = 1; /* the module does that */ s.hear('control', { kind: 'hdr', on: false, light: [] }); const before = p.words[p.light / 4]; s.hear('video', { kind: 'running', buffer: p.words.buffer, figures: 4 * p.at, command: 4 * p.command, leftOutByTv: 4 * p.dropped, tvTick: 4 * p.tick, light: p.light }); return [before, p.words[p.light / 4]]; });
+    t.expect('… and none stays when the PC says "no HDR" before the picture module runs', late[0] === 1 && late[1] === 0, late);
   },
   // The two pages with many figures end above the bottom line, however much they have to say: they are there for a photo
   async longPages(t) {
@@ -607,7 +666,7 @@ const cases = {
     await t.wait(900); await t.do(() => {
       const picture = { frames: 4319841, lost: 12345, skipped: 31234, asked: 1234, packets: 1105000000, missing: 1241240, repaired: 1239240, beats: 4319841, beatTicks: 4319841 * 90000 / 119.86, workUs: 1.4e9, refused: 0 };
       Store.write('last', { app: 'The Legend of the Seven Kingdoms and the Very Long Subtitle Nobody Reads: Definitive Game of the Year Edition 2025 (Demo)', when: Date.now() - 3 * 86400000, seconds: 36000, picture, sound: { packets: 7200000, repaired: 12345, replaced: 1234, dry: 123, workUs: 1e8, appendUs: 1e7 },
-        size: 2160, height: 2160, fps: 120, codec: 2, tenBit: true, hdr: true, tone: 'Raumklang in Stereo', mbits: 197, bitrate: 200000, speed: 1274, dropped: 14100, shown: 4319000, hostMs: 13.4, hostMaxMs: 119.1, arriveMs: 8.6, holdMs: 11.6, appendMs: 0.31, appendMaxMs: 12.2, lead: 100, breaks: 12, format: 'video/mp4; codecs="av01.0.14M.10"' });
+        size: 2160, height: 2160, fps: 120, codec: 2, tenBit: true, hdr: true, tone: 'Raumklang in Stereo', mbits: 197, bitrate: 200000, speed: 1274, dropped: 14100, early: 12000, game: [36000, 12345, 1333260], shown: 4319000, hostMs: 13.4, hostMaxMs: 119.1, arriveMs: 8.6, holdMs: 11.6, appendMs: 0.31, appendMaxMs: 12.2, lead: 100, breaks: 12, format: 'video/mp4; codecs="av01.0.14M.10"' });
       App.rate = 119.88; settings('last');
     }); await still(t); const one = await end();
     await t.do(() => { const pad = 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13) (Xbox, standard, 17 Tasten, Vibration: complete)'; settings('test'); document.querySelector('.told').replaceChildren(table([['Fernseher', 'QE00S00XXXXXX · Tizen 9.0 · T-XXXXXXXX-0000-0000.0, Firmware 0000 · Chrome/120'], ['Technik', 'gemeinsamer Speicher, Vektorrechnung, 4 Kerne'], ['Netzwerk', 'WLAN · Zugang: direct: ok'],
@@ -653,7 +712,7 @@ const cases = {
       const a = one(7200, 4, 9, 140), b = one(70, 14, 30, 6), kept = JSON.stringify(a), sum = addUp(a, b); return { sum, whole: JSON.stringify(a) === kept, words: verdict(sum)[0] };
     });
     const s = g.sum, near = (x, y) => Math.abs(x - y) < 0.02;
-    t.expect('two streams of one game: the averages are those of the whole game', s.seconds === 7270 && s.shown === 436200 && s.dropped === 2 && near(s.hostMs, (7200 * 4 + 70 * 14) / 7270) && s.hostMaxMs === 30 && near(s.mbits, (7200 * 140 + 70 * 6) / 7270) && near(s.holdMs, 2) && near(s.speed, 270) && s.picture.waitUs === 70 && s.sound.leadUs === 70 && s.sound.appendMaxUs === 7200 && s.picture.beats === 10 && s.sound.dry === 2 && g.whole && /Kein Bild/.test(g.words), g);
+    t.expect('two streams of one game: the averages are those of the whole game', s.seconds === 7270 && s.shown === 436200 && s.dropped === 2 && near(s.hostMs, (7200 * 4 + 70 * 14) / 7270) && s.hostMaxMs === 30 && near(s.mbits, (7200 * 140 + 70 * 6) / 7270) && near(s.holdMs, 2) && near(s.speed, 270) && s.picture.waitUs === 70 && s.sound.leadUs === 70 && s.sound.appendMaxUs === 7200 && s.picture.beats === 10 && s.sound.dry === 2 && g.whole && /^Kein Bild/.test(g.words), g);
   },
   async mixedRates(t) {
     await t.wait(700);
@@ -664,9 +723,94 @@ const cases = {
     });
     const half = await t.do(() => { const s = Store.read('last', null), one = (fps, share, ms) => verdict(Object.assign({}, s, { fps, hostMs: ms, dropped: s.picture.frames * share }))[0]; return [one(120, 0.5, 8), one(90, 0.33, 4), one(120, 0.02, 4), one(60, 0.5, 4), one(60, 0.004, 4), one(60, 0.0005, 4), one(120, 0.009, 4), one(60, 0, 13), one(60, 0, 18)]; });
     t.expect('the TV leaves out half of 120 pictures: it says that 60 are enough', /wohl nur 60 Bilder/.test(half[0]) && /wohl nur 60 Bilder/.test(half[1]) && /viele Bilder ausgelassen/.test(half[2]) && /viele Bilder ausgelassen/.test(half[3]), half);
-    t.expect('… and it leaves out one every few seconds: no praise. One in half a minute is normal', /etwa alle 4 s ein Bild/.test(half[4]) && /^Kein Bild/.test(half[5]) && /etwa alle 2 s ein Bild/.test(half[6]), half.slice(4));
+    t.expect('… and it leaves out one every few seconds: no praise. One in half a minute is normal', /etwa alle 4 s ein Bild/.test(half[4]) && /^Fast alles lief glatt/.test(half[5]) && /etwa alle 2 s ein Bild/.test(half[6]), half.slice(4));
     t.expect('a PC that is almost or really too slow: the words say which, and what helps', /^Der PC war fast am Limit: 13,0 von 16,7 ms .*DLSS/.test(half[7]) && /^Der PC war zu langsam: 18,0 von 16,7 ms/.test(half[8]), half.slice(7));
     t.expect('another rate in the middle of a game: the times and the rate are those of the last part, the pictures those of both', /^Kein Bild/.test(g[0]) && /120,00-mal pro Sekunde, Fernseher 120,00-mal$/.test(g[0]) && !/ruckeln/.test(g[0]) && /5,0 ms, höchstens 10,0 ms/.test(g[0]) && /252\.000 angekommen \(65 pro Sekunde\)/.test(g[0]) && /8,7 ms, höchstens 14,0 ms/.test(g[1]), g);
+  },
+  // The page tells the picture module once per second when the TV changed its picture. The hand-over can keep to that
+  async beat(t) {
+    await t.play(); await t.wait(1500);
+    const g = await t.do(async () => {
+      const s = Play.now.stream, seen = [], frames = []; let on = true; const watch = at => { frames.push(at); if (on) requestAnimationFrame(watch); }; requestAnimationFrame(watch);
+      for (let i = 0; i < 80 && seen.length < 4; i++) { await new Promise(done => setTimeout(done, 100)); const v = Atomics.load(s.picture.words, s.picture.tick) >>> 0; if (v && v !== seen[seen.length - 1]) seen.push(v); }
+      on = false; return { ticks: seen.map(v => v / 100 + s.zero), frames, moves: PICTURE.indexOf('where'), zero: s.zero, now: performance.now() };
+    });
+    const fresh = g.ticks.slice(1), near = fresh.map(v => Math.min(...g.frames.map(at => Math.abs(at - v))));
+    t.expect('every second the picture module hears of a refresh of the TV', fresh.length >= 2 && near.every(d => d < 0.02), [g.ticks, near]);
+    const line = await t.do(() => { const s = Play.now.stream, w = s.picture.words, put = (name, v) => { w[s.picture.at + PICTURE.indexOf(name)] = v; }; put('guardMoves', 2); put('where', 3); put('waitUs', 4300); put('gap21', 4); Play.now.sums = { n: 59, minutes: 0 }; return new Promise(done => setTimeout(() => done(Log.lines.map(l => l.join(' ')).filter(l => /Minute 1:|… .*Reserve/.test(l))), 1200)); });
+    t.expect('… and the log says that the hand-over keeps to it', /Ausgabe 2-mal verschoben, sie folgt dem Fernseher \(3\)/.test(line[0]) && /Reserve 4,3 ms/.test(line[1]) && /\(Lücken bis 11: 0, bis 21: 4, bis 37: 0, länger: 0\)/.test(line[0]), line);
+  },
+  // The TV counts what it left out among all the pictures. What it left out while it started says nothing about the game
+  async leftOut(t) {
+    await t.play(); await t.wait(1200);
+    const at = dropped => t.do(async dropped => { sim.players[sim.players.length - 1].dropped = dropped; await new Promise(done => setTimeout(done, 1200)); return Play.now.stream.early; }, dropped);
+    const early = [await at(40)]; await t.do(() => { Play.now.stream.seconds = 10; }); early.push(await at(43));
+    const late = await t.do(async () => {
+      const s = Play.now.stream, before = s.summary().behind; s.picture.words[s.picture.at + PICTURE.indexOf('late')] += 2; sim.players[sim.players.length - 1].dropped = 45; await new Promise(done => setTimeout(done, 1200)); const after = s.summary().behind; sim.players[sim.players.length - 1].dropped = 43;
+      const g = Object.assign(s.summary(), { seconds: 600, early: 0, dropped: 100, behind: 60 }); Object.assign(g.picture, { frames: 36000, lost: 0 }); g.hostMs = 4; const words = more => verdict(Object.assign({}, g, more))[0];
+      return { before, after, words: [words({}), words({ behind: 40 }), words({ dropped: 1000, behind: 600 }), words({ dropped: 1000, behind: 400 }), words({ dropped: 30, behind: 30 })], fifty: [{ tvRate: 50.01, dropped: 6000 }, { tvRate: 59.94 }, {}].map(more => { App.rate = 50; const said = words(more); App.rate = 60; return said; }), sum: addUp(g, Object.assign({}, g)).behind };
+    });
+    t.expect('pictures that came so late that nobody saw them are not the fault of the TV', late.after - late.before === 2 && /^Es kam etwa alle 6 s ein Bild zu spät an.*WLAN/.test(late.words[0]) && /^Der Fernseher hat etwa alle 6 s/.test(late.words[1]) && /^Viele Bilder kamen zu spät an.*WLAN/.test(late.words[2]) && /^Der Fernseher hat viele/.test(late.words[3]) && /^Fast alles lief glatt\. Ab und zu kam ein Bild zu spät an\.$/.test(late.words[4]) && late.sum === 120, late);
+    t.expect('a TV that stayed at 50 pictures per second is named as the reason, also right after the game', [0, 2].every(i => /^Der Fernseher lief nur mit 50 Bildern/.test(late.fifty[i])) && /^Es kam etwa/.test(late.fifty[1]), late.fifty);
+    const g = await t.do(() => {
+      const s = Object.assign(Play.now.stream.summary(), { app: 'Spiel', breaks: 0, seconds: 60 }), all = sim.players[sim.players.length - 1].shown; Object.assign(s.picture, { frames: 3600, lost: 0 }); s.hostMs = 4;
+      const words = more => verdict(Object.assign({}, s, more))[0], sound = Object.assign({}, s.sound, { workUs: 24e6, appendUs: 0 }), twice = addUp(s, Object.assign({}, s));
+      Store.write('last', s); return { shown: s.shown, all, dropped: s.dropped, early: s.early, row: make('div', null, ...lastGame()).textContent, words: [words({}), words({ dropped: 90 }), words({ dropped: 90, sound, tone: 'Stereo' }), words({ dropped: 90, sound, tone: '5.1' })], lost: [[100, 600], [40, 600], [9, 60], [1000, 600]].map(([lost, seconds]) => words({ seconds, picture: Object.assign({}, s.picture, { frames: 60 * seconds, lost }) })), sum: [twice.dropped, twice.early] };
+    });
+    t.expect('pictures that the TV left out are not counted as shown', g.shown === g.all - 43 && g.dropped === 43, g);
+    t.expect('… those of the first seconds are named and left out of the verdict', early.join() === '40,40' && g.early === 40 && /und 43 vom Fernseher ausgelassen \(40 beim Start\)/.test(g.row) && /^Fast alles lief glatt\. Ab und zu kam /.test(g.words[0]) && /viele Bilder ausgelassen/.test(g.words[1]) && g.sum.join() === '86,80', [early, g]);
+    t.expect('… lost pictures count as strictly: one in six seconds is worth words, one in fifteen isn’t', /^Im WLAN gingen 100 Bilder verloren/.test(g.lost[0]) && [g.lost[1], g.lost[2]].every(words => /^Fast alles lief glatt/.test(words)) && /viele Bilder verloren/.test(g.lost[3]), g.lost);
+    const few = await t.do(() => {
+      const s = Object.assign(Play.now.stream.summary(), { seconds: 3600, early: 0, dropped: 0, behind: 0, game: [3600, 0, 0, 0] }), p = Object.assign({}, s.picture, { frames: 216000, lost: 0, refused: 0 }); s.hostMs = 4;
+      return [{}, { left: 2 }, { lost: 1 }, { refused: 5 }, { left: 5 }, { left: 5, behind: 5 }, { late: 5 }, { late: 5, left: 9 }, { late: 9, left: 5, lost: 3 }, { left: 3000, behind: 3000, speed: 140 }, { left: 700, behind: 700 }, { left: 3000, behind: 3000, speed: 275 }].map(({ lost = 0, refused = 0, left = 0, behind = 0, late = 0, speed = 0 }) => verdict(Object.assign({}, s, { picture: Object.assign({}, p, { lost, refused }), dropped: left, behind, speed, game: [3600, 0, 0, late, late] })).join(' '));
+    });
+    t.expect('… a few jerks are normal, but the words don’t say that nothing was missing: they name what was missing most often', few.slice(0, 9).join('|') === 'Kein Bild ging verloren.|Kein Bild ging verloren.|ging im WLAN ein Bild verloren|ließ der Fernseher ein Bild aus|ließ der Fernseher ein Bild aus|kam ein Bild zu spät an|fehlte ein Bild schon am PC|ließ der Fernseher ein Bild aus|fehlte ein Bild schon am PC'.split('|').map((what, i) => `${i > 1 ? `Fast alles lief glatt. Ab und zu ${what}.` : what} good`).join('|'), few);
+    t.expect('… many that came too late: less data is offered, but not in a Wi-Fi that is fast enough, and not for some now and then', /^Viele Bilder kamen zu spät an.* warn 120$/.test(few[9]) && /^Es kam etwa alle 5 s ein Bild zu spät an.* warn$/.test(few[10]) && few[11] === few[9].replace('120', 'false'), few.slice(9));
+    t.expect('… and Stereo is only recommended to somebody who hears something else', !/Stereo/.test(g.words[2]) && /Mit Stereo wird das besser/.test(g.words[3]), g.words);
+  },
+  // A game that draws 48 pictures per second jerks, however well they arrive. A film with 24, a menu that stands and a second in between don't count
+  async slowGame(t) {
+    await t.play(); await t.wait(1200);
+    const g = await t.do(() => {
+      const s = Play.now.stream, words = s.picture.words, real = performance.now; let now = 1e6, total = 0, again = 0, hops = 0;
+      const put = (name, v) => { words[s.picture.at + PICTURE.indexOf(name)] = v; }, start = [0, 0, 0, 0, 0];
+      const play = (parts, late = 0, fps = 60, lost = 0, dry = 0) => {
+        s.order.fps = fps; s.game = start.slice(); performance.now = () => now;
+        for (const [seconds, rate, stands] of parts) for (let i = 0; i < seconds; i++) { now += 1000 + 40 * Math.sin(i); const n = Math.round(rate * (1000 + 40 * Math.sin(i)) / 1000), jumps = late && !(i % late) ? 1 : 0; total += n - jumps; hops += jumps + Math.max(0, Math.min(n, fps - rate)); if (stands) again += n / 2; put('frames', total); put('again', again); put('hops', hops); s.fedAt = s.heardAt = s.good = now; s.asleep = s.still = 0; s.second(); s.countedAt = now; }
+        performance.now = real;
+        const all = Object.assign(s.summary(), { app: 'Spiel', breaks: 0, seconds: 3600, dropped: 0, early: 0, hostMs: 4 }); all.picture = Object.assign({}, all.picture, { frames: 200000, lost, refused: 0 }); all.sound = Object.assign({}, all.sound, { dry });
+        Store.write('last', all); return [verdict(all)[0], make('div', null, ...lastGame()).textContent.match(/angekommen \([^)]*\)/)[0], all.game.map(Math.round).join()];
+      };
+      return { full: play([[1, 60], [600, 60]]), slow: play([[1, 60], [300, 60], [200, 48]]), film: play([[1, 60], [300, 60], [300, 24]]), menu: play([[1, 60], [300, 60], [300, 40, true]]), few: play([[1, 60], [3000, 60], [100, 48]]), short: play([[1, 60], [100, 60], [50, 48]]), late: play([[1, 60], [600, 60]], 2), rarely: play([[1, 60], [600, 60]], 15), half: play([[1, 60], [600, 60]], 0, 120), slow30: play([[1, 30], [300, 30], [200, 22]], 0, 30), full30: play([[1, 30], [300, 30]], 0, 30), last: (s.order.fps = 60), evening: play([[1, 60], [300, 48], [6900, 60]]), hitches: play([[1, 60], ...Array(200).fill([[35, 60], [1, 48]]).flat()]), dry: play([[1, 60], [600, 60]], 2, 60, 0, 1200)[0], both: [380, 500].map(lost => play([[1, 60], [2400, 60]], 2, 60, lost)[0]), twice: addUp(Object.assign(s.summary(), { game: [10, 5, 200, 3] }), Object.assign(s.summary(), { game: [20, 10, 500, 4] })).game.join(), other: addUp(Object.assign(s.summary(), { game: [10, 5, 200, 3], fps: 120 }), Object.assign(s.summary(), { game: [20, 10, 500, 4] })).game.join() };
+    });
+    t.expect('a game that draws too few pictures: the words and the figures say so', /^Das Spiel kam am PC nicht immer auf 60 Bilder pro Sekunde, in 40 % der Zeit nur auf 48\. .*DLSS/.test(g.slow[0]) && /, in 40 % der Zeit nur 48\)/.test(g.slow[1]) && g.twice === '30,15,700,7' && g.other === '20,10,500,4', g);
+    t.expect('… for 120 pictures the screen of the PC has to change as often: the words ask for that', /nicht immer auf 120 Bilder pro Sekunde, in 100 % der Zeit nur auf 60\. .*Läuft der Bildschirm am PC mit mindestens 120 Hz\? Wenn nicht, stelle ihn um/.test(g.half[0]) && /nicht immer auf 30 .* in 40 % der Zeit nur auf 22/.test(g.slow30[0]) && /^Kein Bild ging verloren/.test(g.full30[0]), [g.half, g.slow30, g.full30]);
+    t.expect('… one that misses a picture now and then runs beside the screen of the PC: the words say so, but not when it is once in 15 s', /^Am PC kam etwa alle 2 s ein Bild zu spät.*V-Sync/.test(g.late[0]) && /^Fast alles lief glatt\. Ab und zu fehlte ein Bild schon am PC\.$/.test(g.rarely[0]), [g.late, g.rarely]);
+    t.expect('… five slow minutes at the start are no advice for the rest of the evening', /^Fast alles lief glatt\. Ab und zu fehlte ein Bild schon am PC\.$/.test(g.evening[0]) && g.evening[2].split(',').slice(3).join() === '3600,0', g.evening);
+    t.expect('… 200 short stands in two hours are few, but the words know of them: the menu named each one', g.hitches[0] === 'Fast alles lief glatt. Ab und zu fehlte ein Bild schon am PC.' && g.hitches[2].split(',').slice(3).join() === '2400,0', g.hitches);
+    t.expect('… and sound that keeps breaking off comes first, because there is a way to help it', /^Der Ton ist oft kurz ausgefallen/.test(g.dry), g.dry);
+    t.expect('… and if pictures got lost as well, the words name what stands longer in all', /^Am PC kam etwa alle 2 s/.test(g.both[0]) && /^Im WLAN gingen 500 Bilder verloren/.test(g.both[1]), g.both);
+    t.expect('… but not for a film, a menu that stands, a few seconds, or a short game', [g.full, g.film, g.menu, g.few, g.short].every(([words, row], i) => words === ['Kein Bild ging verloren.', 'Fast alles lief glatt. Ab und zu fehlte ein Bild schon am PC.'][+(i > 2)] && !/der Zeit/.test(row)), g);
+  },
+  // A made-up TV takes 4 ms for a small picture and 9 ms for a big one, never counts two, and leaves some out when the hand-over falls on the third eighth
+  // between two of its refreshes. The log has to tell exactly that
+  async insight(t) {
+    await t.play(); await t.wait(1500);
+    const lines = await t.do(() => {
+      const s = Play.now.stream, w = s.picture.words, real = [window.setTimeout, performance.now, s.player.counters], put = (name, v) => { w[s.picture.at + PICTURE.indexOf(name)] = v; }, step = 1000 / 60;
+      let now = 0, n = 0; s.zero = 5000; s.held = [[], []]; s.looks = s.usual = 0; s.spots.forEach(spot => spot.fill(0)); s.explore({ place: 0 }, 9);
+      window.setTimeout = f => f(); performance.now = () => now;
+      s.player.counters = () => ({ taken: n - 2 - (now < 5000 + n * step + (n % 3 ? 4 : 9) ? 1 : 0), dropped: 0, shown: n, time: 1 });
+      for (let i = 0; i < 4000; i++) {
+        s.seconds = 11 + i; n = 60 * i + i % 7; now = 5000 + n * step + (i * 0.618 % 1) * step; put('frames', n); put('gaveAt', n * step * 100); put('gaveBytes', n % 3 ? 200000 : 500000);
+        s.explore({ place: i % 8, late: i % 100 === 50, lost: 0 }, i % 8 === 2 ? 2 : i % 100 === 50 ? 1 : 0);
+      }
+      s.balance(); [window.setTimeout, performance.now, s.player.counters] = real; return Log.lines.slice(-3).map(line => line[1]);
+    });
+    const curve = text => text.split(': ')[1].split(' ').map(Number), [small, big] = lines.map(curve);
+    t.expect('the log tells how long the TV takes for a small and for a big picture', /kleine Bilder/.test(lines[0]) && small.length === 17 && small.every((v, ms) => v === (ms < 4 ? 300 : 200)) && /große Bilder/.test(lines[1]) && big.every((v, ms) => v === (ms < 9 ? 300 : 200)), lines);
+    const spots = (lines[2].match(/\d+\/\d+/g) || []).map(s => s.split('/').map(Number));
+    t.expect('… and at which moment it leaves pictures out', spots.length === 10 && spots.slice(0, 8).every(([s, left], i) => s >= 480 && left === (i === 2 ? 2 * s : 0)) && spots[9][0] === 40, lines[2]);
   },
   // Losses before a change of the data rate are no reason to lower it once more
   async loweredRate(t) {
@@ -679,6 +823,25 @@ const cases = {
     }, clean = await evening(200, 0), lossy = await evening(200, 200);
     t.expect('lowered during the game, and nothing was lost since: words, but no question', /viele Bilder verloren/.test(clean) && !/senken/.test(clean), clean);
     t.expect('… it still loses pictures at the lower rate: the question comes', /Auf 60 Mbit\/s senken/.test(lossy), lossy);
+  },
+  // The answers to that question, and other ways that nobody takes often
+  async seldom(t) {
+    await t.wait(900);
+    const box = () => t.do(() => (document.querySelector('.box') || { innerText: '' }).innerText.replace(/\s+/g, ' ')), game = async () => { await t.play(); await t.wait(900); await t.do(() => { Play.now.stream.seconds = 1800; Play.now.stream.picture.sum.lost = 900; void Play.now.leave(); }); await t.until(() => !Play.now); await t.wait(700); return box(); };
+    await t.do(() => { Settings.set('mbits', 150); Store.write('enough', 0); const real = Stream.prototype.summary; Stream.prototype.summary = function () { const s = real.call(this); if (s) s.bitrate = 1000 * Settings.all.mbits; return s; }; });
+    const first = await game(); await press(t, 'Auf 120 Mbit/s senken'); await t.wait(300); const less = await t.do(() => [Settings.all.mbits, sim.toast()]);
+    t.expect('losses: one press takes less data', /Auf 120/.test(first) && less[0] === 120 && /Ab jetzt sind es 120/.test(less[1]), [first, less]);
+    const second = await game(); await press(t, 'So lassen'); await t.wait(300); const third = await game(), words = await t.toast();
+    t.expect('… who doesn’t want it is told, but not asked again', /Auf 100/.test(second) && !third && /viele Bilder verloren/.test(words) && await t.do(() => Settings.all.mbits) === 120, [second, third, words]);
+    await t.play(); await t.wait(900); await t.do(() => { window.typed = []; const i = Play.now.stream.input, type = i.type.bind(i), press = i.press.bind(i); i.type = x => (typed.push(x), type(x)); i.press = c => (typed.push(c), press(c)); Play.now.openMenu('text'); const f = document.querySelector('.field'); f.value = 'Grüße 1'; });
+    await t.wait(200); const panel = (await t.screen()).text; await t.do(() => { [...UI.top.root.querySelectorAll('.choice')].filter(one => /Enter|Senden|schicken/i.test(one.innerText)).pop().press(); }); await t.wait(200); const typed = await t.do(() => [typed, !!Play.now.menu]);
+    t.expect('text for the PC goes as text and not as keys', String(typed[0][0]) === 'Grüße 1' && !typed[1], [panel, typed]); await t.do(() => void Play.now.leave()); await t.until(() => !Play.now); await t.wait(600);
+    await t.do(() => { Pcs.all.push(Object.assign({}, Pcs.active, { id: 'y', name: 'ZWEITER', ip: '192.168.1.77', apps: [{ id: 5, name: 'Anderes Spiel' }], marks: {}, played: {} })); Pcs.save(); settings('pc'); }); await t.wait(500);
+    await t.do(() => { [...UI.top.root.querySelectorAll('.choice')].find(one => /ZWEITER/.test(one.innerText)).press(); }); await t.wait(300); await press(t, 'Diesen PC benutzen'); await t.wait(500); const other = await t.do(() => [Pcs.active.ip, Pcs.all.length, document.body.innerText.replace(/\s+/g, ' ')]);
+    t.expect('another PC is one press away, with its own games', other[0] === '192.168.1.77' && other[1] === 2 && /Anderes Spiel/.test(other[2]), other);
+    t.page.removeAllListeners('pageerror');  // the log shall have this one
+    await t.page.route('**/host.wasm', r => r.abort()); await t.page.reload(); await t.until(() => /kann nicht starten/.test(document.body.innerText), 5000); const dead = (await t.screen()).text;
+    t.expect('a module is missing: the app says so and can be left', /Die App kann nicht starten/.test(dead) && /App beenden/.test(dead), dead);
   },
   async messageKept(t) {
     await t.play(); await t.wait(1200);
@@ -745,15 +908,75 @@ const cases = {
     await unloaded(t); await press(t, 'PC ausschalten'); await t.wait(300);
     const early = await t.toast(); await t.do(() => letLoad()); await t.until(() => App.state.asked, 3000); await t.wait(200);
     t.expect('"PC ausschalten" before the PC was asked: nobody wakes it', /Einen Moment noch/.test(early) && !await t.do(() => sim.log.some(l => /ask wake/.test(l))), [early, await t.do(() => sim.log.filter(l => /ask/.test(l)))]);
-    await press(t, 'PC ausschalten'); await t.wait(300); t.expect('… and a moment later it is asked whether it shall go off', /PC ausschalten\?/.test((await t.screen()).text), (await t.screen()).text);
-    await t.back(); await t.wait(400); await t.do(() => { App.state.asked = false; }); await press(t, 'PC ausschalten'); await t.wait(300); t.expect('… also while the PC doesn\'t answer because it still works on a start that was left', /PC ausschalten\?/.test((await t.screen()).text), (await t.screen()).text);
+    await press(t, 'PC ausschalten'); await t.wait(300); const quiet = await t.do(() => (document.querySelector('.box') || { innerText: '' }).innerText.replace(/\s+/g, ' ')); t.expect('… and a moment later it is asked whether it shall go off', /PC ausschalten\?/.test(quiet) && /jemand am PC angemeldet/.test(quiet), quiet);
+    await t.back(); await t.wait(400); await t.do(() => { App.state.asked = false; }); await press(t, 'PC ausschalten'); await t.wait(300); const unsure = await t.do(() => (document.querySelector('.box') || { innerText: '' }).innerText.replace(/\s+/g, ' ')); t.expect('… also while the PC doesn\'t answer because it still works on a start that was left. Nobody knows then whether a game runs', /PC ausschalten\?/.test(unsure) && /Ein Spiel, das dort noch läuft, wird dabei beendet/.test(unsure), unsure);
   },
   async wakeEarly(t) {
     await unloaded(t); await t.do(() => { void pcMenu(Pcs.active); }); await t.wait(500); await press(t, 'Wecken'); await t.wait(500);
     const early = await t.do(() => sim.log.some(l => /ask wake/.test(l))); await t.do(() => letLoad());
     t.expect('"Wecken" before the modules are loaded: the signal goes out as soon as they are', !early && await t.until(() => /Wecksignal ist unterwegs/.test(sim.toast()) && sim.log.some(l => /ask wake/.test(l)), 3000), [early, await t.toast()]);
   },
-  // The network fails for a moment when the games are asked for the first time
+  // The start screen asks a sleeping PC how it is, and that takes two seconds. The signal doesn't wait behind it
+  async wakeAside(t) {
+    await t.wait(900); await t.do(() => { sim.info.up = false; }); for (let i = 0; i < 4 && await t.do(() => App.state.here); i++) await t.do(() => App.watching());
+    const asks = await t.do(() => { void App.watching(); return App.host.waiting.size; }); await t.wait(100); await t.key('Enter'); await t.wait(700);
+    t.expect('OK while the PC is just being asked: the signal goes out all the same', asks === 1 && await t.do(() => App.host.waiting.size > 0 && Log.lines.some(l => /3 Wecksignale gesendet/.test(l[1]))), [asks, await t.do(() => App.host.waiting.size)]);
+    const alive = await t.do(() => sim.workers.filter(w => !w.dead).length); t.expect('… and what sent it is gone again', alive === 1, alive);
+  },
+  // The letters are asked for before the scripts run, or the first picture would have no words
+  async firstWords(t) {
+    const [letters, begins] = await t.do(() => [performance.getEntriesByType('resource').filter(one => /woff2/.test(one.name)).map(one => Math.round(one.startTime)), Log.lines[0][0]]);
+    t.expect('all letters are on their way before the app begins', letters.length === 3 && letters.every(at => at < begins), [letters, begins]);
+  },
+  // Of forty games only those that can be seen fetch their covers, the others before they come into view
+  async manyCovers(t) {
+    await t.wait(900); const names = Array.from({ length: 40 }, (_, i) => 'Spiel ' + (i + 10));
+    await t.do(async n => { const c = document.createElement('canvas'); Object.assign(c, { width: 600, height: 800 }); const b = c.getContext('2d');
+      for (let i = 0; i < n; i++) { b.fillStyle = `hsl(${i * 9} 80% 50%)`; b.fillRect(0, 0, 600, 800); await Pictures.keep('x', 20 + i, new Uint8Array(await (await new Promise(done => c.toBlob(done))).arrayBuffer())); } }, 40);
+    await games(t, names); await t.wait(500);
+    const look = () => t.do(() => { const all = [...document.querySelectorAll('.tile')], seen = all.filter(one => { const { left, right } = one.getBoundingClientRect(); return right > 0 && left < 1920; }); return [all.filter(one => one.querySelector('.picture')).length, seen.length, seen.filter(one => !one.querySelector('.picture') || !one.querySelector('.wind')).length]; });
+    const first = await look(), way = []; for (let i = 0; i < 30; i++) await t.key('ArrowRight'), await t.wait(120), way.push(await look());
+    t.expect('only the covers that can be seen are fetched at the start', first[0] >= first[1] && first[0] < 15 && !first[2], first);
+    t.expect('… and the others are there before they come into view', way.every(one => !one[2]) && way[29][0] > 35, way.filter(one => one[2]).concat([way[29]]));
+  },
+  // OK on a game before the modules are there: it starts as soon as they are, but not for somebody who has gone on to another page
+  async startEarly(t) {
+    const order = async () => { await t.key('Enter'); await t.wait(300); return /Einen Moment noch/.test(await t.toast()) && !await t.do(() => !!Play.now); };
+    await unloaded(t); const waits = await order(); await t.do(() => letLoad()); t.expect('OK before the modules are loaded: the game starts as soon as they are', waits && await t.until(() => !!Play.now, 3000), [waits, (await t.screen()).text]);
+    await t.page.reload(); await t.wait(900); const again = await order(); await press(t, 'Einstellungen'); await t.wait(400); await t.do(() => letLoad()); await t.until(() => App.ready, 5000); await t.wait(500);
+    t.expect('… and for somebody who is in the settings by now nothing starts', again && !await t.do(() => !!Play.now) && /Auflösung/.test((await t.screen()).text), [again, (await t.screen()).text]);
+    await t.page.reload(); await t.wait(900); const other = await order(); await t.do(() => { Pcs.put(Object.assign({}, Pcs.active, { id: 'y', name: 'ZWEITER' })); home(); }); await t.do(() => letLoad()); await t.until(() => App.ready, 5000); await t.wait(500);
+    t.expect('… nor for somebody who has taken another PC', other && !await t.do(() => !!Play.now) && await t.do(() => Pcs.active.id) === 'y', [other, (await t.screen()).text]); await t.do(() => Pcs.remove(Pcs.active));
+    // What the TV had lost comes back meanwhile, and with it a new start screen
+    await t.page.addInitScript(() => {
+      const pcs = JSON.parse(localStorage.getItem('pcs')); pcs[0].marks = {}; localStorage.setItem('pcs', JSON.stringify(pcs)); localStorage.setItem('times', '{}'); const real = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (...about) { const request = real.apply(this, about); Object.defineProperty(request, 'onsuccess', { set: how => request.addEventListener('success', e => setTimeout(how, 1800, e)) }); return request; };
+    });
+    await t.do(() => { Pcs.active.marks = { Desktop: 'first' }; Pcs.save(); return new Promise(done => setTimeout(done, 400)); }); await t.page.reload(); await t.wait(900); const third = await order(), came = await t.until(() => Log.lines.some(l => /Wiederhergestellt/.test(l[1])), 6000); await t.wait(300); await t.do(() => letLoad());
+    t.expect('… also when values that the TV had lost come back in between', third && came && await t.until(() => !!Play.now, 3000) && await t.do(() => Play.now.pc === Pcs.active), [third, came, await t.do(() => Log.lines.map(l => l[1])), (await t.screen()).text]);
+  },
+  // The helper of the TV that asks the PC doesn't start, twice. That says nothing about the PC, whose hardware address nobody knows
+  async slowTv(t) {
+    await t.wait(900); await t.do(() => { delete Pcs.active.mac; sim.info.game = 0; sim.deaf = { 'host.js': 2 }; App.host.drop('left'); App.host.ask('info', { patience: 2500 }).catch(() => {}); }); await t.wait(700); await t.key('Enter');
+    const came = await t.until(() => document.body.classList.contains('streaming'), 14000);
+    t.expect('the TV is slow twice: the start goes on, and nobody says that the PC is silent', came && !await t.do(() => Log.lines.some(l => /Der PC antwortet nicht/.test(l[1]))) && await t.do(() => !sim.deaf['host.js']), await t.do(() => Log.lines.slice(-9).map(l => l[1])));
+  },
+  // The chosen PC sleeps, and while the app still waits for its answer somebody takes the other one: that one was awake all the time
+  async otherAwake(t) {
+    await t.wait(900); await t.do(() => { const other = { ...Pcs.active, id: 'zwei', name: 'ZWEITER', ip: '192.168.1.99' }; Pcs.all.push(other); sim.waits = [];
+      App.host.ask = (task, { pc }) => (task !== 'info' ? Promise.resolve([]) : new Promise((done, no) => sim.waits.push([pc.name, () => (pc === other ? done({ id: 'zwei', name: 'ZWEITER', mac: pc.mac, https: 1, game: 0, paired: true }) : no(Object.assign(new Error('x'), { reason: 'silent' })))])));
+      Object.assign(App.state, { asked: false, here: false, game: 0 }); App.awoke = -1; home(); });
+    const first = await t.until(() => sim.waits.length === 1, 3000); await t.do(() => { Pcs.put(Pcs.all.find(one => one.id === 'zwei')); Object.assign(App.state, { asked: false, here: false, game: 0, trouble: '' }); home(); });
+    await t.until(() => sim.waits.length === 2, 3000); await t.do(() => sim.waits[0][1]()); await t.wait(100); const between = await t.do(() => ({ ...App.state })); await t.do(() => sim.waits[1][1]()); await t.wait(100); const after = await t.do(() => ({ ...App.state, awoke: App.awoke, name: Pcs.active.name }));
+    t.expect('the silence of one PC says nothing about the other', first && !between.asked && after.here && after.awoke === -1 && after.name === 'ZWEITER', [between, after]);
+  },
+  // OK while the pictures of the games are still coming: the start doesn't wait behind the next one, and whoever leaves it at once is heard
+  async launchFirst(t) {
+    await t.wait(900); await t.do(() => { Pcs.active.apps = [1, 2, 3, 4, 5, 6].map(id => ({ id, name: 'Spiel ' + id })); Pictures.url = () => new Promise(done => setTimeout(done, 60)); const usual = { id: 'x', name: 'PC', mac: '00:11:22:33:44:55', https: 47984, game: 0, paired: true, codecs: { h264: true, av1: true, av110: true } };
+      sim.host = task => (task === 'info' ? [200, usual] : task === 'picture' ? [400, null, 'pc-404', 'none'] : null); sim.asks.length = 0; App.gamesAt = 0; App.state.here = false; home(); });
+    const some = await t.until(() => sim.asks.filter(one => one[1] === 'picture').length === 1, 4000); await t.key('Enter'); await t.until(() => sim.asks.some(one => one[1] === 'launch'), 5000); const order = await t.do(() => sim.asks.map(one => one[1]).join());
+    t.expect('a start comes before the pictures of the other games', some && /picture,info,launch$/.test(order), order);
+  },
   async gamesLate(t) {
     await t.wait(900); await t.do(() => { delete Pcs.active.apps; let first = true; sim.host = task => (task === 'apps' && first ? (first = false, [100, 0, 'silent', '-113']) : null); const real = App.host.ask.bind(App.host), names = [{ id: 7, name: 'Spiel' }]; App.host.ask = (task, more) => real(task, more).then(answer => (task === 'apps' ? names : answer)); App.gamesAt = 0; home(); });
     await t.wait(600); const before = await t.do(() => document.querySelectorAll('.tile').length);
@@ -767,6 +990,15 @@ const cases = {
     await t.do(() => { sim.info.up = false; sim.hide(false); });
     t.expect('back in the app, and the PC sleeps: it is woken', await t.until(() => /antwortet noch nicht/.test(document.body.innerText) && sim.log.some(l => /ask wake/.test(l)), 6000), [(await t.screen()).text, await t.do(() => sim.log.slice(-6))]);
     await t.do(() => { sim.info.up = true; }); t.expect('… and the game goes on', await t.until(() => sim.streams === 2 && document.body.classList.contains('streaming'), 9000), await t.do(() => sim.log.slice(-8)));
+  },
+  // Away right after OK, back for a moment while the PC wakes up, and away again: the game waits until somebody looks
+  async awayTwice(t) {
+    await t.wait(900); const launched = () => t.do(() => sim.asks.filter(one => one[1] === 'launch').length);
+    await t.do(() => { sim.asks.length = 0; Object.assign(App.state, { asked: true, here: true }); void home.begin(Pcs.active.apps[0]); sim.hide(true); }); await t.wait(1500);
+    const first = await launched(); await t.do(() => { sim.info.up = false; sim.hide(false); }); const wakes = await t.until(() => sim.asks.some(one => one[1] === 'wake'), 6000);
+    await t.do(() => { sim.hide(true); sim.info.up = true; }); await t.wait(5000); const second = await launched();
+    await t.do(() => sim.hide(false)); const plays = await t.until(() => document.body.classList.contains('streaming'), 6000);
+    t.expect('away twice while the PC wakes up: nothing starts behind another app, and back in this one the game comes', !first && wakes && !second && plays && await launched() === 1, [first, wakes, second, plays, await launched()]);
   },
   // Back after a break, and the TV gets its network only some seconds later, or Sunshine begins anew just now
   async awayNoNet(t) {
@@ -857,7 +1089,7 @@ const cases = {
     const copy = () => t.do(() => new Promise(done => { const r = indexedDB.open('slipstream', 1); r.addEventListener('success', () => { const q = r.result.transaction('copies').objectStore('copies').get('settings'); q.onsuccess = () => { r.result.close(); done(q.result ? q.result.text : ''); }; }); }));
     await t.wait(900); await t.do(async () => { const base = await Shelf.open(); base.close(); base.onclose(); }); await t.do(() => Settings.set('mbits', 70)); await t.wait(400); const closed = await copy();
     await t.page.addInitScript(() => { const real = IDBFactory.prototype.open; let first = true; IDBFactory.prototype.open = function (...about) { const request = real.apply(this, about), late = first; first = false; if (late) Object.defineProperty(request, 'onsuccess', { set: how => request.addEventListener('success', e => setTimeout(how, 5600, e)) }); return request; }; });
-    await t.page.reload(); await t.until(() => Log.lines.some(l => /Keine Zweitschrift/.test(l[1])), 7000); await t.wait(900); await t.do(() => Settings.set('mbits', 80)); await t.wait(400); const late = await copy();
+    await t.page.reload(); await t.until(() => Log.lines.some(l => /Keine Zweitschrift/.test(l[1])), 7000); await t.wait(1800); await t.do(() => Settings.set('mbits', 80)); await t.wait(600); const late = await copy();
     t.expect('a database that was closed or answered late gets the copies again', /70/.test(closed) && /80/.test(late), [closed, late]);
     await t.do(() => { Shelf.database = null; const real = IDBFactory.prototype.open; IDBFactory.prototype.open = function () { IDBFactory.prototype.open = real; const request = {}; setTimeout(() => request.onerror(), 20); return request; }; Settings.set('mbits', 90); }); await t.wait(200); await t.do(() => Settings.set('mbits', 100)); await t.wait(400);
     t.expect('… also one that failed once', /100/.test(await copy()), await copy());
@@ -1180,6 +1412,34 @@ const cases = {
     t.expect('the log has the values at rest', await t.do(() => Log.lines.some(l => /in Ruhe 0 0 \d{4} 0 0 0$/.test(l[1]))), await t.do(() => Log.lines.filter(l => /Controller/.test(l[1]))));
   },
   // Alone, because it stops every page of this browser
+  // The TV lets the page stand still in the first moments of a start: the limits count only the time in which it is awake
+  async sleepyStart(t) {
+    // The player opens 5.6 s after it was asked to, but in 5.2 s of these nobody was awake
+    await t.do(() => { sim.openMs = 5600; const player = tizentvwasm.ElementaryMediaStreamSource.prototype, open = player.open; player.open = function () { player.open = open; setTimeout(() => { const end = performance.now() + 5200; while (performance.now() < end); }, 100); return this.open(); }; });
+    await t.play(); await t.wait(7000);
+    t.expect('a player that opens after the TV has let the page stand still isn’t given up', await t.do(() => sim.players.length === 1 && !!Play.now && !!Play.now.stream.playing), await t.do(() => sim.log.slice(-14)));
+    // The clock jumps by 8 s right after the arrangement, and the picture worker answers a moment later
+    await t.do(() => { Play.now.stream.end('app'); }); await t.wait(600);
+    await t.do(() => { delete sim.openMs; sim.begins = { 'video.js': 1600 }; const now = performance.now.bind(performance); let jump = 0; performance.now = () => now() + jump; const say = Log.say; Log.say = text => { say.call(Log, text); if (/^Bereit/.test(text)) setTimeout(() => (jump = 8000), 20); }; });
+    const made = await t.do(() => sim.players.length); await t.play(); await t.wait(3500);
+    t.expect('… nor a worker that begins after it', await t.do(made => sim.players.length === made + 1 && !!Play.now && !!Play.now.stream.playing, made), await t.do(() => sim.log.slice(-14)));
+    await t.do(() => { Play.now.stream.end('app'); sim.begins = 0; sim.readyMs = { 'audio.js': 700 }; }); await t.wait(600); await t.play(); await t.wait(1500);
+    const ready = await t.do(() => [Log.lines.map(line => line[1]).filter(text => /^Bereit/.test(text)).pop(), !!Play.now.stream.playing]);
+    t.expect('the log tells which worker wasn’t ready yet when the PC was', /^Bereit: control nach \d+ ms, video nach \d+ ms, audio noch nicht$/.test(ready[0]) && ready[1], ready);
+  },
+  // Every worker finds the same moment in the message of the page, also one that reads it seconds later (the first one hung), and also when
+  // the clock of the TV was set after the page was loaded
+  async sameZero(t) {
+    await t.play(); await t.wait(300);
+    const off = await t.do(async () => {
+      const job = file => sim.workers.filter(w => w.file === file && w.jobs).pop().jobs[0].zero, text = await (await fetch('tv.js')).text(), out = [];
+      // What the real tv.js of a worker makes of it: begun `begun` ms after the message, with a clock that was set by `step` ms before the stream
+      const worker = (zero, delay, base) => new Function('self', 'performance', 'Date', text + '; return fromPage;')({}, { now: () => zero.sent - zero.moment + 1000 + delay, timeOrigin: base }, { now: () => zero.sent + delay })(zero);
+      for (const file of ['video.js', 'audio.js']) for (const [delay, base] of [[0, 0], [3, 5e11], [900, 0], [4100, 700], [6000, -3000]]) out.push(Math.round(worker(job(file), delay, base)));
+      return [out, Math.abs(job('video.js').moment - Date.now()) < 5000, job('video.js').moment === job('audio.js').moment];
+    });
+    t.expect('picture and sound count from the same moment, however late a worker begins', off[0].every(ms => ms === 1000) && off[1] && off[2], off);
+  },
   async frozen(t) {
     const state = () => t.do(() => ({ last: JSON.parse(localStorage.getItem('last')).seconds, played: Pcs.active.played.Desktop.seconds }));
     await t.play(); await t.wait(4000); await t.do(() => sim.hide(true)); await t.wait(300); const before = await state(), pids = mine();
