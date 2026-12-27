@@ -11,7 +11,7 @@ werden muss. Er steht unten in Abschnitt 7.
 1. Ist Moonlight Plus schon auf dem Fernseher, ist der Entwicklermodus an. Sonst: Apps → App-Einstellungen öffnen, auf der
    Fernbedienung 1 2 3 4 5 drücken (die Zahlen zeigt die Taste 123), den Entwicklermodus einschalten und die Adresse deines PCs
    eintragen. Danach die Einschalttaste halten, bis der Fernseher neu startet. Kurz drücken reicht nicht.
-2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.1.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
+2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.2.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
 3. Hast du die App schon unter ihrem ersten Namen „Mondschein“ installiert, lösche diese am Fernseher. Für ihn sind das zwei
    verschiedene Apps. Kopple den PC in Slipstream neu.
 
@@ -176,21 +176,26 @@ Das gilt nur in Spielen. In den Menüs und bei den Tastenkürzeln oben bleibt al
 Bitte in dieser Reihenfolge. Bei einem Fehler hilft mir ein Foto von **Einstellungen → Diagnose → Protokoll zeigen**. Mit hoch und
 runter blätterst du darin. Klappt schon das Koppeln nicht, führt auf der ersten Seite der Knopf **Diagnose** dorthin.
 
-1. **Einstellungen → Diagnose → „Fernseher prüfen“.** Warte, bis „Fertig“ dasteht, und fotografiere das Ergebnis.
-2. **Fünf Minuten spielen**, ohne in der App etwas umzustellen. Stimmen Bild, Controller und Vibration? Kommt der Ton gleichzeitig
-   mit dem Bild? Öffne dabei einmal kurz die Bildeinstellungen des Fernsehers: Ist der Spielemodus an? Fotografiere danach
-   **Einstellungen → Letztes Spiel** und das Protokoll, auch wenn alles klappt.
-3. **HDR:** Zeigt der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus? Stell dich dann im Spiel vor
-   eine helle Lampe, öffne Menü → „Bild und Ton“ und drücke dreimal auf „Helligkeitsdaten für den Fernseher“. Ändert sich die Lampe,
-   nimm den Wert, der dir am besten gefällt, und sag mir, welcher es ist. Sonst lass es bei „Keine“.
-4. **Home-Taste** drücken, zehn Sekunden warten, die App wieder öffnen. Bist du zurück im Spiel?
+1. **Einstellungen → Diagnose → „Fernseher prüfen“.** Drück vorher eine Taste am Controller. Warte, bis „Fertig“ dasteht, und
+   fotografiere das Ergebnis.
+2. **Fünf Minuten spielen.** Stell dabei nichts um, und öffne kein Menü, auch keins vom Fernseher: Es würde die Zahlen verfälschen.
+   Stimmen Bild, Controller und Vibration? Kommt der Ton gleichzeitig mit dem Bild? Fotografiere danach **Einstellungen → Letztes
+   Spiel** und das Protokoll, auch wenn alles klappt.
+3. **Spielemodus und HDR:** Geh zurück ins Spiel und öffne jetzt die Bildeinstellungen des Fernsehers. Ist der Spielemodus an? Zeigt
+   der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus? Stell dich dann im Spiel vor eine helle
+   Lampe, öffne Menü → „Bild und Ton“ und drücke dreimal auf „Helligkeitsdaten für den Fernseher“. Ändert sich die Lampe, nimm den
+   Wert, der dir am besten gefällt, und sag mir, welcher es ist. Sonst lass es bei „Keine“.
+4. **Home-Taste:** Drück sie im Spiel und öffne die App nach fünf Sekunden wieder. Dann noch einmal, aber erst nach einer Minute. Bist
+   du beide Male zurück im Spiel?
 5. **Eine halbe Stunde spielen**, ohne dabei die Einstellungen des Fernsehers zu öffnen. Ruckelt es, öffne gleich das Menü und lies oben,
    woher es kam. Danach wieder „Letztes Spiel“ und das Protokoll fotografieren. Beides zusammen verrät, ob und warum der Fernseher
    Bilder auslässt.
-6. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen.
-7. **Ausschalten und wecken:** Schalte den PC über das Menü aus, einmal aus The Witcher 3 und einmal aus Cyberpunk heraus. Sieh nach
+6. **Ausschalten und wecken:** Schalte den PC über das Menü aus, einmal aus The Witcher 3 und einmal aus Cyberpunk heraus. Sieh nach
    zwei Minuten nach, ob er wirklich aus ist. Drücke danach in der App auf ein Spiel: Wacht er auf, und startet es von selbst? Will
    Windows eine PIN, probiere auch das Anmelden vom Sofa aus.
+7. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen.
+
+Drück „Zurück“ auf der Fernbedienung immer nur kurz: Ein langer Druck beendet jede App.
 
 Zeigt Schritt 2 kein Bild, oder stürzt die App ab: **erst das Protokoll fotografieren**, dann einmal HEVC probieren und noch einmal
 fotografieren.

@@ -354,7 +354,7 @@ class Session {
     if (reason === 'format' || unknown) {
       const refused = this.stream.order;
       this.formats = this.formats.filter(one => one.codec !== refused.codec || !unknown && one.tenBit !== refused.tenBit);
-      if (!this.formats.length || reason === 'format' && !refused.codec) throw troubleOf.format(unknown || text === reason ? '' : text);
+      if (!this.formats.length || reason === 'format' && refused.codec === undefined) throw troubleOf.format(unknown || text === reason ? '' : text);
       this.running = this.running || unknown || !!this.stream.arranged;
       return 'again';
     }

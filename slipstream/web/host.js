@@ -3,7 +3,7 @@
 'use strict';
 importScripts('tv.js');
 
-const HTTP = 47989, HTTPS = 47984;
+const HTTP = 47989, HTTPS = 47984, WORK = 16384;  // WORK: the size of the field `work` in core/host.c
 const REASONS = { '-1': 'socket', '-2': 'refused', '-3': 'silent', '-4': 'broken', '-5': 'tls', '-6': 'other-pc', '-7': 'unknown-here' };
 
 let core, memory, bytes;
@@ -29,8 +29,11 @@ const join = (...parts) => {
   return all;
 };
 
-// The functions of the module take their input from its field `work` and leave the result there
-const put = data => bytes.set(data, core.work.value);
+// The functions of the module take their input from its field `work` and leave the result there. Some of it comes from the PC
+const put = data => {
+  if (data.length > WORK) throw new Failure('broken', 'too long: ' + data.length);
+  bytes.set(data, core.work.value);
+};
 const take = (length, from = 0) => bytes.slice(core.work.value + from, core.work.value + from + length);
 const calc = {
   hash: data => (put(data), core.hash(data.length), take(32)),

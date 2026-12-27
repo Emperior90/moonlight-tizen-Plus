@@ -1,7 +1,7 @@
 // The app itself: what it knows of the TV and the PC, and its screens outside a stream.
 'use strict';
 
-const VERSION = '1.1.1';
+const VERSION = '1.1.2';
 
 const App = {
   modules: {},
@@ -531,9 +531,7 @@ function address() {
     if (!number && !/\p{L}/u.test(host || '')) return void (text.textContent = 'Eine Adresse besteht aus vier Zahlen mit Punkten, zum Beispiel 192.168.1.20. Oder tippe den Namen ein.');
     asks = true;
     text.textContent = number ? 'Ich frage nach …' : `Ich suche ${host} …`;
-    // If the page gets no answer that it can read, the PC worker asks: the log then has its reason
-    const answered = found => (found.id ? { ip: host, id: found.id, name: found.name, http, https: found.https } : null);
-    const pc = number ? await glance(host, http, 4000) || await App.loading.then(() => App.host.ask('info', { pc: { ip: host, http } })).then(answered, () => null)
+    const pc = number ? await glance(host, http, 4000) || await inquire(host, http)
       : await findByName(host, http, App.ownAddress());
     if (!number) Log.say('PC über seinen Namen: ' + (!pc ? 'nicht gefunden' : pc.host ? 'der Router kennt ihn' : 'durch die Suche im Heimnetz'));
     asks = false;

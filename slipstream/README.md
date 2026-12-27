@@ -66,14 +66,15 @@ twice. Otherwise it asks again only after a time that fits to how long the PC to
 
 The moment of a frame is its place on an even grid, made from the capture times of the PC, plus a wait that covers how late frames
 come. The last minute tells how long that has to be, not the last second: while the camera turns, frames are bigger and need
-milliseconds longer through the Wi-Fi. A longer wait has to save one jerk per minute for every two milliseconds that it costs, and is
-never longer than 25 ms: that hides the usual pauses of a Wi-Fi. Those that no wait can hide don't count. When a frame comes late, the
-wait is weighed at once: made longer some frames later, it would bring a second jerk. The clocks of PC and TV
-drift apart by up to some milliseconds per minute. After five minutes without a jump of the way the line through all arrivals shows
-how much, and the grid runs at the speed of the TV. Three things must not be learned. The clock of the PC can stand anywhere when a
-stream begins, because Sunshine counts from the start of the oldest session that it still keeps: so the first 16 frames only tell what
-is usual. One that comes late then says nothing about the network. And a capture time that jumps is no other rate of the PC's screen;
-only when ten seconds say something else than all before, the rate is counted anew.
+milliseconds longer through the Wi-Fi. A longer wait has to save one jerk per minute for every two milliseconds that it costs, and
+is never longer than 25 ms: that hides the usual pauses of a Wi-Fi. Those that no wait can hide don't count. When a frame comes
+late, the wait is weighed at once, and only with such a frame it ever gets longer: at any other moment that would bring a jerk of
+its own. The clocks of PC and TV drift apart by up to some milliseconds per minute. After five minutes without a jump of the way
+the line through all arrivals shows how much, and the grid runs at the speed of the TV. Three things must not be learned. The
+clock of the PC can stand anywhere when a stream begins, because Sunshine counts from the start of the oldest session that it
+still keeps: so the first 16 frames only tell what is usual. One that comes late then says nothing about the network. And a
+capture time that jumps is no other rate of the PC's screen; only when ten seconds say something else than all before, the rate is
+counted anew.
 
 The TV counts the pictures that it leaves out. When they show that the hand-over falls on the moment at which the TV changes its
 picture, it keeps to the beat of the TV from then on, away from that moment; the page tells the module once per second when the last
@@ -115,7 +116,10 @@ the combinations and the controller as a mouse always see the buttons as they ar
 The connection also notes how much of it the PC has confirmed (`THERE` in `link.js`). The command to switch off waits for that at every
 step: otherwise it could get lost with the network, and the PC would stay on all night.
 
-### The name of the PC (`web/pc.js`)
+### The search for the PC, and its name (`web/pc.js`)
+
+The page asks all addresses of the home network itself. Sunshine doesn't say that a page may read what it answers. If a TV insists on
+that, the same question in the mode `no-cors` still tells where something answers, and there the PC worker asks through the sockets.
 
 The browser asks the router for a name, which only works with a router that knows its devices by name. If it doesn't, the search in
 the home network looks for a PC that calls itself so in Sunshine. The PC then says its own IPv4 address, and everything else uses

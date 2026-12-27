@@ -42,7 +42,7 @@ function handshake(module, memory, order, link) {
   const root = `rtsp://${order.ip}:${port}`, old = 'If-Modified-Since: Thu, 01 Jan 1970 00:00:00 GMT';
   const setup = target => {
     const { head } = ask('SETUP', target, ['Transport: unicast;X-GS-ClientPort=50000-50001', old]);
-    session = session || head('Session').split(';')[0];
+    session = session || head('Session').split(';')[0].slice(0, 99);  // it goes into every request from now on
     return { port: +(/server_port=(\d+)/.exec(head('Transport')) || [])[1], ping: head('X-SS-Ping-Payload'), data: head('X-SS-Connect-Data') };
   };
   let offer, audio, video, control;

@@ -157,7 +157,7 @@ static void once(int which, double ms) {
   int gaps = 0;
   for (int i = 0; i < n; i++) {
     const double out = fmax(pace_frame(&pace, f[i].stamp, f[i].at), last + 0.3);
-    gaps += i > 30 && out - last > 25;
+    gaps += i > 1 && out - last > 25;
     last = out;
   }
   failed += gaps > 1;
@@ -261,6 +261,9 @@ int main(void) {
   const uint32_t kept = seed;
   for (int i = 0; i < 40; i++) seed = 1 + (uint32_t)i, made(10, F, 0), arrive(0.5), once(60 + 9 * i, 12 + i % 4 * 4);
   if (failed == before) printf("ok   one frame comes 12 to 24 ms late, 1 to 7 seconds after the start: one gap\n");
+  const int early = failed;
+  for (int i = 3; i < 60; i++) seed = 1 + (uint32_t)i, made(10, F, 0), arrive(0.5), once(i, 22);
+  if (failed == early) printf("ok   one of the first 60 frames comes 22 ms late: one gap\n");
   seed = kept;
   // 18 minutes: the clocks of PC and TV drift apart by one refresh meanwhile
   made(1080, F, 0), arrive(5);

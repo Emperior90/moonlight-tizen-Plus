@@ -50,7 +50,7 @@ window.Worker = class {
     const usual = () => (task === 'info' ? (sim.info.up ? [10, { id: 'x', name: 'PC', mac: '00:11:22:33:44:55', https: 47984, game: sim.info.game, paired: true, codecs: { h264: true, hevc: true, hevc10: true, av1: true, av110: true } }] : [1500, 0, 'silent'])
       : task === 'launch' ? [sim.launchMs, { key: [1], url: 'rtsp://1.2.3.4:48010' }] : task === 'quit' ? [50, true] : task === 'apps' ? [10, pc.apps] : task === 'wake' ? [5, 3] : [5, null]);
     this.queue = this.queue.then(() => new Promise(next => {
-      const own = sim.host && sim.host(task, { resume, app }), dead = (own || usual())[2] || task === 'wake';
+      const own = sim.host && sim.host(task, { resume, app, pc }), dead = (own || usual())[2] || task === 'wake';
       const finish = ([, result, reason, text]) => { if (task === 'launch' && !reason) sim.info.game = app; if (task === 'quit' && !reason) sim.info.game = 0; if (!this.dead) this.onmessage({ data: { id, result, reason, text } }); next(); };
       if (dead) return void setTimeout(() => finish(own || usual()), (own || usual())[0]);
       // The PC does one thing after the other, whichever worker asks. A question for its state waits only so long
@@ -62,7 +62,7 @@ window.Worker = class {
     note('control job', hid ? 'WHILE HIDDEN' : ''); sim.streams++;
     if (sim.control.hang) return;
     if (performance.now() < (sim.pendingUntil || 0)) return note('PC still holds the first start: wrong key'), this.say({ kind: 'error', step: 'OPTIONS', reason: 'key', text: 'OPTIONS: key' }, 60);
-    this.say({ kind: 'arranged', video: { port: 1, ping: 'a' }, audio: { port: 2, ping: 'a' } }, 40);
+    this.say({ kind: 'arranged', video: { port: 1, ping: sim.ping || 'a' }, audio: { port: 2, ping: sim.ping || 'a' } }, 40);
     this.say({ kind: 'connected' }, 50); this.say({ kind: 'hdr', on: true, light: [] }, 55);
     sim.link = link; sim.say = m => this.say(m); let n = 0;
     this.every(() => { if (!sim.control.silent) Atomics.store(link, LINK.HEARD, ++n); Atomics.store(link, LINK.READ, Atomics.load(link, LINK.WRITTEN)); if (!sim.control.holds) Atomics.store(link, LINK.THERE, Atomics.load(link, LINK.READ)); if (Atomics.load(link, LINK.STOP) && !this.bye) this.bye = true, this.say({ kind: 'end', reason: 'app', code: 0 }); }, 20);

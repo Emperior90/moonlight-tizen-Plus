@@ -134,7 +134,8 @@ class Stream {
     } else if (m.kind === 'arranged') {
       this.zero = performance.now();
       const moment = Date.now(), zero = () => ({ moment, sent: Date.now() });
-      const bytes = text => Array.from(text, c => c.charCodeAt(0)), { channels, outputs, codec, fps } = order;
+      // The modules have room for 16 characters, and no PC sends more
+      const bytes = text => Array.from(text.slice(0, 16), c => c.charCodeAt(0)), { channels, outputs, codec, fps } = order;
       this.told = order.hdr ? order.light : 0;
       this.work('video', { session: this.session, link: this.link, zero: zero(), trackId: this.player.picture.trackId, settings: {
         ip: this.pc.ip, port: m.video.port, payload: order.packetSize - 16, codec, fps, canSkip: 0, even: order.even ? 1 : 0, ping: bytes(m.video.ping), light: this.told && lightOf(this.told),

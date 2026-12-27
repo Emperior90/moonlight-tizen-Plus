@@ -168,8 +168,8 @@ static void pace_line(Pace* p, double now) {
   if (p->line > PACE_LINE / 2) p->faster = pace_limit(p->drift, -1e-4, 1e-4);
 }
 
-// Takes the wait that is worth its delay
-static void pace_choose(Pace* p, double now) {
+// Takes the wait that is worth its delay. late: the frame that has just come is
+static void pace_choose(Pace* p, double now, int late) {
   const double inTime = p->all - p->came[PACE_BINS - 1];
   if (inTime < p->all / 2) {
     p->all = 0;  // most of them came later than all steps: what is remembered says nothing about now
@@ -197,18 +197,19 @@ static void pace_choose(Pace* p, double now) {
   // one is left out: two jerks
   const double share = PACE_WORTH * 2 * PACE_STEP / p->frame * 60000 / p->frame / p->all;
   const int most = middle + (int)(PACE_MOST / PACE_STEP);
-  double late = 0, jerks = 0, best = 1e18, choice = 0, mine = 1e18;
+  double later = 0, jerks = 0, best = 1e18, choice = 0, mine = 1e18;
   for (int i = PACE_BINS - 1; i >= middle; i--) {
     const double end = p->from + (i + 1) * PACE_STEP;  // with this wait everything up to this step comes in time
     if (i <= most && jerks + end < best) best = jerks + end, choice = end;
     if (mine > 1e17 && p->wait >= end - PACE_STEP / 2) mine = jerks + p->wait;
-    if (i < PACE_BINS - 1) late += p->came[i];
-    jerks += late * share;
+    if (i < PACE_BINS - 1) later += p->came[i];
+    jerks += later * share;
   }
-  // A change can cost a jerk itself. A longer wait comes as soon as it is worth that, a shorter one only when that lasts. And when
-  // the clocks drift so that all frames come earlier and earlier, the wait must not stay behind
+  // A change can cost a jerk itself. So a longer wait begins with a frame that is late anyway: the frames behind it keep their distance.
+  // A shorter one only comes when that lasts. And when the clocks drift so that all frames come earlier and earlier, the wait must not
+  // stay behind
   const int behind = p->wait > p->from + most * PACE_STEP + 2;
-  if ((mine - best > 2 || behind) && (choice > p->wait || now - p->waitSince > 20000)) p->wait = choice, p->waitSince = now;
+  if ((mine - best > 2 || behind) && (choice > p->wait ? late : now - p->waitSince > 20000)) p->wait = choice, p->waitSince = now;
 }
 
 // ---- the beat of the TV ----
@@ -319,8 +320,8 @@ static double pace_frame(Pace* p, double host, double now) {
 
   const double place = p->place[p->own];
   pace_remember(p, now - place);
-  // At once if this frame is late: when the wait gets longer now, the frames behind it keep their distance, and a jerk of its own is saved
-  if ((!(p->seen & 7) || now > place + p->wait) && p->all > (PACE_FEW - 1) * p->weight) pace_choose(p, now);
+  const int late = now > place + p->wait;
+  if ((!(p->seen & 7) || late) && p->all > (PACE_FEW - 1) * p->weight) pace_choose(p, now, late);
   if (p->count >= PACE_WINDOW) pace_line(p, now);
   double due = place + p->wait;
   if (p->where && pace_beats(p)) due = pace_keep(p, place, due);

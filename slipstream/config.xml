@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://slipstream.local/app" version="1.1.1" viewmodes="fullscreen">
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://slipstream.local/app" version="1.1.2" viewmodes="fullscreen">
     <tizen:application id="Slipstream.Slipstream" package="Slipstream" required_version="6.5"/>
     <content src="index.html"/>
     <name>Slipstream</name>
     <icon src="icon.png"/>
     <access origin="*" subdomains="true"/>
+    <tizen:app-control>
+        <tizen:src name="index.html" reload="disable"/>
+        <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume"/>
+    </tizen:app-control>
     <feature name="http://tizen.org/feature/screen.size.all"/>
     <tizen:privilege name="http://tizen.org/privilege/internet"/>
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>

@@ -130,7 +130,10 @@ static u32 looks;     // how often the thread has looked for packets
 static u16 lastNumber;  // the highest packet number so far
 static int hole;        // a packet number is missing since the last complete frame
 static int fd = -1;
-static int started, closed;  // closed: the player takes nothing until it reports back with command 2
+// The player said that its track is closed. 1 = so nothing is asked for, until it reports back with command 2; 2 = perhaps nobody told
+// that it is open again: the next keyframe finds out
+static int started, closed;
+static double closedAt;
 static Pace pace;
 static u8 kept[HEAD] __attribute__((aligned(16)));
 
@@ -158,7 +161,7 @@ static inline u32 commands(void) { return __atomic_load_n(&command, __ATOMIC_ACQ
 static double patience(void) { return pace_limit(1.25 * answerMs, 50, 250); }
 
 static void ask(double t, int key) {
-  if (closed) return;
+  if (closed == 1) return;
   askedAt = t;
   answerFrom = newest + 2;  // the PC looks for requests only after the next frame
   requests++;
@@ -450,6 +453,7 @@ static void give(double t) {
   if (answer < 0) {
     figures.left++;
   } else if (answer == GAVE) {
+    closed = 0;
     figures.crowdedUs += (u32)(pace_limit(pace.frame - (t - gaveLast), 0, pace.frame) * 1000);
     gaveLast = t;
     figures.gaveAt = (u32)(u64)((t - settings.zero) * 100);  // begins anew after twelve hours
@@ -460,11 +464,14 @@ static void give(double t) {
     if (us > figures.appendMaxUs) figures.appendMaxUs = us;
   } else {
     // Only a keyframe surely doesn't build on it: one that skips lost frames may still be the answer to an older question
-    figures.refused++;
+    // A track that is still closed is no new refusal: the page would take the format for wrong
+    if (answer == CLOSED && closed) figures.left++;
+    else figures.refused++;
     broken = 2;
     want(2, t);
-    if (answer == CLOSED) closed = 1;
-    else if (t - askedAt > patience()) ask(t, 1);
+    closed = answer == CLOSED;
+    closedAt = t;
+    if (!closed && t - askedAt > patience()) ask(t, 1);
   }
   release(s);
 }
@@ -525,7 +532,8 @@ static void take(u8* at, int n, double t) {
     if (newest) figures.missing += (u16)(packetNumber - lastNumber - 1);
   } else if (step != 1) figures.overtaken++;
   if (step > 0 || forward) lastNumber = packetNumber;
-  if (!payload || (!filling && !waitingCount && (u32)(n - HEAD) != payload && n - HEAD <= MAX_PAYLOAD)) payload = (u32)(n - HEAD);
+  // The page knows the length of the packets. Another one only counts as long as the player hasn't got a picture yet
+  if (!payload || (!started && !filling && !waitingCount && (u32)(n - HEAD) != payload && n - HEAD <= MAX_PAYLOAD)) payload = (u32)(n - HEAD);
   if ((u32)(n - HEAD) != payload) return;
   const int index = h.fec >> 12 & 1023, count = (int)(h.fec >> 22), percent = h.fec >> 4 & 255, number = h.multi >> 4 & 3, last = h.multi >> 6;
   const int parity = (count * percent + 99) / 100;
@@ -715,6 +723,7 @@ EXPORT int run(int steps) {
       nextPing = newest ? t + 15000 : t - pingSince < 2500 ? t + 50 : settings.zero + __builtin_floor((t - settings.zero) / 200 + 1) * 200;
     }
     if (t - lastSecond >= 1000) every_second(t);
+    if (closed == 1 && t - closedAt > 1000) closed = 2, ask(t, 1);
 
     const int n = drain(512);
     t = now_ms();

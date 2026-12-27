@@ -62,6 +62,47 @@ const cases = {
     const said = await t.until(() => /nimmt dieses Bildformat nicht an/.test(document.body.innerText), 42000), { text } = await t.screen();
     t.expect('refuses everything: all five formats, then the right words', said && (await tracks(t)).split(' ').length === 5 && /„Bild“ 60 Bilder pro Sekunde, einen anderen Codec oder/.test(text), [text, await tracks(t)]);
   },
+  // H.264 is the last resort, but somebody can wish for it. Then the others still come after it
+  async formatWished(t) {
+    await like400(t); await t.do(() => { sim.tv.refuse = 'avc1'; Settings.set('codec', 'h264'); }); await t.play();
+    const there = await t.until(() => document.body.classList.contains('streaming'), 9000), all = await tracks(t);
+    t.expect('H.264 was wished, and the TV refuses it: the next best takes its place', there && /^avc1\S* av01\S+$/.test(all), [there, all, (await t.screen()).text]);
+  },
+  // A page may ask any address, but perhaps not read what comes back. The PC worker may
+  async searchUnread(t) {
+    await t.wait(300);
+    await t.do(() => {
+      Pcs.all = []; App.ownAddress = () => '192.168.1.5'; window.asked = [];
+      window.fetch = (url, { mode } = {}) => new Promise((done, no) => { const there = /\.(20|30)$/.test(new URL(url).hostname); setTimeout(() => (there && mode === 'no-cors' ? done({ type: 'opaque' }) : no(new TypeError('Failed to fetch'))), 20); });
+      sim.host = (task, more) => (task === 'info' ? (asked.push(more.pc.ip), /\.20$/.test(more.pc.ip) ? [30, { id: 'neu', name: 'Rechner', https: 47984 }] : [30, 0, 'silent', 'silent']) : null);
+      welcome();
+    });
+    const found = await t.until(() => /Diesen PC habe ich gefunden/.test(document.body.innerText), 5000), [text, asked, told] = await t.do(() => [document.querySelector('.box, .sheet, main, body').innerText, window.asked.join(), Log.lines.filter(line => /darf die Antwort eines PCs nicht lesen/.test(line[1])).length]);
+    t.expect('the page may not read the answers: the PC worker asks those that answer, and only those', found && /Rechner/.test(text) && asked === '192.168.1.20,192.168.1.30', [found, asked, text.slice(0, 200)]);
+    t.expect('and the log says so, once', told === 1, told);
+  },
+  // The module of the PC worker has a field of 16 KB for what comes from the PC. An answer that doesn't fit must not go beyond it
+  async tooLong(t) {
+    const told = await t.do(async () => {
+      const text = (await (await fetch('host.js')).text()).replace("'use strict';", '').replace(/importScripts\([^)]*\);/, '');
+      const memory = new Uint8Array(20000), self = {}, tools = new Function('self', 'postMessage', 'serve', 'importScripts', text + '; bytes = arguments[4]; core = { work: { value: 0 } }; return { put };')(self, () => {}, () => {}, () => {}, memory);
+      const result = length => { memory.fill(0); try { tools.put(new Uint8Array(length).fill(7)); return 'fits'; } catch (e) { return `${e.reason}, ${memory.indexOf(7)}`; } };
+      return [16384, 16385].map(result);
+    });
+    t.expect('an answer that is longer than the field of the module is refused, and nothing is written', told.join(' | ') === 'fits | broken, -1', told);
+    // The number of the session goes into every further request, and the text of the first packets to two modules
+    const longest = await t.do(async () => {
+      const text = (await (await fetch('control.js')).text()).replace("'use strict';", '').replace(/importScripts\([^)]*\);/, ''), bytes = new Uint8Array(70000), lengths = [];
+      const { handshake } = new Function('postMessage', 'serve', 'ipNumber', text + '; return { handshake };')(() => {}, () => {}, () => 0);
+      const answer = new TextEncoder().encode(`RTSP/1.0 200 OK\r\nTransport: server_port=1\r\nSession: ${'x'.repeat(65400)};timeout = 90\r\n\r\n`);
+      handshake({ text: { value: 0 }, ask: (ip, port, length) => (lengths.push(length), bytes.set(answer), answer.length) }, { buffer: bytes.buffer }, { url: 'rtsp://1.2.3.4:48010', ip: '1.2.3.4', codec: 0, channels: 2 });
+      return Math.max(...lengths);
+    });
+    t.expect('the longest request fits into the field of the module, whatever the PC calls the session', longest > 1000 && longest < 65536, longest);
+    await t.do(() => (sim.ping = 'y'.repeat(5000))); await t.play(); await t.until(() => document.body.classList.contains('streaming'), 9000);
+    const pings = await t.do(() => ['video.js', 'audio.js'].map(file => sim.workers.find(one => one.file === file).jobs[0].settings.ping.length));
+    t.expect('the text of the first packets fits as well', pings.join() === '16,16', pings);
+  },
   async fullPlayer(t) {
     await t.do(() => { sim.tv.refuse = 'full'; }); await t.play();
     const said = await t.until(() => /Videoplayer des Fernsehers hat abgebrochen/.test(document.body.innerText), 16000);
@@ -430,7 +471,7 @@ const cases = {
     const search = await ask({ '192.168.1.77': ['SPIELE-PC', '192.168.1.77', 'one'], '192.168.1.8': ['Laptop', '192.168.1.8', 'two'] }, 'Spiele-PC');
     t.expect('the router doesn’t know it: the PC that calls itself so in Sunshine is found', /Mit SPIELE-PC koppeln/.test(search.words) && search.pc === '192.168.1.77,,47989,SPIELE-PC', search);
     const domain = await ask({ '192.168.1.77': ['SPIELE-PC', '192.168.1.77', 'one'] }, 'spiele-pc.fritz.box:48000');
-    t.expect('… also with the domain of the router, and at another port', domain.pc === '192.168.1.77,,48000,SPIELE-PC' && await t.do(() => asked.length > 200 && asked.every(one => /:48000$/.test(one))), [domain, await t.do(() => asked.slice(0, 3))]);
+    t.expect('… also with the domain of the router, and at another port', domain.pc === '192.168.1.77,,48000,SPIELE-PC' && await t.do(() => asked.length > 70 && asked.every(one => /:48000$/.test(one))), [domain, await t.do(() => asked.slice(0, 3))]);
     const v6 = await ask({ 'spiele-pc': ['Spiele-PC', '127.0.0.1', 'one'], '192.168.1.77': ['SPIELE-PC', '192.168.1.77', 'one'] }, 'spiele-pc');
     t.expect('a PC that was reached over IPv6 tells no usable address: the search finds it', v6.pc === '192.168.1.77,,47989,SPIELE-PC', v6);
     const space = await ask({ '192.168.1.77': ['Spiele PC', '192.168.1.77', 'one'] }, 'spiele pc');

@@ -76,6 +76,7 @@ int net_poll(void* f, int c, int ms) { (void)c; struct { int fd; short e, r; }* 
 void event(int k, int a, int b) { if (k == EV_KEY) { keyAsked++; pendingKey = 1; requestAt = T + 3 + 8; } else if (k == EV_LOST) { lostAsked++; if (!settings.canSkip) { pendingKey = 1; requestAt = T + 3 + 8; } else if (askN < 64) asks[askN].at = T + 3 + 8, asks[askN++].from = (u32)a; (void)b; } }
 // Single cases: small frames that carry nothing but their number, and a player that refuses some of them
 static int single, handed; static u32 list[64], missed; static int answers[64];  // answers[n]: with what frame n is refused, and in the tens how often
+static double shut;  // until then the track is closed
 static void part(u32 f, int i, int count, int kind, int end) {
   Packet* p = calloc(1, sizeof *p); Head h = {0}; h.rtp = 0x90; h.sequence = swap16((u16)seq++); h.timestamp = swap32((f + missed) * 1500); h.frame = f; h.fec = (u32)i << 12 | (u32)count << 22;
   u8 first[12] = {1, 40, 0, (u8)kind, (u8)end, (u8)(end >> 8), 0, 0, (u8)f, 0, 0, 0};
@@ -88,7 +89,7 @@ static int judge(const char* name, int n, const u32* wish) {
   printf("%s %s: handed over", ok ? "ok  " : "BAD ", name); for (int i = 0; i < handed; i++) printf(" %u", list[i]); printf(", lost %u, left %u, refused %u\n", figures.lost, figures.left, figures.refused);
   return !ok;
 }
-static void fresh(int skip) { settings = (Settings){.payload = P, .codec = AV1, .fps = 60, .canSkip = (u32)skip, .pace = 1, .pingLength = 20, .hdr = 1}; T = 1000; seq = 0; handed = 0; memset(answers, 0, sizeof answers); command = 0; start(); }
+static void fresh(int skip) { settings = (Settings){.payload = P, .codec = AV1, .fps = 60, .canSkip = (u32)skip, .pace = 1, .pingLength = 20, .hdr = 1}; T = 1000; seq = 0; handed = 0; shut = 0; memset(answers, 0, sizeof answers); command = 0; start(); }
 static int cases(void) {
   int bad = 0; single = 1; framesTotal = 0;
   fresh(0); whole(1, 2); run(1); whole(2, 1); run(1); whole(3, 1); run(1); whole(4, 1); part(5, 0, 3, 1, 100); seq++; part(5, 2, 3, 1, 100); run(8);
@@ -97,6 +98,17 @@ static int cases(void) {
   bad |= judge("behind a frame that a full player refused, only a keyframe", 3, (u32[]){1, 2, 7});
   fresh(1); whole(1, 2); run(1); T += 30; whole(2, 1); run(1); T += 17; answers[3] = 10 + WANTS_KEY; for (u32 f = 3; f < 5; f++) whole(f, 1); whole(5, 5); run(8); T += 17; whole(6, 5); run(8); whole(7, 2); run(8);
   bad |= judge("a player that lost its state gets a keyframe", 3, (u32[]){1, 2, 7});
+  // The track was closed for a moment and opens again, and nobody says so. The PC sends a keyframe only when it is asked
+  fresh(0); keyAsked = 0; answers[2] = 10 + CLOSED; whole(1, 2); run(1); T += 17; u32 at = 2;
+  for (; at < 400 && figures.frames < 2; at++) whole(at, keyAsked ? 2 : 1), keyAsked = 0, run(1), T += 16.7;
+  if (at > 100) bad = 1, printf("BAD  a track that opens again without a word: no picture for %.0f seconds\n", at / 60.0);
+  // If it stays closed for longer, that is one refusal: five seconds of them would tell the page that the TV doesn't like the format
+  fresh(0); keyAsked = 0; whole(1, 2); run(1); T += 17; shut = T + 8000;
+  for (at = 2; at < 1200 && figures.frames < 2; at++) whole(at, keyAsked ? 2 : 1), keyAsked = 0, run(1), T += 16.7;
+  if (figures.refused != 1 || T > shut + 1100) bad = 1, printf("BAD  a track that is closed for 8 s: %u refusals, the picture is back after %.1f s\n", figures.refused, (T - shut + 8000) / 1000);
+  // One packet of another length between two pictures, as if the next one began
+  fresh(0); for (at = 1; at < 100; at++) { if (at == 50) part(at, 0, 3, 1, 100), q[(qt - 1) % QUEUE]->n -= 16, run(1); whole(at, at == 1 ? 2 : 1); run(1); T += 16.7; }
+  if (figures.frames != 99) bad = 1, printf("BAD  one packet of another length: %u of 99 pictures\n", figures.frames);
   fresh(0); part(1, 0, 1, 2, 3); run(3); whole(2, 2); run(3);
   bad |= judge("a frame that claims to have 3 bytes", 1, (u32[]){2});
   fresh(1); for (u32 f = 1; f < 9; f++) { missed = f > 3; if (f != 6) whole(f, f == 1 ? 2 : f == 7 ? 5 : 1); T += 16.7; run(3); } run(8);
@@ -124,7 +136,7 @@ static int cases(void) {
 int append(const void* data, int n, int key, double pts, double dur) {
   if (single) {
     const u32 f = *(const u32*)data; int* a = &answers[f & 63]; if (n < 5 || n > 3 * P) { printf("BAD  %d bytes handed over\n", n); return GAVE; }
-    if (*a / 10) return *a -= 10, *a % 10; if (handed < 64) list[handed++] = f; return GAVE;
+    if (T < shut) return CLOSED; if (*a / 10) return *a -= 10, *a % 10; if (handed < 64) list[handed++] = f; return GAVE;
   }
   (void)dur; T += 0.4; static double fullUntil; if (full && rnd() % 50 == 0) fullUntil = T + (rnd() % 4 ? 0.1 : rnd() % 60);
   if (T < fullUntil) return FULL;

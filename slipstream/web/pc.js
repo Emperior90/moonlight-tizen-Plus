@@ -149,20 +149,30 @@ class PcWorker {
 
 // A short look whether something answers at this address, without a worker. Returns what it tells everybody, or null. `host` can be a
 // name as well: the browser asks the router for it, and the PC says itself which address it has. Everything else goes by that number
+let unread = true;  // nobody has shown yet that the page may read what a PC answers
 async function glance(host, port = 47989, patience = 1000) {
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), patience);
+  const get = mode => fetch(`http://${host}:${port}/serverinfo`, { mode, signal: stop.signal, cache: 'no-store' });
   try {
-    const xml = new DOMParser().parseFromString(await (await fetch(`http://${host}:${port}/serverinfo`, { signal: stop.signal, cache: 'no-store' })).text(), 'text/xml');
+    const xml = new DOMParser().parseFromString(await (await get('cors')).text(), 'text/xml');
     const field = name => (xml.querySelector('root > ' + name) || {}).textContent || '';
+    unread = false;
     const ip = isNumber(host) ? host : field('LocalIP');
     if (!field('uniqueid') || !isNumber(ip) || ip.startsWith('127.') && ip !== host) return null;  // over IPv6 the PC doesn't tell a usable one
     return Object.assign({ ip, id: field('uniqueid'), name: field('hostname'), http: port, https: +field('HttpsPort') || port - 5 }, ip !== host && { host });
   } catch (e) {
-    return null;
+    // Perhaps something answers, and the page only may not read it. Then the PC worker asks
+    if (!unread || !isNumber(host) || stop.signal.aborted || !await get('no-cors').catch(() => null)) return null;
+    Log.once('Die Seite darf die Antwort eines PCs nicht lesen, darum fragt der PC-Worker');
+    return inquire(host, port, 2500);
   } finally {
     clearTimeout(timer);
   }
 }
+
+// The same question by the PC worker, which reads every answer. The log then has the reason if there is none
+const inquire = (ip, http, patience) => App.loading.then(() => App.host.ask('info', { pc: { ip, http }, patience }))
+  .then(pc => (pc.id ? { ip, id: pc.id, name: pc.name, http, https: pc.https } : null), () => null);
 
 const isNumber = host => /^\d+(\.\d+){3}$/.test(host);
 
