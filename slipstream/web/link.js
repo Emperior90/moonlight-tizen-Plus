@@ -12,7 +12,7 @@ const LINK = {
   WRITTEN: 6,  // input: messages written by the page ...
   READ: 7,     // ... and sent by the control worker
   HEARD: 8,    // changes with every sign of life from the PC
-  TRIP: 9,     // time to the PC and back (ms)
+  TRIP: 9,     // time to the PC and back (ms), with the up to 10 until the worker looks
   THERE: 10,   // input: so many messages have surely arrived at the PC
   INPUT: 16,   // where they are: SLOTS times WORDS numbers, the first one holds length, channel << 8 and important << 16
   SLOTS: 128,

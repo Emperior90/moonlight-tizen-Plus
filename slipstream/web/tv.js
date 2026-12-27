@@ -142,4 +142,12 @@ function fromPage({ moment, sent }) {
   return performance.now() - (delay >= 0 && delay < 10000 ? delay : 0) - (sent - moment);
 }
 
+// Tells the page why the TV refused a packet, but not the same for each one. Another number in it doesn't make it new
+let refusedFor = null;
+function tellRefusal(e, more) {
+  const text = `${e.name || ''}: ${e.message}`, kind = text.replace(/\d+/g, '');
+  if (kind !== refusedFor) postMessage(Object.assign({ kind: 'refused', text }, more));
+  refusedFor = kind;
+}
+
 const ipNumber = text => text.split('.').reduce((n, part, i) => n + part * 2 ** (8 * i), 0) >>> 0;

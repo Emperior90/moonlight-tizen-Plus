@@ -20,7 +20,7 @@ static Packet* q[QUEUE]; static int qh, qt;  // sorted by time
 static struct { u8* d; u32 n; int kind; u32 ref; int sent; } made[KEEP];
 static u32 frameNo, seq, lossRate, burst, swapRate, burstLeft, mode; static double nextFrame; static u32 pendingKey; static double requestAt; static struct { double at; u32 from; } asks[64]; static int askN;  // what the player asked for, and when the PC hears of it
 static u32 lastGood; static int gaveCount, badCount, keyAsked, lostAsked, open_ = 1; static double lastPtsSeen = -1, lastAppend; static double waitSum; static u32 decodable[KEEP];
-static int P = 1376, FEC = 5, framesTotal; static u32 skippedMade, sameMade; static double netRate = 0.036, wireFree; static int full;
+static int P = 1376, FEC = 5, framesTotal; static u32 skippedMade, sameMade, never[400000], neverMade, copies, firstSent = -1u, lastSent; static double netRate = 0.036, wireFree; static int full;
 static void push(Packet* p) { int i = qt++; assert(qt - qh < QUEUE); while (i > qh && q[(i - 1) % QUEUE]->at > p->at) q[i % QUEUE] = q[(i - 1) % QUEUE], i--; q[i % QUEUE] = p; }
 
 static void make_frame(void) {
@@ -56,10 +56,11 @@ static void make_frame(void) {
     for (u32 i = 0; i < count + par; i++) {
       Head h; memcpy(&h, sh[i], HEAD); h.rtp = 0x90; h.sequence = swap16((u16)seq); h.timestamp = swap32((u32)((nextFrame - (same ? 30 : 0)) * 90)); h.frame = f; h.flags = 1; h.multiFlags = 0x10; h.multi = (u8)(b << 4 | (blocks - 1) << 6);
       h.fec = i << 12 | count << 22 | (u32)fec << 4; seq++; at += netRate;
-      if (burstLeft) { burstLeft--; continue; } if (rnd() % 100000 < lossRate) { burstLeft = burst > 1 ? rnd() % (2 * burst - 1) : 0; continue; }
+      if (burstLeft ? burstLeft-- : rnd() % 100000 < lossRate && (burstLeft = burst > 1 ? rnd() % (2 * burst - 1) : 0, 1)) { if (neverMade < 400000) never[neverMade++] = seq - 1; continue; }
+      if (firstSent == -1u) firstSent = seq - 1; lastSent = seq - 1;
       Packet* p = malloc(sizeof *p); p->n = HEAD + P; memcpy(p->d, sh[i], (size_t)p->n); memcpy(p->d, &h, HEAD); p->at = at;
-      if (rnd() % 100000 < swapRate) p->at += netRate * (1 + rnd() % 40); push(p);
-      if (rnd() % 100000 < swapRate / 4) { Packet* c = malloc(sizeof *c); *c = *p; c->at += 0.5; push(c); }
+      if (rnd() % 100000 < swapRate) p->at += netRate * (1 + rnd() % 40) * (f > 1); push(p);  // the count begins with the first one that comes
+      if (rnd() % 100000 < swapRate / 4) { Packet* c = malloc(sizeof *c); *c = *p; c->at += 0.5; push(c); copies++; }
     }
     free(sh); free(pb);
   }
@@ -150,6 +151,8 @@ int main(int c, char** v) {
   if (mode & 8) printf("  left out by the PC %u of %u, sent again %u of %u, out of order %u\n", figures.skipped, skippedMade, figures.again, sameMade, figures.overtaken);
   if ((mode & 8) && !lossRate && !figures.overtaken && (figures.skipped != skippedMade || figures.lost)) { printf("  took frames that the PC left out for lost ones\n"); return 3; }
   if (!(mode & 8) && figures.skipped) { printf("  blamed the PC for %u lost frames\n", figures.skipped); return 3; }
+  u32 gone = 0; for (u32 i = 0; i < neverMade; i++) gone += never[i] > firstSent && never[i] < lastSent;
+  if (figures.missing + copies != gone + figures.overtaken) { printf("  counted %d lost packets, there were %u\n", (int)(figures.missing + copies - figures.overtaken), gone); return 4; }
   if (sum != frameNo) { printf("  the sum doesn't fit: %u of %u\n", sum, frameNo); return 2; }
   return badCount ? 1 : 0;
 }

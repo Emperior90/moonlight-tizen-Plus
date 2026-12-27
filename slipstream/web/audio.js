@@ -2,7 +2,7 @@
 'use strict';
 importScripts('tv.js');
 
-let job, lastError = '';
+let job;
 
 const imports = memory => {
   const packet = { pts: 0, dts: 0, duration: 0, isKeyFrame: true, isEncrypted: false, sessionId: 0 };
@@ -18,7 +18,7 @@ const imports = memory => {
         track.appendPacketSync(job.trackId, packet, piece);
         return 0;
       } catch (e) {
-        if (e.message !== lastError) postMessage({ kind: 'refused', text: (e.name || '') + ': ' + (lastError = e.message) });
+        tellRefusal(e);
         return 1;
       }
     },

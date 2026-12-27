@@ -148,6 +148,22 @@ static void judge(const char* name, double fps, double most_uneven, double most_
   printf("%-4s %-60s uneven %5.1f of 1000, wait %4.1f ms, longest %4.1f\n", ok ? "ok" : "BAD", name, uneven, wait / judged, longest);
 }
 
+// One frame comes late soon after the start. If all the others wait longer from then on, that must not make a second gap
+static void once(int which, double ms) {
+  Pace pace;
+  pace_init(&pace, 1000 / 60.0);
+  f[which].at += ms, in_order();
+  double last = f[0].at;
+  int gaps = 0;
+  for (int i = 0; i < n; i++) {
+    const double out = fmax(pace_frame(&pace, f[i].stamp, f[i].at), last + 0.3);
+    gaps += i > 30 && out - last > 25;
+    last = out;
+  }
+  failed += gaps > 1;
+  if (gaps > 1) printf("BAD  frame %d comes %g ms late: %d gaps\n", which, ms, gaps);
+}
+
 // A whole TV: it has a clock of its own, unpacks the frames, shows the newest one at each refresh and counts what it leaves out. Prints
 // the jerks per 10 minutes: frames that nobody sees, and refreshes more than one between two frames. At 59.94 Hz 36 of them can't be avoided
 typedef struct {
@@ -241,6 +257,11 @@ int main(void) {
     made(20, F, 0), arrive(60), judge("a network that varies by 60 ms", 60, 150, 24);
     seed = start;
   }
+  const int before = failed;
+  const uint32_t kept = seed;
+  for (int i = 0; i < 40; i++) seed = 1 + (uint32_t)i, made(10, F, 0), arrive(0.5), once(60 + 9 * i, 12 + i % 4 * 4);
+  if (failed == before) printf("ok   one frame comes 12 to 24 ms late, 1 to 7 seconds after the start: one gap\n");
+  seed = kept;
   // 18 minutes: the clocks of PC and TV drift apart by one refresh meanwhile
   made(1080, F, 0), arrive(5);
   watch("drifting clocks", (Tv){.hz = 60 * (1 - 15e-6)}, 8, 2, 27);

@@ -11,7 +11,7 @@ werden muss. Er steht unten in Abschnitt 7.
 1. Ist Moonlight Plus schon auf dem Fernseher, ist der Entwicklermodus an. Sonst: Apps → App-Einstellungen öffnen, auf der
    Fernbedienung 1 2 3 4 5 drücken (die Zahlen zeigt die Taste 123), den Entwicklermodus einschalten und die Adresse deines PCs
    eintragen. Danach die Einschalttaste halten, bis der Fernseher neu startet. Kurz drücken reicht nicht.
-2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.0.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
+2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.1.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
 3. Hast du die App schon unter ihrem ersten Namen „Mondschein“ installiert, lösche diese am Fernseher. Für ihn sind das zwei
    verschiedene Apps. Kopple den PC in Slipstream neu.
 
@@ -88,7 +88,7 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
 - **Voller Farbbereich:** bringt etwas feinere Abstufungen, wenn der Fernseher ihn versteht. Ob deiner das tut, zeigt erst der
   Versuch, und bei 10 Bit sieht man den Unterschied kaum. Werden dunkle Stellen schwarz oder das Bild blass, schalte ihn wieder aus.
 - Das alles kannst du auch im Spiel ändern: Menü → „Bild und Ton“, am Ende „Übernehmen“. Das Bild ist dabei kurz weg, das Spiel
-  läuft weiter.
+  läuft weiter. Spielst du danach noch mindestens eine Minute, zeigt „Letztes Spiel“ nur die Zahlen seit dem Umstellen.
 
 **Bildeinstellungen am Fernseher:** Stelle sie ein, während ein HDR-Spiel läuft (Einstellungen → Alle Einstellungen → Bild →
 Experteneinstellungen). Hast du das für Moonlight Plus schon getan, schau nur kurz nach. Was der Spielemodus sperrt, lass so. Die
@@ -126,6 +126,8 @@ bleiben die hinteren bei Stereo still.
 | Soundbar | Sync | 0 |
 | PC, Sound | Standardgerät | 16 oder 24 Bit, 48.000 Hz |
 
+- **Knackt der Ton oder setzt er oft kurz aus?** Stelle unter Einstellungen → Erweitert „Reserve beim Ton“ auf 60 ms. Dann kommt er
+  etwas später, übersteht aber kurze Störungen.
 - **5.1 und 7.1** sind eingebaut. Besitzer ähnlicher Samsung-Fernseher berichten aber, dass ihr Gerät daraus Stereo macht und dabei
   Teile verloren gehen. Darum prüft die App das mit dir: Ein Lautsprecher nach dem anderen rauscht, und du sagst, was du hörst.
   Stelle die Soundbar dafür auf „Standard“ und Q-Symphony aus.

@@ -80,7 +80,7 @@ EXPORT u32 command;
 typedef struct {
   u32 frames, keys, skips;               // frames handed over, keyframes among them, frames after "skip the lost ones"
   u32 lost, left, refused;               // lost on the way, left out because they build on a lost one, refused by the player
-  u32 packets, missing, repaired;        // packets received, missing in finished blocks, data packets calculated
+  u32 packets, missing, repaired;        // packets received, jumped over in the row of their numbers (some come later, see overtaken), data packets calculated
   u32 kilobytes, arriveUs, arriveBytes;  // for the rates: all data; time and data while the thread watched frames come in
   u32 hostTenths, hostFrames, hostMax;   // time in the PC per frame (0.1 ms); hostMax is reset by the page
   u32 holdUs, appendUs, repairUs;        // sums: waiting for the moment, player call, repair
@@ -522,6 +522,7 @@ static void take(u8* at, int n, double t) {
   if (step > 1 || (step != 1 && forward)) {
     hole = 1;
     if (step > 1 && newest) figures.gaps[(step > 12) + (step > 22) + (step > 38)]++;
+    if (newest) figures.missing += (u16)(packetNumber - lastNumber - 1);
   } else if (step != 1) figures.overtaken++;
   if (step > 0 || forward) lastNumber = packetNumber;
   if (!payload || (!filling && !waitingCount && (u32)(n - HEAD) != payload && n - HEAD <= MAX_PAYLOAD)) payload = (u32)(n - HEAD);
@@ -575,7 +576,6 @@ static void take(u8* at, int n, double t) {
       const u32 us = (u32)((now_ms() - from) * 1000);
       figures.repairUs += us;
       if (us > figures.repairMaxUs) figures.repairMaxUs = us;
-      figures.missing += (u32)(b->high + 1 - b->have - b->haveParity);
       b->have = b->data;
     }
     b->done = 1;

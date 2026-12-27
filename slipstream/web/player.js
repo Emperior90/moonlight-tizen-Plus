@@ -74,7 +74,7 @@ class Player {
         else if (test()) end(done);
       };
       let looks = PLAYER_STEP / 250;  // an interval doesn't catch up after the TV has let the page stand still
-      const timer = setInterval(() => (--looks ? check() : end(broken, new Error('no answer: ' + step))), 250);
+      const timer = setInterval(() => (--looks ? check() : end(broken, new Error('Keine Antwort: ' + step))), 250);
       this.checks.add(check);
       check();
     });
@@ -111,7 +111,7 @@ class Player {
         this.note(`sound with ${count} channels refused: ${e.name} ${e.message}`);
       }
     }
-    if (!this.sound) throw new Error('no sound');
+    if (!this.sound) throw new Error('Der Fernseher nimmt keinen Ton an');
     for (const format of formats) {
       const { width, height, fps } = format;
       for (const mimeType of formatNames(format)) {
@@ -135,10 +135,21 @@ class Player {
     await this.until(() => this.picture.isOpen && this.sound.isOpen, 'tracks');
   }
 
+  // The stream asks every second. Should the TV refuse to count, the old figures have to do, or nobody would watch over it any more. They
+  // are `blind` then: they stand, and what the picture does nobody knows. Should it begin anew, what it has counted before stays
   counters() {
-    const quality = this.video.getVideoPlaybackQuality ? this.video.getVideoPlaybackQuality() : {};
-    const taken = quality.totalVideoFrames || 0, dropped = quality.droppedVideoFrames || 0;  // the first contains the second
-    return { taken, dropped, shown: Math.max(0, taken - dropped), time: this.video.currentTime };
+    try {
+      const quality = this.video.getVideoPlaybackQuality ? this.video.getVideoPlaybackQuality() : {};
+      let taken = quality.totalVideoFrames || 0, dropped = quality.droppedVideoFrames || 0;  // the first contains the second
+      if (taken < this.told) this.earlier = this.counted;
+      this.told = taken;
+      if (this.earlier) taken += this.earlier.taken, dropped += this.earlier.dropped;
+      this.counted = { taken, dropped, shown: Math.max(0, taken - dropped), time: this.video.currentTime };
+    } catch (e) {
+      Log.once(`Der Fernseher zählt nicht: ${e.name} ${e.message}`);
+      this.counted = Object.assign({ taken: 0, dropped: 0, shown: 0, time: 0 }, this.counted, { blind: true });
+    }
+    return this.counted;
   }
 
   // The workers must have stopped before

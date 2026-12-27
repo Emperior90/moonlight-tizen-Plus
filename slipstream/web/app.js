@@ -1,7 +1,7 @@
 // The app itself: what it knows of the TV and the PC, and its screens outside a stream.
 'use strict';
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 
 const App = {
   modules: {},
@@ -181,6 +181,8 @@ function span(seconds) {
   if (minutes < 1) return 'unter einer Minute';
   return minutes < 60 ? `${minutes} Minute${minutes === 1 ? '' : 'n'}` : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')} Stunden`;
 }
+// The numbers of a game belong to one choice of settings
+const lasted = ({ seconds, part }) => span(seconds) + (part ? ` ${part} dem Umstellen` : '');
 function day(when) {
   const midnight = new Date().setHours(0, 0, 0, 0), days = Math.ceil((midnight - when) / 86400000);
   if (days <= 0) return 'heute';
@@ -340,9 +342,9 @@ function home() {
       if (answer === 'desktop') begin(trouble.desktop);
     } else {
       const [text, , less] = total && total.seconds > 60 ? verdict(total) : [];
-      const words = [said, text && `${span(total.seconds)} gespielt. ${text}`].filter(Boolean).join(' ');
+      const words = [said, text && `${lasted(total)} gespielt. ${text}`].filter(Boolean).join(' ');
       // Something was wrong, and less data helps: that is one press from here. Who doesn't want it isn't asked again
-      if (less && !total.settled && less < Settings.all.mbits && Store.read('enough', 0) !== Settings.all.mbits) {
+      if (less && total.bitrate === Settings.all.mbits * 1000 && less < Settings.all.mbits && Store.read('enough', 0) !== Settings.all.mbits) {
         const answer = await question(text, [said, `Mit weniger Datenmenge passiert das seltener. Jetzt sind ${Settings.all.mbits} Mbit/s eingestellt.`].filter(Boolean), [[`Auf ${less} Mbit/s senken`, 'less'], ['So lassen', 'keep']]);
         if (answer === 'less') Settings.set('mbits', less), toast(`Ab jetzt sind es ${less} Mbit/s.`);
         else if (answer === 'keep') Store.write('enough', Settings.all.mbits);
@@ -725,12 +727,12 @@ function lastGame() {
   const apart = tvRate ? Math.abs(pcRate - tvRate * (times < 0.8 ? 1 / Math.round(1 / times) : Math.round(times))) : 0;
   const n = value => value.toLocaleString('de-DE'), slow = slowly(g);
   return [table([
-    ['Spiel', `${g.app}, ${day(g.when)}, ${span(g.seconds)}`],
+    ['Spiel', `${g.app}, ${day(g.when)}, ${lasted(g)}`],
     ['Ergebnis', words[0], words[1]],
     ['Format', formatName(g) + ', ' + g.tone],
     ['Datenmenge', `${comma(g.mbits, 0)} von ${comma(g.bitrate / 1000, 0)} Mbit/s, kam mit ${comma(g.speed, 0)} Mbit/s an`],
     ['Bilder', `${n(frames)} angekommen${g.seconds > 60 ? ` (${comma(frames / g.seconds, 0)} pro Sekunde${slow ? ', ' + slow : ''})` : ''}, ${n(g.shown)} gezeigt, ${n(p.lost)} verloren, ${n((p.skipped || 0) + ((g.game || [])[3] || 0))} vom PC und ${n(g.dropped)} vom Fernseher ausgelassen${g.early ? ` (${n(g.early)} beim Start)` : ''}, ${n(p.asked)}-mal ein Vollbild nachbestellt`],
-    ['Pakete', `${n(p.packets)}, davon ${n(p.missing)} verloren und ${n(p.repaired)} repariert`],
+    ['Pakete', `${n(p.packets + gone(p))}, davon ${n(gone(p))} verloren und ${n(p.repaired)} repariert`],
     ['Arbeit des PCs je Bild', `${comma(g.hostMs)} ms, höchstens ${comma(g.hostMaxMs)} ms`],
     pcRate && ['Bildwechsel', `PC ${comma(pcRate, 2)}-mal pro Sekunde` + (tvRate ? `, Fernseher ${comma(tvRate, 2)}-mal` : '') + (apart > 0.02 ? `. Darum kann es ${apart > 1 ? 'dauernd' : `etwa alle ${Math.round(1 / apart)} s kurz`} ruckeln` : ''), apart > 0.02 ? 'warn' : ''],
     ['Ankunft eines Bildes', `${comma(g.arriveMs)} ms, danach ${comma(g.holdMs)} ms gehalten`],
@@ -768,7 +770,7 @@ function verdict(g) {
   if (slowly(g)) return [`Das Spiel kam am PC nicht immer auf ${g.fps} Bilder pro Sekunde, ${slowly(g).replace('nur', 'nur auf')}. Dann ruckelt es. ${g.fps > 60 ? `Läuft der Bildschirm am PC mit mindestens ${g.fps} Hz? Wenn nicht, stelle ihn um. Sonst helfen weniger Details.` : 'Weniger Details helfen, oder DLSS „Performance“.'}`, 'warn'];
   // A game without V-Sync has a clock of its own beside the screen of the PC. Where they cross, a picture is missing there
   const [played, , , missing = 0, late = 0] = g.game || [0], times = [often(late, played), often(p.lost, g.seconds), often(left, g.seconds)];
-  if (g.sound.dry >= 10 && g.sound.dry * 20 > g.seconds) return ['Der Ton ist oft kurz ausgefallen. Mehr „Reserve beim Ton“ hilft (Einstellungen, Erweitert).', 'warn'];
+  if (g.sound.dry >= 10 && g.sound.dry * 20 > g.seconds) return ['Der Ton ist oft kurz ausgefallen. Mehr „Reserve beim Ton“ hilft: 60 oder 100 ms (Einstellungen, Erweitert).', 'warn'];
   // After a lost picture everything stands three times as long as when one came late or the TV left one out
   if (times[0] && !(times[1] && 3 * p.lost > late)) return [`Am PC kam ${times[0]} ein Bild zu spät, das ruckelt kurz. V-Sync im Spiel kann helfen, oder weniger Details.`, 'warn'];
   if (times[1]) return [`Im WLAN gingen ${p.lost.toLocaleString('de-DE')} Bilder verloren, dann ruckelt es.`, 'warn'];

@@ -126,7 +126,8 @@ static void hide_rear(const float* in, int n, float* out) {  // in: front left a
     const float middle = 0.70711f * (in[2] + in[3]);
     const float l = turn(front[0], A, in[0] + middle), r = turn(front[1], A, in[1] + middle);
     const float bl = turn(rear[0], B, 0.8718f * in[4] + 0.4899f * in[5]), br = turn(rear[1], B, 0.4899f * in[4] + 0.8718f * in[5]);
-    out[0] = 0.5f * (last[0] - bl), out[1] = 0.5f * (last[1] + br);  // half as loud, so that all of them together still fit
+    // Half as loud: even a loud scene fits. Only a bang at full scale in all of them at once can lose its highest peaks
+    out[0] = 0.5f * (last[0] - bl), out[1] = 0.5f * (last[1] + br);
     last[0] = l, last[1] = r;
   }
 }
@@ -216,9 +217,16 @@ static int change_speed(const float* in, int n, float* out) {
 static short ready[READY * CHANNELS];
 static int readyCount;  // samples per channel
 static double stamp;    // time stamp of the next hand-over, whole ms
+static int seconds;     // since the sound began
 
 // When the sound ends that the player has or gets with the next hand-over
 static double ends(void) { return settings.zero + stamp + readyCount / 48.0; }
+
+// The player had nothing left for a moment: this thread woke up too late, or the last hand-over took too long
+static void ran_dry(void) {
+  figures.dry++;
+  if (seconds > 4 && settings.hold < 25) settings.hold += 4;  // right after the start the player itself is slow
+}
 
 static void hand_over(double t) {
   const int n = readyCount / 48 * 48, c = settings.outputs;  // whole milliseconds
@@ -227,10 +235,11 @@ static void hand_over(double t) {
     // Try again soon, with a new start
     figures.refused++;
     playing = readyCount = begun = 0;
-    retryAt = t + 100;
+    retryAt = t + 20;
     return;
   }
   const double done = now_ms();
+  if (begun && seconds > 4 && done > settings.zero + stamp) ran_dry();
   const u32 us = (u32)((done - t) * 1000);
   figures.appends++;
   figures.appendUs += us;
@@ -275,7 +284,6 @@ static void replace(void);
 // and of the last 30 seconds the second highest, so that a single stall doesn't delay the sound for good. An outage that is
 // longer than the sound may run ahead doesn't count at all, because waiting for it would be in vain.
 static double latest, highs[SECONDS];
-static int seconds;
 
 static double calmest(void) {
   double calm = 1e18;
@@ -473,6 +481,14 @@ static void replace(void) {
   sound(0, 0);
 }
 
+// So much sound should always be in the player: with less, a missing packet is replaced, and after a gap the sound goes on so far ahead. If
+// nothing newer than the block of the missing packet came either, the network is late, and all of it is about to come: then what somebody
+// wants more than the usual reserve is there to be used up
+static double least(void) {
+  const double more = begun && alone < 2 && (int)(newest - (next | 3)) <= 0 ? settings.lead - 25 : 0;
+  return settings.hold - (more > 0 ? more : 0);
+}
+
 // Before anything else: does the player have sound?
 static void keep_going(double t) {
   if (!playing) {
@@ -484,18 +500,17 @@ static void keep_going(double t) {
     playing = 1;
     missing = FADING + 1;
     empty_line();
-    silence(settings.lead);
+    silence(settings.lead - (stamp - now));  // after a refused piece the player still has some
   }
   const double behind = t - ends();
   if (behind > 0) {
     // This thread stood still and the player has played everything. The sound goes on in time after a gap.
-    const int gone = (int)((behind + settings.hold) / packetMs) + 1;
+    const int gone = (int)((behind + least()) / packetMs) + 1;
     stamp += gone * packetMs;
     next += (u32)gone;
     missing = FADING + 1;
     empty_line();
-    figures.dry++;
-    if (seconds > 4 && settings.hold < 25) settings.hold += 4;  // right after the start the player itself is slow
+    ran_dry();
   }
 }
 
@@ -512,7 +527,7 @@ static void play(double t) {
       continue;
     }
     // While there is enough sound in the player, a missing packet may still come or be calculated
-    if (ends() - t > settings.hold) break;
+    if (ends() - t > least()) break;
     replace();
     next++;
   }
@@ -630,7 +645,7 @@ EXPORT int run(int steps) {
 
     t = now_ms();
     double time = nextPing - t < 20 ? nextPing - t : 20;
-    if (playing && ends() - settings.hold - t < time) time = ends() - settings.hold - t;
+    if (playing && ends() - least() - t < time) time = ends() - least() - t;
     wakeBy = t + (time > 0 ? time : 0);
     // After a pair first a sleep, then the wait for the next packet: two system calls for 10 ms of sound
     if (sounds > 1 && time > 1) {

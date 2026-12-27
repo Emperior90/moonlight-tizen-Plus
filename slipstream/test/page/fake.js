@@ -85,7 +85,7 @@ window.Worker = class {
       }
       if (first) first = false, this.say({ kind: 'first' });
       if (this.closed) return add('left');
-      if (refuses() || !p.isOpen) { add('refused'); if (!p.isOpen) this.closed = true; else if (shown === true) shown = 1, this.say({ kind: 'refused', text: sim.tv.refuse === 'full' ? 'AppendBufferFullError: buffer full' : sim.tv.words || 'AppendInvalidVideoParametersError: is unsupported' }); return; }
+      if (refuses() || !p.isOpen) { add('refused'); if (!p.isOpen) this.closed = true; else if (shown === true) shown = 1, this.say({ kind: 'refused', full: sim.tv.refuse === 'full', text: sim.tv.refuse === 'full' ? 'Error: buffer overflow' : sim.tv.words || 'AppendInvalidVideoParametersError: is unsupported' }); return; }
       add('frames'); add('kilobytes', 300); if (!sim.tv.black) p.shown++; if (shown) shown = false, this.say({ kind: 'shown' });
     });
   }
@@ -108,7 +108,7 @@ window.Worker = class {
 };
 localStorage.setItem('pcs', JSON.stringify([{ id: 'x', name: 'PC', ip: '1.2.3.4', mac: '00:11:22:33:44:55', https: 47984, certificate: 'c', identity: {}, apps: [{ id: 7, name: 'Spiel', hdr: true }, { id: 8, name: 'Desktop' }] }]));
 window.sent = [];
-document.addEventListener('DOMContentLoaded', () => { const real = Input.prototype.send; Input.prototype.send = function (c, b) { sent.push([c, ...b]); return real.call(this, c, b); }; });
+document.addEventListener('DOMContentLoaded', () => { const real = Input.prototype.send; sim.full = 0; Input.prototype.send = function (c, b) { sent.push([c, ...b]); const took = real.call(this, c, b); if (!took) sim.full++; return took; }; });
 sim.typed = () => sent.filter(b => b[5] === 0x17).map(b => String.fromCharCode(...b.slice(9))).join('');
 sim.toast = () => (document.querySelector('.toast') || {}).innerText || '';
 sim.notice = () => (document.querySelector('.notice') || {}).innerText || '';

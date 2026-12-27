@@ -67,7 +67,8 @@ twice. Otherwise it asks again only after a time that fits to how long the PC to
 The moment of a frame is its place on an even grid, made from the capture times of the PC, plus a wait that covers how late frames
 come. The last minute tells how long that has to be, not the last second: while the camera turns, frames are bigger and need
 milliseconds longer through the Wi-Fi. A longer wait has to save one jerk per minute for every two milliseconds that it costs, and is
-never longer than 25 ms: that hides the usual pauses of a Wi-Fi. Those that no wait can hide don't count. The clocks of PC and TV
+never longer than 25 ms: that hides the usual pauses of a Wi-Fi. Those that no wait can hide don't count. When a frame comes late, the
+wait is weighed at once: made longer some frames later, it would bring a second jerk. The clocks of PC and TV
 drift apart by up to some milliseconds per minute. After five minutes without a jump of the way the line through all arrivals shows
 how much, and the grid runs at the speed of the TV. Three things must not be learned. The clock of the PC can stand anywhere when a
 stream begins, because Sunshine counts from the start of the oldest session that it still keeps: so the first 16 frames only tell what
@@ -98,9 +99,11 @@ game the module can write such data into the complete pictures itself (`add_ligh
 The player always has a short lead of sound (25 ms by default) and never runs dry, because without sound it would also hold up the
 picture. The clocks of PC and TV differ, so the sound runs 1/640 faster or slower for a moment when the lead has moved. A Wi-Fi
 with short pauses gets more lead. It is only cut out at once when the way got shorter, or when it is more than pauses ever ask for
-(left from a busy time in the Wi-Fi), not after a second without a pause. What is missing is replaced, and after a gap the sound goes
-on in time with the picture. While no program at the PC plays anything, Sunshine sends one packet every 100 ms: that is silence and
-no loss.
+(left from a busy time in the Wi-Fi), not after a second without a pause. What is missing is replaced when only 7 ms of sound are left.
+More lead than usual raises this mark, because it is meant for the moments in which this thread or the player is slow. But if the whole
+network is late, the extra lead is used up before anything is replaced, and it never makes a gap longer. After a gap the sound goes on
+in time with the picture. While no program at the PC plays anything, Sunshine sends one packet every 100 ms: that is silence and no
+loss.
 
 ### The way of the buttons (`web/input.js`, `web/pads.js`)
 
@@ -191,7 +194,7 @@ Without a TV and without a PC:
 gcc -O2 -DNATIVE -w -I../moonlight-common-c/reedsolomon -o /tmp/video_test test/video_test.c ../moonlight-common-c/reedsolomon/rs.c -lm
 /tmp/video_test 1 600 500 2 100 0        # seed, frames, loss, burst, swapped packets, codec; -1 = single cases
 gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/audio_test test/audio_test.c <libopus.a> -lm
-/tmp/audio_test 7 1 30                   # world (0 to 21), seed, seconds; -1 = the channels behind, hidden in stereo
+/tmp/audio_test 7 1 30                   # world (0 to 27), seed, seconds; -1 = the channels behind, hidden in stereo
 gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/silence_test test/silence_test.c -lm
 /tmp/silence_test 1
 gcc -O2 -o /tmp/pace_test test/pace_test.c -lm && /tmp/pace_test   # how even the motion is

@@ -24,6 +24,10 @@ typedef struct {
   double lagMax, replacedMax, clicksMax; int dryMax;       // what is allowed: delay of the sound on average, replaced packets per minute
   int whole;                                               // nothing may be left out: the way never gets shorter
   double climb, back;                                      // the way gets longer bit by bit within so many seconds, and after so many it is short again
+  double slow;                                             // every second or two the player needs so long to take the sound
+  double gapMax;                                           // so long after a hand-over the player has to get the next one, 0: any time
+  double holeMax;                                          // so long at once the player may be without sound, 0: any time
+  double startSlow;                                        // for so many seconds the player takes up to 20 ms more each time
 } World;
 static const World worlds[] = {
   {"quiet",    2, .jitter = 0.3, .lagMax = 34},
@@ -48,6 +52,12 @@ static const World worlds[] = {
   {"deaf 60",  2, .jitter = 0.5, .refuse = 3000, .lead = 60, .lagMax = 72, .replacedMax = 2},
   {"deaf 100", 2, .jitter = 0.5, .refuse = 300, .lead = 100, .lagMax = 112, .replacedMax = 2},
   {"busy",     2, .jitter = 0.5, .longerAt = 6, .longer = 60, .climb = 2, .back = 6, .lagMax = 40, .replacedMax = 100, .clicksMax = 3},
+  {"patient",  2, .jitter = 0.5, .outageEach = 2, .outage = 30, .drain = 1.8, .lead = 60, .lagMax = 98, .whole = 1},
+  {"one no",   2, .jitter = 0.5, .refuse = 10, .lagMax = 38, .replacedMax = 2, .gapMax = 60},
+  {"slow TV",  2, .jitter = 0.5, .slow = 20, .lagMax = 60, .replacedMax = 40, .clicksMax = 10, .dryMax = 5},
+  {"nap",      2, .jitter = 0.5, .sleepAt = 12, .sleep = 130, .lead = 100, .lagMax = 112, .replacedMax = 2, .dryMax = 1, .holeMax = 50},
+  {"warm-up",  2, .jitter = 0.5, .startSlow = 3, .lagMax = 60, .replacedMax = 2, .dryMax = 1000},
+  {"no at 60", 2, .jitter = 0.5, .refuse = 10, .lead = 60, .lagMax = 72, .replacedMax = 2, .gapMax = 60, .whole = 1},
 };
 static World w;
 
@@ -186,20 +196,26 @@ static double phase_of(const short* s, int c, double f) {  // phase of the hum o
   return atan2(im, re);
 }
 static short last20[960 * CHANNELS];
+static double takenAt, longest, hole;         // the last hand-over that the player took, the longest time between two, and the longest one without sound
 static int lastCount;
 
 int append(const void* data, int length, int key, double pts, double duration) {
   const int c = w.channels, n = length / 2 / c;
   const short* s = data;
   T += 0.4;
+  if (w.slow && T > 9000 && uni() < 0.007) T += w.slow;
+  if (w.startSlow && T < 1300 + 1000 * w.startSlow) T += uni() * 20;
   if (w.refuse && T > 9000 && T < 9000 + w.refuse) { refusals++; return 3; }
   if (!key || n != (int)(duration * 48 + 0.5) || pts != floor(pts) || pts <= 0) badStamps++;
   const double starts = settings.zero + pts;
   if (playedUntil < 0 || starts > playedUntil + 0.01) {
-    if (playedUntil >= 0 && !refusals) dry++;  // a gap
+    if (playedUntil >= 0 && !refusals) dry++, hole = fmax(hole, starts - playedUntil);  // a gap
     quietBefore = 1, lastCount = 0;
   } else if (starts < playedUntil - 0.01) badStamps++;
-  if (starts < T && !w.stall) dry++, printf("  %.0f: sound came %.1f ms too late\n", T, T - starts);
+  if (starts < T && (w.slow || w.startSlow)) dry++;
+  else if (starts < T && !w.stall) dry++, printf("  %.0f: sound came %.1f ms too late\n", T, T - starts);
+  if (takenAt && T > 4000 && T - takenAt > longest) longest = T - takenAt;
+  takenAt = T;
   playedUntil = starts + duration;
   if (playedUntil - T > aheadHigh && T > 3000) aheadHigh = playedUntil - T;
   if (keep) fwrite(data, 1, (size_t)length, keep);
@@ -270,10 +286,11 @@ static int test(const World* what, int seed, double seconds, const char* file) {
   }
   // As many replaced packets as allowed per minute, and room for chance. An outage may cost some more, a short pause doesn't have to
   const double minutes = seconds / 60, lag = lagCount ? lagSum / lagCount : 0, allowed = w.replacedMax * minutes + 2 * sqrt(w.replacedMax * minutes) + (w.whole ? 0 : 20 * outagesMade);
-  const int bad = badStamps || dry > w.dryMax || lag > w.lagMax || (!w.longer && !w.stall && aheadHigh > (w.whole ? 55 : 48) + (w.lead > 25 ? w.lead - 25 : 0)) || figures.replaced > allowed + 0.01 || (!w.sleep && !w.refuse && !w.stall && clicks > w.clicksMax) || (w.whole && figures.left);
-  printf("%-8s %s| sound is %.1f ms old (%.1f to %.1f), at most %.1f ms ahead | dry %d, clicks %d (biggest %.0f), bad stamps %d | packets %u late %u repaired %u replaced %u silent %u left %u | per second: wakes %.0f, hand-overs %.0f, bent %.2f %% | lead %.1f spare %.1f\n",
+  const int bad = badStamps || dry > w.dryMax || lag > w.lagMax || (!w.longer && !w.stall && !w.slow && aheadHigh > (w.whole ? 55 : 48) + (w.lead > 25 ? w.lead - 25 : 0)) || figures.replaced > allowed + 0.01 || (!w.sleep && !w.refuse && !w.stall && clicks > w.clicksMax) || (w.whole && figures.left) || (w.gapMax && longest > w.gapMax) || (w.holeMax && hole > w.holeMax)
+    || (w.startSlow && figures.dry > 9);  // from 10 on the page gives advice, and that would be wrong
+  printf("%-8s %s| sound is %.1f ms old (%.1f to %.1f), at most %.1f ms ahead | dry %d, clicks %d (biggest %.0f), bad stamps %d | packets %u late %u repaired %u replaced %u silent %u left %u | per second: wakes %.0f, hand-overs %.0f, bent %.2f %% | lead %.1f spare %.1f | longest gap %.0f ms, without sound %.0f ms, counted %u\n",
     w.name, bad ? "BAD " : "ok  ", lag, lagLow, lagHigh, aheadHigh, dry, clicks, biggest, badStamps, figures.packets, figures.late, figures.repaired, figures.replaced, figures.silent, figures.left,
-    figures.wakes / seconds, figures.appends / seconds, 100.0 * figures.bent / (seconds * 48000), figures.leadUs / 1000.0, figures.spareUs / 1000.0);
+    figures.wakes / seconds, figures.appends / seconds, 100.0 * figures.bent / (seconds * 48000), figures.leadUs / 1000.0, figures.spareUs / 1000.0, longest, hole, figures.dry);
   if (keep) fclose(keep);
   return bad;
 }

@@ -9,7 +9,7 @@ const PICTURE = ['frames', 'keys', 'skips', 'lost', 'left', 'refused', 'packets'
 const SOUND = ['packets', 'repaired', 'replaced', 'late', 'left', 'silent', 'dry', 'appends', 'refused', 'workUs', 'appendUs', 'appendMaxUs',
   'wakes', 'bent', 'leadUs', 'spareUs', 'strange', 'size', 'sleptMaxUs'];
 const PEAKS = ['hostMax', 'appendMaxUs', 'repairMaxUs', 'sleptMaxUs'], NOW = ['waitUs', 'spreadUs', 'leadUs', 'spareUs', 'lastFrame', 'answerUs', 'size', 'where', 'gaveAt', 'gaveBytes', 'place', 'drift'],
-  OF_RATE = ['hostTenths', 'hostFrames', 'hostMax', 'beats', 'beatTicks'];
+  CHOSEN = ['width', 'fps', 'bitrate', 'codec', 'tenBit', 'full', 'tone'];  // what tells two parts of a game apart
 
 const HIDDEN_FOR = 10000;    // ms: so long the PC goes on sending while another app is in front
 const NO_PICTURE = 12;       // seconds after the arrangement without a first picture. Those in which the TV lets the page stand still don't count
@@ -113,7 +113,7 @@ class Stream {
     } else if (this.over) {
       return;
     } else if (m.kind === 'refused') {
-      if (name === 'video') this.refusal = m.text;
+      if (name === 'video') this.refusal = m.text, this.full = m.full;
       this.player.note(name + ' refused: ' + m.text);
     } else if (m.kind === 'running') {
       if (name === 'video') this.picture = { words: new Int32Array(m.buffer), at: m.figures / 4, command: m.command / 4, dropped: m.leftOutByTv / 4, tick: m.tvTick / 4, light: m.light, last: {}, sum: {}, names: PICTURE };
@@ -228,7 +228,7 @@ class Stream {
     });
     core.last = now;
     // Behind another app the TV may let this one sleep. What comes meanwhile is thrown away, and that is no fault of the Wi-Fi
-    if (core === this.picture && this.isAway()) core.sum.lost -= step.lost, step.lost = 0;
+    if (core === this.picture && this.isAway()) for (const name of ['lost', 'missing']) core.sum[name] -= step[name], step[name] = 0;
     return step;
   }
 
@@ -249,7 +249,7 @@ class Stream {
     if (p.strange + s.strange > 20) return this.end('gone', 'mixed up');
     // The TV took the format, but doesn't take a single picture of it. If its buffer is full, it is the player that hangs
     this.refusals = p.refused && !p.frames && !document.hidden ? this.refusals + 1 : 0;
-    if (this.refusals >= 5) return this.end(/full/i.test(this.refusal) ? 'player' : 'format', this.refusal);
+    if (this.refusals >= 5) return this.end(this.full ? 'player' : 'format', this.refusal);
     if (!this.playing) return;
     const before = this.tv || tv, dropped = tv.dropped - before.dropped, away = this.isAway(), over = this.covered || away, aside = over || this.drew;
     this.tv = tv;
@@ -260,9 +260,9 @@ class Stream {
     if (!aside) this.leftOut += Math.max(0, dropped);
     Atomics.store(this.picture.words, this.picture.dropped, this.leftOut + 1);
     // When does the TV change its picture? The hand-over can keep to that (core/pace.h)
-    requestAnimationFrame(at => Atomics.store(this.picture.words, this.picture.tick, (at - this.zero) * 100 >>> 0));
+    requestAnimationFrame(at => this.over || Atomics.store(this.picture.words, this.picture.tick, (at - this.zero) * 100 >>> 0));  // its memory soon belongs to the next stream
     // A game that draws too few pictures jerks, however evenly they arrive. 30 and fewer are a film, a menu or a limit that somebody has set
-    const { fps } = this.order, made = (p.frames + p.lost + p.left + p.refused - p.again) * 1000 / (t - this.countedAt), plays = made > 0.55 * Math.min(60, fps);
+    const { fps } = this.order, time = t - (this.countedAt || t - 1000), made = (p.frames + p.lost + p.left + p.refused - p.again) * 1000 / time, plays = made > 0.55 * Math.min(60, fps);
     this.countedAt = t;
     const hops = plays ? p.hops : 0;
     if (plays) this.game[0]++, this.game[3] += hops;
@@ -277,7 +277,7 @@ class Stream {
       const why = p.lost ? 'V' : p.skipped + hops ? 'P' : out > 0 && p.late ? 'S' : out > 0 || p.refused && !over ? 'F' : '';
       if (why) this.jerk = { at: t, why: JERKS[why] }, this.jerks = [...this.jerks.slice(-35), this.seconds + why];
     }
-    this.tell('second', { picture: p, sound: s, shown: tv.shown - before.shown, dropped, hops, hdr: this.hdr });
+    this.tell('second', { picture: p, sound: s, time, shown: tv.shown - before.shown, dropped, hops, hdr: this.hdr });
     this.explore(p, dropped, aside);
 
     // A short gap heals by itself, so at first only the page hears of it. After that the PC tells what became of the game
@@ -297,11 +297,11 @@ class Stream {
     if (t - this.good > 15000) return this.end('gone', 'no picture');
     // A worker of the TV that stands still can't be woken up, only replaced
     this.asleep = document.hidden || s.wakes ? 0 : this.asleep + 1;
-    if (this.asleep >= 4) return this.end('player', 'the sound stands still');
+    if (this.asleep >= 4) return this.end('player', 'Der Ton blieb stehen');
     // The player takes pictures and shows none
     this.moving = tv.taken > before.taken ? (this.moving || 0) + 1 : this.moving > 5 && p.frames > this.order.fps / 2 ? this.moving : 0;
-    this.still = this.moving > 5 && tv.taken === before.taken ? (this.still || 0) + 1 : 0;
-    if (this.still >= 4) this.end('player', 'the picture stands still');
+    this.still = this.moving > 5 && tv.taken === before.taken ? (this.still || 0) + (tv.blind ? 0 : 1) : 0;  // blind: this time the TV has told nothing
+    if (this.still >= 4) this.end('player', 'Das Bild blieb stehen');
   }
 
   // Only the TV can tell what it does with the pictures. The log keeps what its counters give away: how long it takes for one, and
@@ -314,8 +314,8 @@ class Stream {
     setTimeout(() => {
       if (this.over) return;
       const read = name => Atomics.load(this.picture.words, this.picture.at + PICTURE.indexOf(name));
-      const n = read('frames'), age = ((performance.now() - this.zero) * 100 - read('gaveAt') >>> 0) / 100, bytes = read('gaveBytes'), inside = n - this.player.counters().taken;
-      if (n !== read('frames') || age >= 1000 / this.order.fps) return;  // the next one came in between, or it is late
+      const n = read('frames'), age = ((performance.now() - this.zero) * 100 - read('gaveAt') >>> 0) / 100, bytes = read('gaveBytes'), tv = this.player.counters(), inside = n - tv.taken;
+      if (tv.blind || n !== read('frames') || age >= 1000 / this.order.fps) return;  // the next one came in between, or it is late
       this.usual += (bytes - this.usual) / ++this.looks;
       const ages = this.held[+(bytes > this.usual)], at = ages[age | 0] = ages[age | 0] || [0, 0];
       at[0]++, at[1] += inside;
@@ -347,7 +347,7 @@ class Stream {
   // If the picture track of the player doesn't open again soon, only a new one helps
   expectPlayer() {
     clearTimeout(this.away);
-    this.away = setTimeout(() => this.shut && this.end('player', 'the player did not come back'), 4000);
+    this.away = setTimeout(() => this.shut && this.end('player', 'Der Player kam nicht zurück'), 4000);
   }
 
   hide() {
@@ -440,6 +440,9 @@ class Stream {
   }
 }
 
+// Packets that never came. What was only overtaken by others isn't lost
+const gone = ({ missing, overtaken = 0 }) => Math.max(0, missing - overtaken);
+
 // What the sums of a summary mean for one picture
 function withMeans(all) {
   const p = all.picture, frames = p.frames || 1, speed = p.arriveUs ? p.arriveBytes * 8 / p.arriveUs : 0;
@@ -450,17 +453,19 @@ function withMeans(all) {
   });
 }
 
-// Two summaries of the same game, one after the other. After a change of the rate the times that belong to one count for the last part only
+// Two summaries of the same game, one after the other. With other settings the numbers begin anew, and only the time played goes on. But less
+// than a minute says nothing: then those from before the change stay
 function addUp(before, now) {
+  const played = (before.played || before.seconds) + now.seconds, short = now.seconds < 60 && now.seconds < before.seconds;
+  if (CHOSEN.some(name => before[name] !== now[name])) return Object.assign({}, short ? before : now, { played, part: short ? 'vor' : 'seit' });
   const sum = (a, b) => {
     const all = Object.assign({}, b);
-    for (const key in a) if (!NOW.includes(key) && (before.fps === now.fps || !OF_RATE.includes(key))) all[key] = PEAKS.includes(key) ? Math.max(a[key], b[key] || 0) : a[key] + (b[key] || 0);
+    for (const key in a) if (!NOW.includes(key)) all[key] = PEAKS.includes(key) ? Math.max(a[key], b[key] || 0) : a[key] + (b[key] || 0);
     return all;
   };
   return withMeans(Object.assign(now, {
-    seconds: before.seconds + now.seconds, shown: before.shown + now.shown, dropped: before.dropped + now.dropped, early: (before.early || 0) + now.early, behind: (before.behind || 0) + now.behind,
-    game: before.game && before.fps === now.fps ? now.game.map((value, i) => value + before.game[i]) : now.game,
+    played, part: played - before.seconds - now.seconds < 60 ? '' : 'seit', seconds: before.seconds + now.seconds, shown: before.shown + now.shown, dropped: before.dropped + now.dropped, early: (before.early || 0) + now.early, behind: (before.behind || 0) + now.behind,
+    game: before.game ? now.game.map((value, i) => value + before.game[i]) : now.game,
     picture: sum(before.picture, now.picture), sound: sum(before.sound, now.sound),
-    settled: (before.bitrate !== now.bitrate || !!before.settled) && !verdict(now)[2],  // the losses came before a change of the data rate
   }));
 }

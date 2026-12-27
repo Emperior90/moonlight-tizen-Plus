@@ -14,7 +14,7 @@ function appendAnswer(e) {
   return WANTS_KEY;  // also after the number of the session changed, and whenever a single frame didn't please it
 }
 
-let job, lastError = '';
+let job;
 
 const imports = memory => {
   const packet = { pts: 0, dts: 0, duration: 0, isKeyFrame: false, isEncrypted: false, sessionId: 0 };
@@ -29,8 +29,9 @@ const imports = memory => {
         track.appendPacketSync(job.trackId, packet, new Uint8Array(memory.buffer, at, length));
         return GAVE;
       } catch (e) {
-        if (e.message !== lastError) postMessage({ kind: 'refused', text: (e.name || '') + ': ' + (lastError = e.message) });
-        return appendAnswer(e);
+        const answer = appendAnswer(e);
+        tellRefusal(e, { full: answer === FULL });
+        return answer;
       }
     },
     event: (kind, a, b) => {

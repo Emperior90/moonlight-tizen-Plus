@@ -75,7 +75,7 @@ const troubleOf = {
   picture: () => new Trouble('Es kommt kein Bild an', ['Der PC hat das Spiel gestartet, aber seine Bilder erreichen den Fernseher nicht.', 'Oft hilft ein zweiter Versuch. Sonst lässt vielleicht die Firewall am PC Sunshine nicht durch.']),
   weak: () => new Trouble('Das Bild kommt nicht vollständig an', ['Der PC schickt Bilder, aber unterwegs geht so viel verloren, dass keines ganz ankommt.', 'Stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein, oder prüfe das WLAN.']),
   format: text => new Trouble('Der Fernseher nimmt dieses Bildformat nicht an', [`Wähle in den Einstellungen unter „Bild“ ${Settings.all.fps > 60 ? '60 Bilder pro Sekunde, ' : ''}einen anderen Codec oder eine kleinere Auflösung.`, text]),
-  player: text => new Trouble('Der Videoplayer des Fernsehers hat abgebrochen', ['Nochmal versuchen hilft fast immer. Sonst den Fernseher einmal ganz aus- und wieder einschalten.', text]),
+  player: text => new Trouble('Der Videoplayer des Fernsehers hat abgebrochen', ['Nochmal versuchen hilft fast immer. Sonst den Fernseher einmal ganz aus- und wieder einschalten, oder in den Einstellungen unter „Bild“ einen anderen Codec wählen.', text]),
   socket: text => new Trouble('Der Fernseher gibt der App keinen Zugang zum Netz', ['Beende die App ganz und starte sie neu.', text]),
   busy: () => new Trouble('Der PC ist noch beschäftigt', 'Er beendet gerade etwas. Versuch es in ein paar Sekunden nochmal.'),
   other: text => new Trouble('Das hat nicht geklappt', ['Versuch es nochmal.', text]),
@@ -95,7 +95,9 @@ function wishedFormats({ codec, size, fps, hdr, tenBit }, codecs) {
   // Samsung promises H.264 only up to 983,040 squares of 16 pixels per second: 1440p with 60 pictures, 1080p with 120
   const fits = lines => Math.ceil(lines / 9) * Math.ceil(lines / 16) * fps <= 983040, most = number => (number ? size : [size, 1440, 1080].find(lines => lines <= size && fits(lines)) || 720);
   const all = [ten && known.av110 && [2, true], ten && known.hevc10 && [1, true], known.av1 && [2, false], known.hevc && [1, false], [0, false]].filter(Boolean);
-  return all.filter(one => one[0] === wish).concat(all.filter(one => one[0] !== wish))
+  // The wished codec comes first, but 10 bits, and HDR with them, are worth more than the choice between AV1 and HEVC
+  const rank = ([number, deep]) => (number === wish ? 0 : 1) + (deep && wish ? 0 : 2);
+  return all.sort((a, b) => rank(a) - rank(b))
     .map(([number, deep]) => ({ codec: number, tenBit: deep, width: 2 * Math.round(most(number) * 8 / 9), height: most(number), fps }));  // no codec takes an odd width
 }
 
@@ -115,9 +117,9 @@ class Session {
     Object.assign(this, { pc, app, power, errand: !!power, stream: null, total: null, booked: 0, breaks: 0, numbers: Settings.all.numbers });
     this.left = new Promise((_, broken) => (this.leave = () => {
       this.gone = true;
-      if (this.errand && this.power !== 'sent') {
+      if (this.power && this.power !== 'sent') {
         this.message = this.unsent(this.codecs ? 'Abgebrochen. Der PC bleibt an.' : 'Abgebrochen.');  // before its answer it may be off
-        this.quits = !!this.stream && !this.wasThere;  // what only runs for the command needn't go on
+        this.quits = this.errand && !!this.stream && !this.wasThere;  // what only runs for the command needn't go on
       }
       broken(new Left());
     }));
@@ -142,6 +144,7 @@ class Session {
     } catch (e) {
       if (!(e instanceof Left)) trouble = e instanceof Trouble ? e : explain(e.reason || 'error', e.message, this.pc);
     }
+    if (this.power && this.power !== 'sent' && !trouble && !this.message) this.message = this.abandoned();
     // One of these can fail without stopping the others: the start screen must come back in any case
     for (const step of [() => this.stream && this.stream.stop(), () => (App.host = App.host.leaveStart()), () => this.quits && this.quit(), () => this.cleanUp(), () => this.remember()]) {
       try {
@@ -162,8 +165,9 @@ class Session {
   // What was played so far. The TV can kill the app as soon as it is hidden, so this comes more than once
   book(total) {
     if (!total || this.errand) return;  // only here to switch the PC off
-    Pcs.played(this.pc, this.app, total.seconds - this.booked);
-    this.booked = total.seconds;
+    const { seconds, played = seconds } = total;
+    Pcs.played(this.pc, this.app, played - this.booked);
+    this.booked = played;
     Store.write('last', Object.assign({ app: this.app.name, breaks: this.breaks, tvRate: App.rate }, total));
     Log.keep();
   }
@@ -310,18 +314,24 @@ class Session {
     return goesOff(this.pc) ? `Vielleicht hat der PC den Befehl schon. Dann ${this.power === 'restart' ? 'startet er gleich neu' : 'geht er gleich aus'}.` : words;
   }
 
+  // The PC never got the order, because the user went to another app or switched the TV off
+  abandoned() {
+    return this.unsent(`Der PC wurde nicht ${this.power === 'restart' ? 'neu gestartet' : 'ausgeschaltet'}, weil du die App verlassen hast.`);
+  }
+
   // What follows from the end of a stream: 'over', 'again' (at once, with what it taught), 'soon' (the PC isn't ready yet),
   // 'list' (the PC doesn't know this game), 'change' (with other settings), 'away' (when the user is back) or 'back' (into the
   // game, as soon as the PC answers).
   // Throws if nothing helps
   judge(end) {
-    const { reason, code, text } = end, { total, app } = this, now = performance.now();
+    // A format that has played for a while isn't wrong: then the player hangs, and a new one gets the same again. But only once
+    const { code, text } = end, reason = end.reason === 'format' && end.played > 30 && !this.spared ? end.reason = this.spared = 'player' : end.reason, { total, app } = this, now = performance.now();
     if (end.summary) this.since = now;
     // What comes back within half a minute is still the same trouble
     if (end.played > 30) this.tries = 0;
     if (reason === 'app' || this.power === 'sent') return 'over';
     if (reason === 'hidden' && this.power) {
-      this.message = this.unsent(`Der PC wurde nicht ${this.power === 'restart' ? 'neu gestartet' : 'ausgeschaltet'}, weil du die App verlassen hast.`);
+      this.message = this.abandoned();
       this.quits = this.errand && !this.wasThere;
       return 'over';
     }
@@ -434,6 +444,7 @@ class Session {
     this.begun = performance.now();
     Store.write('playing', { since: Date.now(), starts: true });
     Log.keep();  // the TV may already kill the app when the player begins
+    this.held = this.latest = null;  // the figures of the stream before
     this.stream = new Stream({
       modules: App.modules, parent: document.body, rumble: new Rumble(s.rumble), family: s.family, pads: s.pads,
       ask: (task, more) => App.host.ask(task, more), tell: (what, more) => this.hear(what, more),
@@ -568,7 +579,7 @@ class Session {
     const [a, b] = [this.held, second];
     if (!a) return void (this.held = b);
     this.held = null;
-    const both = name => a.picture[name] + b.picture[name], frames = both('frames') || 1, seconds = 2;
+    const both = name => a.picture[name] + b.picture[name], frames = both('frames') || 1, seconds = (a.time + b.time) / 1000;  // one look can come late
     const hosted = both('hostFrames'), watched = both('arriveBytes') * 8;
     this.latest = {
       // A picture that the PC sends again because nothing moves isn't a new one
@@ -588,7 +599,7 @@ class Session {
     const f = this.latest;
     return `${this.format(this.stream.order.fullRange)} · ${comma(f.mbits, 0)} Mbit/s\n` +
       `${f.rate < 2 ? 'Das Bild steht' : comma(f.rate) + ' Bilder/s'} · verloren ${f.lost} · vom PC ausgelassen ${f.skipped} · vom TV ausgelassen ${f.dropped} · repariert ${f.repaired}\n` +
-      `PC ${comma(f.pcMs)} ms · Weg ${f.trip} ms · ${f.arriveMs >= 0.05 ? `Bild kommt an in ${comma(f.arriveMs)} ms · ` : ''}Reserve Bild ${comma(f.waitMs, 0)} ms, Ton ${comma(f.soundMs, 0)} ms`;
+      `PC ${comma(f.pcMs)} ms · Weg höchstens ${f.trip} ms · ${f.arriveMs >= 0.05 ? `Bild kommt an in ${comma(f.arriveMs)} ms · ` : ''}Reserve Bild ${comma(f.waitMs, 0)} ms, Ton ${comma(f.soundMs, 0)} ms`;
   }
 
   // Two lines, and a third one for the last jerk: whoever opens the menu because of it reads where it came from
@@ -609,8 +620,8 @@ class Session {
     if (++all.n % 60) return;
     const minutes = ++all.minutes, n = all.frames || 1;
     if (minutes > 10 && minutes % 10) return;
-    Log.say(`Minute ${minutes}: ${all.frames} Bilder, ${all.again} wiederholt, ${all.lost} verloren, PC ließ ${all.skipped} aus, TV ${all.dropped} (ungleiche Übergabe kostet ${comma(all.crowdedUs * this.stream.order.fps / n / 1000)} von 1000), zeigte ${all.shown}; Pakete fehlten ${all.missing}${all.gap11 + all.gap21 + all.gap37 + all.gapMore ? ` (Lücken bis 11: ${all.gap11}, bis 21: ${all.gap21}, bis 37: ${all.gap37}, länger: ${all.gapMore})` : ''}, Vollbilder bestellt ${all.asked}${all.asked ? `, das letzte kam nach ${comma(picture.answerUs / 1000, 0)} ms` : ''}${all.overtaken ? `, doppelt oder überholt ${all.overtaken}` : ''}${all.moves ? `, Ausgabe ${all.moves}-mal verschoben` : ''}${picture.where ? `, sie folgt dem Fernseher (${picture.where})` : ''}`);
-    Log.say(`… ${comma(all.kilobytes * 8.192 / 1000 / all.n, 0)} Mbit/s, kamen mit ${comma(all.arriveBytes * 8 / (all.arriveUs || 1), 0)} an, Weg ${Atomics.load(this.stream.link, LINK.TRIP)} ms, Takt ${comma(all.beats * 90000 / (all.beatTicks || 1), 2)} mit ${all.hops} Lücken, gehalten ${comma(all.holdUs / n / 1000)} ms, Reserve ${comma(picture.waitUs / 1000)} ms, ${picture.drift ? `Uhren ${comma(picture.drift / 10)} ppm auseinander, ` : ''}übergeben ${comma(all.appendUs / n / 1000, 2)} bis ${comma(all.appendMaxUs / 1000)} ms, zu spät ${all.late}, ` +
+    Log.say(`Minute ${minutes}: ${all.frames} Bilder, ${all.again} wiederholt, ${all.lost} verloren, PC ließ ${all.skipped} aus, TV ${all.dropped} (ungleiche Übergabe kostet ${comma(all.crowdedUs * this.stream.order.fps / n / 1000)} von 1000), zeigte ${all.shown}; Pakete fehlten ${gone(all)}${all.gap11 + all.gap21 + all.gap37 + all.gapMore ? ` (Lücken bis 11: ${all.gap11}, bis 21: ${all.gap21}, bis 37: ${all.gap37}, länger: ${all.gapMore})` : ''}, Vollbilder bestellt ${all.asked}${all.asked ? `, das letzte kam nach ${comma(picture.answerUs / 1000, 0)} ms` : ''}${all.overtaken ? `, doppelt oder überholt ${all.overtaken}` : ''}${all.moves ? `, Ausgabe ${all.moves}-mal verschoben` : ''}${picture.where ? `, sie folgt dem Fernseher (${picture.where})` : ''}`);
+    Log.say(`… ${comma(all.kilobytes * 8.192 / 1000 / all.n, 0)} Mbit/s, kamen mit ${comma(all.arriveBytes * 8 / (all.arriveUs || 1), 0)} an, Weg höchstens ${Atomics.load(this.stream.link, LINK.TRIP)} ms, Takt ${comma(all.beats * 90000 / (all.beatTicks || 1), 2)} mit ${all.hops} Lücken, gehalten ${comma(all.holdUs / n / 1000)} ms, Reserve ${comma(picture.waitUs / 1000)} ms, ${picture.drift ? `Uhren ${comma(picture.drift / 10)} ppm auseinander, ` : ''}übergeben ${comma(all.appendUs / n / 1000, 2)} bis ${comma(all.appendMaxUs / 1000)} ms, zu spät ${all.late}, ` +
       `PC bis ${comma(all.hostMax / 10)} ms, Ton ${comma(sound.leadUs / 1000, 0)} ms, ersetzt ${all.replaced}, leer ${all.dry}, Arbeit Bild ${comma(all.pictureUs / 1000 / all.n)} und Ton ${comma(all.soundUs / 1000 / all.n)} ms/s, verschlafen Bild ${comma(all.pictureLate / 1000)} und Ton ${comma(all.soundLate / 1000)} ms, Controller höchstens ${Math.round(this.stream.input.longest)} ms nicht gelesen`);
     this.stream.input.longest = 0;
     this.sums = { n: 0, minutes };
@@ -687,8 +698,8 @@ class Session {
   textPanel() {
     const field = make('input', { class: 'choice field', type: 'text', placeholder: ' ', maxLength: 400, autocomplete: 'off', spellcheck: false });
     const send = enter => {
-      // Digits go as keys: that is how the sign-in screen of Windows gets a PIN from every keyboard
-      if (/^\d+$/.test(field.value)) for (const digit of field.value) this.stream.input.press(0x30 + +digit);
+      // Digits go as keys: that is how the sign-in screen of Windows gets a PIN from every keyboard. The queue has room for 60 keys
+      if (/^\d{1,40}$/.test(field.value)) for (const digit of field.value) this.stream.input.press(0x30 + +digit);
       else if (field.value) this.stream.input.type(field.value);
       if (enter) this.stream.input.press(0x0d);
       this.closeMenu();

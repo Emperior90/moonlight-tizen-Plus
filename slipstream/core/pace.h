@@ -319,7 +319,8 @@ static double pace_frame(Pace* p, double host, double now) {
 
   const double place = p->place[p->own];
   pace_remember(p, now - place);
-  if (!(p->seen & 7) && p->all > (PACE_FEW - 1) * p->weight) pace_choose(p, now);
+  // At once if this frame is late: when the wait gets longer now, the frames behind it keep their distance, and a jerk of its own is saved
+  if ((!(p->seen & 7) || now > place + p->wait) && p->all > (PACE_FEW - 1) * p->weight) pace_choose(p, now);
   if (p->count >= PACE_WINDOW) pace_line(p, now);
   double due = place + p->wait;
   if (p->where && pace_beats(p)) due = pace_keep(p, place, due);
