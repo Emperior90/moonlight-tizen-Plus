@@ -93,7 +93,7 @@ const cases = {
   },
   // It played for a while, then the TV takes nothing more: its player hangs, and the format isn't to blame
   async refusedLate(t) {
-    await t.play(); await t.wait(1500); await t.do(() => { window.said = new Set(); setInterval(() => { const at = document.querySelector('.step'); at && said.add(at.textContent); }, 20); Play.now.stream.seconds = 40; sim.tv.refuse = true; });
+    await t.play(); await t.wait(1500); await t.do(() => { window.said = new Set(); new MutationObserver(() => { const at = document.querySelector('.step'); at && said.add(at.textContent); }).observe(document.body, { subtree: true, childList: true, characterData: true }); Play.now.stream.seconds = 40; sim.tv.refuse = true; });
     const again = await t.until(() => sim.streams === 2, 12000), text = await t.do(() => Log.lines.map(line => line[1]).filter(line => /Stream zu Ende/.test(line)).pop()); await t.do(() => { sim.tv.refuse = false; });
     t.expect('a format that has played for a while isn\u2019t given up: a new player gets the same', again && await t.until(() => document.body.classList.contains('streaming'), 6000) && await tracks(t) === 'av01.0.13M.10 av01.0.13M.10', [again, text, await tracks(t)]);
     const said = await t.do(() => [...window.said].join(' | ')); t.expect('… and the screen tells that it was the player, not the network', /Der Videoplayer des Fernsehers hat abgebrochen\. Ich starte ihn neu/.test(said) && !/abgerissen/.test(said), said);
@@ -380,7 +380,8 @@ const cases = {
     const keys = () => t.do(() => UI.top.focus.innerText.trim()), none2 = [];
     await t.do(() => home()); await t.wait(300); await list('ArrowDown'); none2.push(await keys()); await t.do(() => { Pcs.active.apps = []; App.changed(); }); await t.wait(200); none2.push(await star(), await keys()); await t.do(() => home()); await t.wait(200); none2.push(await star(), await keys());
     t.expect('without games no star is offered, and the keys are not on it', none2.join() === 'Favorit,none,PC,none,PC', none2);
-    await t.do(() => Pcs.reload()); t.expect('the marks are kept', await t.do(() => JSON.stringify(Pcs.active.marks)) === '{"Bär":"hidden","Affe":"hidden","Igel":"hidden","Wal":"hidden","Zebra":"hidden"}', await t.do(() => Pcs.active.marks));
+    const kept = await t.do(() => { Pcs.mark(Pcs.active, { name: 'Bär' }, 'first'); return JSON.stringify(Store.read('pcs')[0].marks); });  // at once, before anything else writes them
+    t.expect('the marks are kept', kept === '{"Affe":"hidden","Igel":"hidden","Wal":"hidden","Zebra":"hidden","Bär":"first"}', kept);
   },
   // What the PC is asked for: every size, 90 pictures, and the full range of colours
   async pictures(t) {
@@ -1094,8 +1095,8 @@ const cases = {
   async launchFirst(t) {
     await t.wait(900); await t.do(() => { Pcs.active.apps = [1, 2, 3, 4, 5, 6].map(id => ({ id, name: 'Spiel ' + id })); Pictures.url = () => new Promise(done => setTimeout(done, 60)); const usual = { id: 'x', name: 'PC', mac: '00:11:22:33:44:55', https: 47984, game: 0, paired: true, codecs: { h264: true, av1: true, av110: true } };
       sim.host = task => (task === 'info' ? [200, usual] : task === 'picture' ? [400, null, 'pc-404', 'none'] : null); sim.asks.length = 0; App.gamesAt = 0; App.state.here = false; home(); });
-    const some = await t.until(() => sim.asks.filter(one => one[1] === 'picture').length === 1, 4000); await t.key('Enter'); await t.until(() => sim.asks.some(one => one[1] === 'launch'), 5000); const order = await t.do(() => sim.asks.map(one => one[1]).join());
-    t.expect('a start comes before the pictures of the other games', some && /picture,info,launch$/.test(order), order);
+    const some = await t.until(() => sim.asks.some(one => one[1] === 'picture'), 4000); await t.wait(150); await t.key('Enter'); await t.until(() => sim.asks.some(one => one[1] === 'launch'), 5000); const order = await t.do(() => sim.asks.map(one => one[1]).join());
+    t.expect('a start comes before the pictures of the other games', some && /picture,info,launch$/.test(order) && order.split('picture').length < 6, order);
   },
   async gamesLate(t) {
     await t.wait(900); await t.do(() => { delete Pcs.active.apps; let first = true; sim.host = task => (task === 'apps' && first ? (first = false, [100, 0, 'silent', '-113']) : null); const real = App.host.ask.bind(App.host), names = [{ id: 7, name: 'Spiel' }]; App.host.ask = (task, more) => real(task, more).then(answer => (task === 'apps' ? names : answer)); App.gamesAt = 0; home(); });

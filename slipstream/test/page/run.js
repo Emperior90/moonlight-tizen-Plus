@@ -26,6 +26,7 @@ exports.main = async (scenarios, only) => {
       log: async (n = 14) => out.push('   ' + await page.evaluate(n => Log.lines.slice(-n).map(([a, b]) => a + ' ' + b).join('\n   '), n)),
       play: async () => { await page.waitForTimeout(900); await page.keyboard.press('Enter'); await page.waitForTimeout(700); } };
     await t.until(() => typeof App === 'object' && App.ready, 20000);  // on a busy machine the modules take longer than the first wait of a case
+    await t.until(() => !Pcs.active || App.gamesAt, 2000); await t.wait(200);  // the PC has given its list of games: later it would undo the one of a case
     try { await how(t); } catch (e) { bad++; out.push('  BAD FAILED ' + e.stack.slice(0, 500)); }
     if (/BAD/.test(out.join())) await t.log().catch(() => {});
     console.log(`## ${name}\n` + out.join('\n'));
