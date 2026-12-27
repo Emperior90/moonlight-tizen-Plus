@@ -35,6 +35,7 @@ typedef struct {
   double moves;          // of the hand-over per 10 minutes
   int lag;               // s by which its count is late
   double blur;           // ms by which the page is wrong about the last refresh
+  double slower;         // ms that a picture may take longer than in the other worlds
 } World;
 
 static const double far[] = {41, 42, 52, 58, 64};  // ms from the PC to the screen, at most, for each kind of Wi-Fi
@@ -47,6 +48,8 @@ static const World worlds[] = {
   // The clock of the TV runs so much slower than that of the PC, or faster, that every frame seems to come a little earlier than the one before, or later
   {"a TV whose clock is slow", 60, 60.0021, 60.003, 1, 0, 0, {15, 35, 60, 60, 130}, 2},
   {"a TV whose clock is fast", 60, 59.9961, 59.997, 1, 0, 0, {25, 35, 60, 60, 130}, 2},
+  // Hardly any two clocks drift that far apart. But then the wait must not only go by the jerks that it saves: it would grow and grow
+  {"a TV whose clock is wrong by a second per hour", 60, 60.0171, 60.018, 1, 0, 0, {50, 50, 60, 65, 130}, 2, 0, 0, 25},
   {"59.94 Hz, big frames are unpacked slowly", 60, 59.94, 60, 6, 0, 0, {50, 65, 80, 85, 140}, 2},
   {"a TV that leaves out 2 of 1000 for no reason", 60, 59.9991, 60, 1, 2, 0, {110, 120, 130, 140, 190}, 5},  // 72 of them are that
   {"a TV that counts nothing", 60, 59.94, 60, 1, 0, 1, {330, 330, 370, 420, 520}, 0},
@@ -189,7 +192,7 @@ int main(int count, char** words) {
         allJerks += jerks, allDelay += delay / (shown - 10 * world.fps - 1), moves += figures.guardMoves, lost += figures.lost + figures.left + figures.refused;
       }
       const double tens = evenings * minutes / 10;
-      const int ok = allJerks / tens <= world.most[a] && moves / tens <= world.moves && allDelay / evenings <= far[a] && !lost;
+      const int ok = allJerks / tens <= world.most[a] && moves / tens <= world.moves && allDelay / evenings <= far[a] + world.slower && !lost;
       bad += !ok;
       printf("%s  %-9s %6.1f jerks in 10 minutes, %4.1f ms from the PC to the screen, moved %.1f times, lost %u\n", ok ? "ok " : "BAD", air.name, allJerks / tens, allDelay / evenings, moves / tens, lost);
     }

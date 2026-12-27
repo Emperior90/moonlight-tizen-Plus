@@ -159,7 +159,8 @@ async function carry(module, memory, link) {
     for (let n = Atomics.load(link, LINK.READ), end = Atomics.load(link, LINK.WRITTEN); n < end; n++) {
       const at = LINK.INPUT + n % LINK.SLOTS * LINK.WORDS, head = link[at], length = head & 255;
       bytes.set(new Uint8Array(link.buffer, 4 * at + 4, length), out);
-      module.control_send(MESSAGE.INPUT, length, head >> 8 & 255, head >> 16);
+      // What never went out must not count as arrived: a command to switch the PC off waits for that
+      if (module.control_send(MESSAGE.INPUT, length, head >> 8 & 255, head >> 16) < 0) return { reason: 'gone', code };
       Atomics.store(link, LINK.READ, n + 1);
     }
 
@@ -205,7 +206,10 @@ serve(() => ({}), async ({ exports, memory }, { order, link }) => {
   const control = handshake(exports, memory, order, link);
   if (Atomics.load(link, LINK.STOP)) return postMessage({ kind: 'end', reason: 'app', code: 0 });
   const n = exports.control_open(ipNumber(order.ip), control.port, +control.data >>> 0, 5000);
-  if (n < 0) throw new Failure('CONTROL', { '-1': 'socket', '-2': 'refused', '-3': 'silent' }[n], numberAt(memory, exports.netError));
+  if (n < 0) {
+    exports.control_close(0);  // the TV may keep the socket after this worker is gone
+    throw new Failure('CONTROL', { '-1': 'socket', '-2': 'refused', '-3': 'silent' }[n], numberAt(memory, exports.netError));
+  }
   postMessage({ kind: 'connected' });
   const end = await carry(exports, memory, link);
   exports.control_close(end.reason === 'app' ? 300 : 0);

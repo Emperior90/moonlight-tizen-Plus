@@ -240,7 +240,9 @@ function home() {
       if (seen && one.dress) one.dress();
     });
     words.x = left * step;
-    stage.style.transform = words.style.transform = `translate3d(${words.x}px,0,0)`;
+    // Written as a text for the browser of the TVs of 2022: when only one game is left, it overlooks a new `transform` of the words
+    stage.style.transform = `translate3d(${words.x}px,0,0)`;
+    words.style.cssText = 'transform:' + stage.style.transform;
   };
   const say = () => {
     const away = state.asked && !state.here;
@@ -531,7 +533,7 @@ function address() {
     if (!number && !/\p{L}/u.test(host || '')) return void (text.textContent = 'Eine Adresse besteht aus vier Zahlen mit Punkten, zum Beispiel 192.168.1.20. Oder tippe den Namen ein.');
     asks = true;
     text.textContent = number ? 'Ich frage nach …' : `Ich suche ${host} …`;
-    const pc = number ? await glance(host, http, 4000) || await inquire(host, http)
+    const pc = number ? await glance(host, http, 4000, false) || await inquire(host, http)
       : await findByName(host, http, App.ownAddress());
     if (!number) Log.say('PC über seinen Namen: ' + (!pc ? 'nicht gefunden' : pc.host ? 'der Router kennt ihn' : 'durch die Suche im Heimnetz'));
     asks = false;

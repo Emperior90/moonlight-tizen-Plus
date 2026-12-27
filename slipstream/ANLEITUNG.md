@@ -197,5 +197,8 @@ runter blätterst du darin. Klappt schon das Koppeln nicht, führt auf der erste
 
 Drück „Zurück“ auf der Fernbedienung immer nur kurz: Ein langer Druck beendet jede App.
 
+Bleibt der Bildschirm schon beim Öffnen der App schwarz, warte 30 Sekunden. Beende sie dann mit einem langen Druck auf „Zurück“, und
+öffne sie noch einmal. Klappt es jetzt, fotografiere das Protokoll. Sonst sag mir Bescheid.
+
 Zeigt Schritt 2 kein Bild, oder stürzt die App ab: **erst das Protokoll fotografieren**, dann einmal HEVC probieren und noch einmal
 fotografieren.

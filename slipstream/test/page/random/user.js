@@ -103,7 +103,7 @@ const gameName = p => { const app = p && p.game && p.apps.find(a => a.id === p.g
 const lately = {}; sim.lately = lately;  // when something was so for the last time
 sim.glance = () => {
   const t = clock.t, p = nowPc();
-  if (p) { const reachable = sim.net && p.up && !p.refuses && p.ip === (Play.now ? Play.now.pc : Pcs.active).ip; lately[p.id + (reachable ? ' there' : ' away')] = t; if (!p.up) lately[p.id + ' off'] = t; if (p.refuses) lately[p.id + ' refuses'] = t; if (p.game) lately[p.id + ' plays ' + gameName(p)] = t; else lately[p.id + ' idle'] = t; if (!p.knows) lately[p.id + ' unknown'] = t; }
+  if (p) { const reachable = sim.net && p.up && !p.refuses && p.ip === (Play.now ? Play.now.pc : Pcs.active).ip; lately[p.id + (reachable ? ' there' : ' away')] = t; if (!p.up) lately[p.id + ' off'] = t; if (p.refuses) lately[p.id + ' refuses'] = t; if (p.game) lately[p.id + ' plays ' + gameName(p)] = lately[p.id + ' plays'] = t; else lately[p.id + ' idle'] = t; if (!p.knows) lately[p.id + ' unknown'] = t; }
   if (Play.now && Play.now.gone && !Play.now.goneAt) Play.now.goneAt = t;
   if (CONF.keepsOld && t - (sim.keptAt || -1e9) > 900) { sim.keptAt = t; (sim.kept = sim.kept || []).push([t, Object.fromEntries(Object.keys(localStorage).map(name => [name, localStorage.getItem(name)]))]); if (sim.kept.length > 60) sim.kept.shift(); }
   // ---- nobody waits long while everything is well ----
@@ -113,6 +113,10 @@ sim.glance = () => {
   const waits = kind() === 'begin' ? 'begin' : kind() === 'stream' && !(sim.workers.some(w => w.file === 'video.js' && !w.dead && w.flows)) ? 'a stream without pictures' : '';
   if (waits !== sim.waits) sim.waits = waits, sim.waitsSince = t;
   if (waits && sim.wellSince && t - Math.max(sim.waitsSince, sim.wellSince) > (+CONF.patience || 27000)) fault('waits though all is well: ' + waits, [(document.querySelector('.step') || {}).innerText, Math.round(t - Math.max(sim.waitsSince, sim.wellSince))]);
+  // The picture moves as long as the PC sends and the player shows what it takes
+  const last = sim.players[sim.players.length - 1], moves = !last || last.dead || last.black || last.shown !== sim.shownThen, can = document.body.classList.contains('streaming') && sim.workers.some(w => w.file === 'video.js' && !w.dead && w.flows) && !sim.weak && !sim.full && !sim.standsStill;
+  if (moves || !can || !sim.wellSince) sim.shownThen = last ? last.shown : 0, sim.shownAt = t;
+  else if (t - Math.max(sim.shownAt, sim.frozenAt || 0) > 5000) fault('the picture stands though all is well', [Math.round(t - sim.shownAt), last.readyState]);
   const toastBox = document.querySelector('.toast'), box = UI.top && UI.top.root.matches('.veil') ? UI.top.root : null;
   if (toastBox && toastBox !== saidToast) { saidToast = toastBox; note('TOAST', toastBox.innerText); judge(toastBox.innerText, p, 'toast'); }
   if (box && box !== saidTitle) { saidTitle = box; const words = box.innerText.replace(/\s+/g, ' '); note('DIALOG', words); judge(words, p, 'dialog'); }
@@ -139,7 +143,7 @@ function judge(text, p, where) {
   if (/kennt diesen Fernseher nicht/.test(text) && ago('unknown', p) > 200000) wrong('it knows it');
   if (/^Das Spiel wurde gleich wieder beendet/.test(text) && p.game && Play.now && gameName(p) === Play.now.app.name) wrong('it runs');
   if (/^Es kommt kein Bild an/.test(text) && !p.game) wrong('no game runs');
-  if (/läuft noch /.test(text) && where === 'dialog' && ago('idle', p) < clock.t && !p.game && ago('plays ' + text.split(' läuft noch')[0], p) > 5000) wrong('nothing runs');
+  if (/läuft noch /.test(text) && where === 'dialog' && ago('idle', p) < clock.t && !p.game && ago(/^Ein anderes Programm/.test(text) ? 'plays' : 'plays ' + text.split(' läuft noch')[0], p) > 5000) wrong('nothing runs');
   if (/PC ausschalten\?/.test(text) && p.knows && p.game && !/wird dabei beendet/.test(text) && ago('idle', p) > 13000 && ago('away', p) > 13000 && ago('unknown', p) > 13000 && clock.t - (p.starting || -1e9) > 13000 && p.infoMs < 2000) wrong('a game runs, and the question does not say that it will end');
   if (/ist nicht ausgegangen/.test(text) && !p.up) wrong('it is off');
 }
@@ -175,7 +179,7 @@ async function act(r) {
     if (what === 'moves') pc.ip = pc.ip.replace(/\d+$/, String(100 + Math.floor(r[5] * 100)));
     if (what === 'odd') pc.launchOdd = [pick([{ lost: true, ms: 1500 }, { fails: 'pc-503', text: 'Failed to initialize video capture/encoding. Is a display connected and turned on?' }, { fails: 'broken', text: 'broken -80' }, { ms: 20000 }], r[5])];
   };
-  const trouble = async () => { const what = weigh([[3, 'gone'], [2, 'pc'], [1, 'code'], [2, 'error'], [2, 'closed'], [1, 'detached'], [1, 'black'], [2, 'reopen'], [1, 'still'], [1, 'full'], [1, 'weak'], [1, 'crash']], r[2]); note('TROUBLE', what);
+  const trouble = async () => { const what = weigh([[3, 'gone'], [2, 'pc'], [1, 'code'], [2, 'error'], [2, 'closed'], [1, 'detached'], [1, 'black'], [2, 'reopen'], [1, 'quiet'], [1, 'number'], [1, 'still'], [1, 'full'], [1, 'weak'], [1, 'crash']], r[2]); note('TROUBLE', what);
     if (what === 'crash') return sim.crash(pick(['control.js', 'video.js', 'audio.js', 'host.js'], r[5]));
     if (what === 'weak') return sim.weak = true, void setTimeout(() => (sim.weak = false), 1000 + r[5] * 19000);
     const pc = sim.pcs.find(p => p.session);
@@ -277,7 +281,7 @@ const EVENTS = {
   ends: () => { note('* game ends'); sim.pcs.forEach(p => sim.endGame(p)); },
   off: ms => { sim.pcs.forEach(p => { sim.goesDown(p); if (ms) setTimeout(() => (p.up = true), ms); }); },
   sunshine: ms => { note('* Sunshine starts anew'); sim.pcs.forEach(p => { p.refuses = true; if (p.session) p.session.bye('gone', 0); p.game = 0; p.pending = null; setTimeout(() => (p.refuses = false), ms); }); },
-  player: ms => sim.breakPlayer(['error', 'closed', 'detached', 'black', 'reopen'][ms % 5]),
+  player: ms => sim.breakPlayer(['error', 'closed', 'detached', 'black', 'reopen', 'quiet', 'number'][ms % 7]),
   crash: ms => sim.crash(['control.js', 'video.js', 'audio.js', 'host.js'][ms % 4]),
   hangs: () => { note('* the PC worker hangs'); sim.hangs = 1; },
   slow: ms => { note('* the PC gets slow'); sim.pcs.forEach(p => { p.infoMs = 2600; setTimeout(() => (p.infoMs = 8), ms); }); },

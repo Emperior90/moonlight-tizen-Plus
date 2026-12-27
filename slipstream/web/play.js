@@ -338,6 +338,7 @@ class Session {
     if (reason === 'hidden') return 'away';
     if (reason === 'change') {
       this.formats = wishedFormats(Settings.all, this.codecs);
+      this.words = '';
       this.running = true;
       return 'change';
     }
@@ -354,7 +355,8 @@ class Session {
     if (reason === 'format' || unknown) {
       const refused = this.stream.order;
       this.formats = this.formats.filter(one => one.codec !== refused.codec || !unknown && one.tenBit !== refused.tenBit);
-      if (!this.formats.length || reason === 'format' && refused.codec === undefined) throw troubleOf.format(unknown || text === reason ? '' : text);
+      if (!unknown && text !== reason) this.words = text;  // of the TV: they still count if the PC doesn't have what comes after it
+      if (!this.formats.length || reason === 'format' && refused.codec === undefined) throw troubleOf.format(this.words);
       this.running = this.running || unknown || !!this.stream.arranged;
       return 'again';
     }
@@ -444,7 +446,7 @@ class Session {
     this.begun = performance.now();
     Store.write('playing', { since: Date.now(), starts: true });
     Log.keep();  // the TV may already kill the app when the player begins
-    this.held = this.latest = null;  // the figures of the stream before
+    this.held = this.latest = this.sums = null;  // the figures of the stream before
     this.stream = new Stream({
       modules: App.modules, parent: document.body, rumble: new Rumble(s.rumble), family: s.family, pads: s.pads,
       ask: (task, more) => App.host.ask(task, more), tell: (what, more) => this.hear(what, more),

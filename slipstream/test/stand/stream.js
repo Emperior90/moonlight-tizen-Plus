@@ -9,7 +9,7 @@ const FIGURES = ['frames', 'keys', 'skips', 'lost', 'left', 'refused', 'packets'
   'arriveBytes', 'hostTenths', 'hostFrames', 'hostMax', 'holdUs', 'appendUs', 'repairUs', 'appendMaxUs', 'repairMaxUs', 'late', 'calls',
   'sleeps', 'polls', 'guardMoves', 'waitUs', 'spreadUs', 'lastFrame', 'asked', 'strange', 'skipped', 'again', 'overtaken', 'beats',
   'beatTicks', 'answerUs', 'workUs', 'sleptMaxUs', 'where', 'gaveAt', 'gaveBytes', 'crowdedUs', 'place', 'hops', 'gap11', 'gap21', 'gap37', 'gapMore', 'drift'];
-const SOUND = ['packets', 'repaired', 'replaced', 'late', 'left', 'silent', 'dry', 'appends', 'refused', 'workUs', 'appendUs', 'appendMaxUs', 'wakes', 'bent', 'leadUs', 'spareUs', 'strange', 'size'];
+const SOUND = ['packets', 'repaired', 'replaced', 'late', 'left', 'silent', 'dry', 'appends', 'refused', 'workUs', 'appendUs', 'appendMaxUs', 'wakes', 'bent', 'leadUs', 'spareUs', 'strange', 'size', 'sleptMaxUs'];
 const [seconds = 5, codec = 0, width = 1280, height = 720, fps = 60, bitrate = 20000, channels = 2] = process.argv.slice(2).map(Number);
 const since = performance.now(), at = () => ((performance.now() - since) / 1000).toFixed(3);
 const say = (...what) => console.log(at(), ...what);

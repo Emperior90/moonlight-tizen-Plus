@@ -106,6 +106,18 @@ network is late, the extra lead is used up before anything is replaced, and it n
 in time with the picture. While no program at the PC plays anything, Sunshine sends one packet every 100 ms: that is silence and no
 loss.
 
+### What watches over the stream (`web/stream.js`)
+
+Once per second the page compares the figures of the modules with those of the player, because a TV doesn't always say what became
+of a stream. A player that takes pictures and counts none for four seconds is replaced, but only on a TV that has counted them for
+six seconds in a row before: one that never counts, or only now and then, would be blamed for nothing. A track that closes gets four
+seconds to open again; if it takes pictures by then, the TV only forgot to say so, but then a few that nobody counts are enough for a
+new player. After every refusal the numbers of the tracks are read again, because a track refuses everything that has an old one.
+A smaller number than the one in use only counts after two seconds without a picture: a track may show its old one a little longer.
+While a stream runs, its format is only given up after five seconds in which the TV refused every picture: a full or a closed track
+says nothing about the format. Fifteen seconds without a picture, or in which the TV refuses one for every five that it takes, end
+every stream. The game never ends with it: the page starts the next stream by itself, but not more than five times in a row.
+
 ### The way of the buttons (`web/input.js`, `web/pads.js`)
 
 The page reads the controllers every 8 ms and sends only what has changed. More often would cost: while a button is held, each look
@@ -120,6 +132,7 @@ step: otherwise it could get lost with the network, and the PC would stay on all
 
 The page asks all addresses of the home network itself. Sunshine doesn't say that a page may read what it answers. If a TV insists on
 that, the same question in the mode `no-cors` still tells where something answers, and there the PC worker asks through the sockets.
+It gets its own time, because a PC that has just woken is slow at each of them.
 
 The browser asks the router for a name, which only works with a router that knows its devices by name. If it doesn't, the search in
 the home network looks for a PC that calls itself so in Sunshine. The PC then says its own IPv4 address, and everything else uses
@@ -148,6 +161,20 @@ which the letters of the headlines lean.
 - The smallest letters have 24 px on a screen of 1920 x 1080 (the log 18 px), and every text a contrast of at least 5 to 1.
 - The colours stand at the top of the file. Saira is for headlines and everything one can press, Titillium Web for the rest. Both
   hold only the letters of western Europe: a game with others in its name gets those from the fonts of the TV.
+
+### Other TVs
+
+The app was made for one TV, but nothing in it is only for that one, and nobody would notice a difference that way. Counted in
+instructions of a 32 bit ARM processor, newer vector instructions change nothing for the picture. For the sound they save 5 to 8 %
+while it plays, less than a hundredth of one core by estimate, and need more once at the start; every TV from 2023 on could run them.
+What differs from TV to TV is found out while the app runs: the formats, the rate at which it changes its picture, the best moment to
+hand one over, the sockets that work.
+
+`config.xml` asks for Tizen 6.5, the TVs of 2022. The page passes its tests in browsers of the ages of the TVs since then: Chromium 85
+(2022), 94 (2023), 108 (2024) and 120 (Tizen 9). In the older ones a few decorations are missing, and the oldest has no vector
+instructions. What nobody here could check: users of other clients report that on TVs of 2025 the line `use.game.mode` in `config.xml`
+breaks the lower part of the picture above 1080p, and that one of 2026 shows no picture without it. The app can't switch it while it
+runs, so TVs of 2025 would need a file without it.
 
 ## Rules that must not be broken
 
@@ -204,7 +231,7 @@ gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/silence_test test/silence_test.c -
 gcc -O2 -o /tmp/pace_test test/pace_test.c -lm && /tmp/pace_test   # how even the motion is
 gcc -O2 -DNATIVE -w -o /tmp/evening_test test/evening_test.c -lm && /tmp/evening_test   # the same through the whole picture module
 node test/input_test.js
-export NODE_PATH=../tests/node_modules CHROME=/path/to/chrome
+export NODE_PATH=../tests/node_modules CHROME=/path/to/chrome   # from Chromium 85 on, best one of the age of the TV's
 node test/page/cases.js                  # the page with a made-up TV and PC
 node test/page/random/fuzz.js 1 200      # somebody who presses anything at any moment, while anything goes wrong
 node test/page/random/later.js 1 100     # what the app says in the minutes after it has switched the PC off

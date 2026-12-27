@@ -97,6 +97,15 @@ class Player {
     return track;
   }
 
+  // The numbers of the tracks once more, in case the TV changed one without a word: a track refuses everything that has the old one.
+  // They go up, and a track may still show an old one after the event has told the new one. `lost`: nothing goes with the one in use
+  renumber(lost) {
+    [this.picture, this.sound].forEach((track, place) => {
+      const number = track.sessionId;
+      if (lost || number > Atomics.load(this.session, place)) Atomics.store(this.session, place, number);
+    });
+  }
+
   // Finds out what the player takes: the first of `formats` ({ codec, tenBit, width, height, fps }) that it accepts, and sound
   // with as many channels as wished or, if it refuses those, the next lower number. Nothing plays yet
   async prepare(formats, channels) {

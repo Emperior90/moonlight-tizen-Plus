@@ -20,7 +20,7 @@ exports.main = async (scenarios, only) => {
     await page.addInitScript({ path: __dirname + '/fake.js' });
     await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);
     const t = { page, out, expect, wait: ms => page.waitForTimeout(ms), do: (f, a) => page.evaluate(f, a), key: k => page.keyboard.press(k),
-      back: () => page.evaluate(() => { const e = new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, key: 'XF86Back', bubbles: true, cancelable: true }); (document.activeElement || document.body).dispatchEvent(e); }),
+      back: () => page.evaluate(() => sim.back()),
       screen: () => page.evaluate(() => sim.screen()), toast: () => page.evaluate(() => sim.toast()),
       until: async (f, ms = 8000, a) => { for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(50)) if (await page.evaluate(f, a)) return true; return false; },
       log: async (n = 14) => out.push('   ' + await page.evaluate(n => Log.lines.slice(-n).map(([a, b]) => a + ' ' + b).join('\n   '), n)),

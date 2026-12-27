@@ -46,11 +46,15 @@ static inline Address net_address(uint32_t ip, int port) {
 
 // Waits until something of `events` happens. Returns what happened, 0 = nothing in that time.
 static inline int net_wait(int fd, int events, int timeoutMs) {
-  // A signal to the thread can end the wait too early with an error. Only one that comes back all the time is a real one
+  // A signal to the thread can end the wait too early with an error, and then only the rest is left to wait. Only an error that comes back
+  // all the time is a real one
+  const double end = now_ms() + timeoutMs;
   for (int errors = 0; errors < 20; errors++) {
     Wait w = {fd, (short)events, 0};
     const int n = net_poll(&w, 1, timeoutMs);
     if (n >= 0) return n ? w.happened : 0;
+    const double left = end - now_ms();
+    timeoutMs = left > 0 ? (int)left : 0;
   }
   return 0;
 }

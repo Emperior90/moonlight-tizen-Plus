@@ -166,6 +166,8 @@ const tasks = {
   }),
   async launch({ pc, app, resume, order }) {
     return request(pc.ip, true, 120000, 3000, p => {
+      const best = !(TVs.refusesAtOnce || []).length && !(TVs.refusesPictures || []).length && PLAY_() && wishedFormats(Settings.all, PLAY_().codecs)[0];
+      if (best && !sim.lacks && (best.codec !== order.codec || best.tenBit !== order.tenBit)) fault('a format was given up though the TV takes it', [best, order.codec, order.tenBit]);
       const token = ++tokens, c = command('launch', p, { app, resume: !!resume, format: order.codec + (order.tenBit ? '+' : ''), mode: `${order.width}x${order.height}@${order.fps}`, channels: order.channels });
       if (!p.knows) return [10, new Failure('unknown-here')];
       if (resume && !p.game) return [15, new Failure('pc-503', 'No running app to resume')];
@@ -210,7 +212,7 @@ sim.endGame = (p, code = 0x80030023) => { if (p.game) note(p.name, 'game ends', 
 sim.sleeps = p => { p.up = false; p.pending = null; p.session = null; note(p.name, 'falls asleep'); };
 sim.goesDown = p => { p.up = false; p.game = 0; p.pending = null; p.session = null; note(p.name, 'is off'); };
 
-window.fetch = (address, { signal } = {}) => new Promise((done, broken) => {
+window.fetch = (address, { mode, signal } = {}) => new Promise((done, broken) => {
   const url = String(address), stopped = () => broken(new DOMException('aborted', 'AbortError'));
   if (signal) signal.addEventListener('abort', stopped);
   if (!/^http:/.test(url)) return void later(between('file', 1, 30), () => done({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
@@ -218,6 +220,8 @@ window.fetch = (address, { signal } = {}) => new Promise((done, broken) => {
   if (path.startsWith('/pair')) { if (known && known.pairing && path.includes(known.pairing)) known.pairing = ''; return void later(5, () => done({ ok: true, text: async () => '' })); }
   if (!known || !known.up || !sim.net) return;  // nobody answers: the caller has a limit
   if (known.refuses || known.device) return void later(3, () => broken(new TypeError('Failed to fetch')));
+  if (mode === 'no-cors') return void later(known.infoMs, () => done({ type: 'opaque', ok: false, text: async () => '' }));
+  if (CONF.tv.unread) return void later(known.infoMs, () => broken(new TypeError('Failed to fetch')));  // the PC doesn't say that a page may read this
   later(known.infoMs, () => done({ ok: true, text: async () => `<?xml version="1.0"?><root status_code="200"><hostname>${known.name}</hostname><uniqueid>${known.id}</uniqueid><HttpsPort>${known.https}</HttpsPort><LocalIP>${known.ip}</LocalIP></root>` }));
 });
 WebAssembly.compile = () => new Promise(done => later((CONF.tv || {}).moduleMs || 40, () => done({ module: true })));
@@ -274,6 +278,8 @@ sim.breakPlayer = how => {
   else if (how === 'detached') p.closeAll('sourcedetached'), p.wants = false;
   else if (how === 'black') p.black = true;
   else if (how === 'reopen') { p.closeAll('sourcesuspended'); later(300, () => p.openAll()); }
+  // … without a word: only what becomes of the pictures shows it. `number`: the tracks have new ones as well
+  else if (how === 'quiet' || how === 'number') { if (p.readyState !== 'open') return; p.readyState = 'open-pending'; later(300, () => { if (p.dead || p.readyState !== 'open-pending' || sim.hidden) return; if (how === 'number') p.tracks.forEach(t => t.sessionId++); p.readyState = 'open'; }); }
 };
 
 sim.crash = file => { const w = sim.workers.filter(one => one.file === file && !one.dead).pop(); if (w && w.onerror) note('crash of', file), w.onerror({ message: 'boom' }); };
@@ -307,7 +313,7 @@ window.Worker = class {
     sim.streams++; this.link = link; this.pc = pc;
     note('connection', JSON.stringify(odd || {}));
     if (S.hang) { sim.hungAt = clock.t; return; }
-    if (S.fails) return this.say({ kind: 'error', step: 'SETUP', reason: S.fails, text: 'SETUP: ' + S.fails }, S.arrangedMs || 60);
+    if (S.fails) return sim.lacks = true, this.say({ kind: 'error', step: 'SETUP', reason: S.fails, text: 'SETUP: ' + S.fails }, S.arrangedMs || 60);
     if (!pc || !pc.up || !sim.net) return this.say({ kind: 'error', step: 'OPTIONS', reason: 'silent', text: 'OPTIONS: silent' }, 7000);
     if (!pc.pending || pc.pending.token !== order.key[0] || pc.pending.until < clock.t) return note('the PC does not know this key', order.key[0]), this.say({ kind: 'error', step: 'OPTIONS', reason: 'key', text: 'OPTIONS: key' }, 60);
     const arranged = S.arrangedMs || 40, alive = () => sim.net && pc.up && pc.session === this;
@@ -340,26 +346,28 @@ window.Worker = class {
   bye(reason, code) { if (this.over || !this.connected) return; this.over = true; this.pc.session = null; this.say({ kind: 'end', reason, code }, 5); }
   core(names, step) {
     const w = new Int32Array(new SharedArrayBuffer(4096)), from = 100, add = (name, v = 1) => { w[from + names.indexOf(name)] += v; }, set = (name, v) => { w[from + names.indexOf(name)] = v; };
-    const go = () => this.every(() => { if (w[0] & 1 && !this.over) this.over = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = false, Atomics.and(w, 0, ~2); if (!this.over) step(add, set); }, 16);
+    const go = () => this.every(() => { if (w[0] & 1 && !this.over) this.over = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = 0, Atomics.and(w, 0, ~2); if (!this.over) step(add, set); }, 16);
     if (CONF.stream && CONF.stream.lateWorkers) return void later(CONF.stream.lateWorkers, () => this.dead || (this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, light: 800 }), go()));
     this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, light: 800 });
     go();
   }
   get flows() { const pc = pcs.find(one => one.session && !one.session.dead); return pc && pc.up && sim.net && pc.display ? pc : null; }
-  refused(text) { if (text !== this.lastError) this.say({ kind: 'refused', text: this.lastError = text }); }
-  video() {
-    const p = sim.players[sim.players.length - 1]; let first = true, shown = false;
-    this.core(PICTURE, add => {
+  refused(text, full = false) { if (text !== this.lastError) this.say({ kind: 'refused', full, text: this.lastError = text }); }
+  video({ session, zero }) {
+    const p = sim.players[sim.players.length - 1], begun = clock.t; let first = true, shown = false;
+    this.core(PICTURE, (add, set) => {
       if (!this.flows) return;
       if (sim.standsStill) return;  // this worker hangs in a function of the TV
       add('packets', 100); add('kilobytes', 300); add('arriveBytes', 300000); add('arriveUs', 8000);
       if (first) first = false, this.say({ kind: 'first' });
       if (sim.weak || CONF.stream && CONF.stream.weak) return add('lost');
-      if (this.closed) return add('left');
-      if (p.dead || !p.isOpenVideo()) { this.closed = true; add('refused'); this.refused('AppendInvalidTrackStateError: Track is not open'); return; }
+      if (this.closed && clock.t - this.closed < 1000) return add('left');  // once per second it tries again, and that is no new refusal
+      if (p.dead || !p.isOpenVideo()) { add(this.closed ? 'left' : 'refused'); this.closed = clock.t; this.refused('AppendInvalidTrackStateError: Track is not open'); return; }
+      this.closed = 0;
+      if (Atomics.load(session, 0) !== p.tracks.find(t => t.kind === 'v').sessionId) { add('refused'); this.refused('AppendIgnoredError: wrong session_id'); return; }
       const no = (TVs.refusesPictures || []).some(part => p.mime.includes(part));
-      if (no || sim.full) { add('refused'); this.refused(sim.full ? 'AppendBufferFullError: buffer full' : 'AppendInvalidVideoParametersError: is unsupported'); return; }
-      add('frames'); add('hostTenths', 40); add('hostFrames'); if (!p.black) p.shown++;
+      if (no || sim.full) { add('refused'); this.refused(sim.full ? 'AppendBufferFullError: buffer full' : 'AppendInvalidVideoParametersError: is unsupported', !!sim.full); return; }
+      add('frames'); set('gaveAt', (clock.t - begun) * 100); add('hostTenths', 40); add('hostFrames'); if (!p.black) p.shown++;
       if (!shown) shown = true, this.say({ kind: 'shown' });
     });
   }

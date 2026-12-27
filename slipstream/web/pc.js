@@ -150,8 +150,9 @@ class PcWorker {
 // A short look whether something answers at this address, without a worker. Returns what it tells everybody, or null. `host` can be a
 // name as well: the browser asks the router for it, and the PC says itself which address it has. Everything else goes by that number
 let unread = true;  // nobody has shown yet that the page may read what a PC answers
-async function glance(host, port = 47989, patience = 1000) {
-  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), patience);
+async function glance(host, port = 47989, patience = 1000, again = true) {
+  const stop = new AbortController(), limit = () => setTimeout(() => stop.abort(), patience);
+  let timer = limit();
   const get = mode => fetch(`http://${host}:${port}/serverinfo`, { mode, signal: stop.signal, cache: 'no-store' });
   try {
     const xml = new DOMParser().parseFromString(await (await get('cors')).text(), 'text/xml');
@@ -161,8 +162,11 @@ async function glance(host, port = 47989, patience = 1000) {
     if (!field('uniqueid') || !isNumber(ip) || ip.startsWith('127.') && ip !== host) return null;  // over IPv6 the PC doesn't tell a usable one
     return Object.assign({ ip, id: field('uniqueid'), name: field('hostname'), http: port, https: +field('HttpsPort') || port - 5 }, ip !== host && { host });
   } catch (e) {
-    // Perhaps something answers, and the page only may not read it. Then the PC worker asks
-    if (!unread || !isNumber(host) || stop.signal.aborted || !await get('no-cors').catch(() => null)) return null;
+    // Perhaps something answers, and the page only may not read it. Then the PC worker asks. Whoever was slow gets as much time again
+    if (!again || !unread || !isNumber(host) || stop.signal.aborted) return null;
+    clearTimeout(timer);
+    timer = limit();
+    if (!await get('no-cors').catch(() => null)) return null;
     Log.once('Die Seite darf die Antwort eines PCs nicht lesen, darum fragt der PC-Worker');
     return inquire(host, port, 2500);
   } finally {

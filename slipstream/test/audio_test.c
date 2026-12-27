@@ -53,11 +53,11 @@ static const World worlds[] = {
   {"deaf 100", 2, .jitter = 0.5, .refuse = 300, .lead = 100, .lagMax = 112, .replacedMax = 2},
   {"busy",     2, .jitter = 0.5, .longerAt = 6, .longer = 60, .climb = 2, .back = 6, .lagMax = 40, .replacedMax = 100, .clicksMax = 3},
   {"patient",  2, .jitter = 0.5, .outageEach = 2, .outage = 30, .drain = 1.8, .lead = 60, .lagMax = 98, .whole = 1},
-  {"one no",   2, .jitter = 0.5, .refuse = 10, .lagMax = 38, .replacedMax = 2, .gapMax = 60},
+  {"one no",   2, .jitter = 0.5, .refuse = 10, .lagMax = 38, .replacedMax = 2, .gapMax = 60, .holeMax = 20},
   {"slow TV",  2, .jitter = 0.5, .slow = 20, .lagMax = 60, .replacedMax = 40, .clicksMax = 10, .dryMax = 5},
   {"nap",      2, .jitter = 0.5, .sleepAt = 12, .sleep = 130, .lead = 100, .lagMax = 112, .replacedMax = 2, .dryMax = 1, .holeMax = 50},
   {"warm-up",  2, .jitter = 0.5, .startSlow = 3, .lagMax = 60, .replacedMax = 2, .dryMax = 1000},
-  {"no at 60", 2, .jitter = 0.5, .refuse = 10, .lead = 60, .lagMax = 72, .replacedMax = 2, .gapMax = 60, .whole = 1},
+  {"no at 60", 2, .jitter = 0.5, .refuse = 10, .lead = 60, .lagMax = 72, .replacedMax = 2, .gapMax = 60, .holeMax = 0.5, .whole = 1},
 };
 static World w;
 
@@ -184,7 +184,7 @@ int net_poll(void* f, int c, int ms) {
 // The player. It knows by the hum when each sample was made: the phase of the hum of 110 Hz and that of 150 Hz (channel 1).
 static FILE* keep;
 static double playedUntil = -1, lagSum, lagHigh, lagLow = 1e9, aheadHigh, biggest, before[2], stepBefore;
-static int dry, clicks, badStamps, chunks, lagCount, samples, refusals;
+static int dry, clicks, badStamps, chunks, lagCount, samples, refused;
 static double quietBefore;
 
 static double phase_of(const short* s, int c, double f) {  // phase of the hum over 20 ms
@@ -205,17 +205,17 @@ int append(const void* data, int length, int key, double pts, double duration) {
   T += 0.4;
   if (w.slow && T > 9000 && uni() < 0.007) T += w.slow;
   if (w.startSlow && T < 1300 + 1000 * w.startSlow) T += uni() * 20;
-  if (w.refuse && T > 9000 && T < 9000 + w.refuse) { refusals++; return 3; }
+  if (w.refuse && T > 9000 && T < 9000 + w.refuse) { T += 5, refused = 1; return 3; }
   if (!key || n != (int)(duration * 48 + 0.5) || pts != floor(pts) || pts <= 0) badStamps++;
   const double starts = settings.zero + pts;
   if (playedUntil < 0 || starts > playedUntil + 0.01) {
-    if (playedUntil >= 0 && !refusals) dry++, hole = fmax(hole, starts - playedUntil);  // a gap
+    if (playedUntil >= 0) dry += !refused, hole = fmax(hole, starts - playedUntil);  // a gap. Behind a refusal there may be one, but how long is it?
     quietBefore = 1, lastCount = 0;
   } else if (starts < playedUntil - 0.01) badStamps++;
   if (starts < T && (w.slow || w.startSlow)) dry++;
   else if (starts < T && !w.stall) dry++, printf("  %.0f: sound came %.1f ms too late\n", T, T - starts);
   if (takenAt && T > 4000 && T - takenAt > longest) longest = T - takenAt;
-  takenAt = T;
+  takenAt = T, refused = 0;
   playedUntil = starts + duration;
   if (playedUntil - T > aheadHigh && T > 3000) aheadHigh = playedUntil - T;
   if (keep) fwrite(data, 1, (size_t)length, keep);
@@ -286,7 +286,7 @@ static int test(const World* what, int seed, double seconds, const char* file) {
   }
   // As many replaced packets as allowed per minute, and room for chance. An outage may cost some more, a short pause doesn't have to
   const double minutes = seconds / 60, lag = lagCount ? lagSum / lagCount : 0, allowed = w.replacedMax * minutes + 2 * sqrt(w.replacedMax * minutes) + (w.whole ? 0 : 20 * outagesMade);
-  const int bad = badStamps || dry > w.dryMax || lag > w.lagMax || (!w.longer && !w.stall && !w.slow && aheadHigh > (w.whole ? 55 : 48) + (w.lead > 25 ? w.lead - 25 : 0)) || figures.replaced > allowed + 0.01 || (!w.sleep && !w.refuse && !w.stall && clicks > w.clicksMax) || (w.whole && figures.left) || (w.gapMax && longest > w.gapMax) || (w.holeMax && hole > w.holeMax)
+  const int bad = badStamps || dry > w.dryMax || lag > w.lagMax || (!w.longer && !w.stall && !w.slow && aheadHigh > (w.whole ? 55 : 48) + (w.lead > 25 ? w.lead - 25 : 0)) || figures.replaced > allowed + 0.01 || (!w.sleep && !w.refuse && !w.stall && clicks > w.clicksMax) || (w.whole && figures.left) || (w.gapMax && longest > w.gapMax) || (w.holeMax && hole > w.holeMax) || (w.refuse && figures.appendMaxUs < 5000)
     || (w.startSlow && figures.dry > 9);  // from 10 on the page gives advice, and that would be wrong
   printf("%-8s %s| sound is %.1f ms old (%.1f to %.1f), at most %.1f ms ahead | dry %d, clicks %d (biggest %.0f), bad stamps %d | packets %u late %u repaired %u replaced %u silent %u left %u | per second: wakes %.0f, hand-overs %.0f, bent %.2f %% | lead %.1f spare %.1f | longest gap %.0f ms, without sound %.0f ms, counted %u\n",
     w.name, bad ? "BAD " : "ok  ", lag, lagLow, lagHigh, aheadHigh, dry, clicks, biggest, badStamps, figures.packets, figures.late, figures.repaired, figures.replaced, figures.silent, figures.left,

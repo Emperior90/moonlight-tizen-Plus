@@ -1,4 +1,4 @@
-// Checks what goes to the PC when controllers, mouse and text are used: node input_test.js
+// Checks what goes to the PC when controllers, mouse and text are used, and the worker that carries it there: node input_test.js
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 const { A, B, X, L1, R1, SELECT, START, PS, SHARE } = { A: 0, B: 1, X: 2, L1: 4, R1: 5, SELECT: 8, START: 9, PS: 16, SHARE: 17 };
@@ -82,6 +82,31 @@ function world() {
   return w;
 }
 const states = got => got.filter(m => m.kind === 0x0c);
+// The worker of the connection with a made-up module in place of control.wasm: a PC that agrees to everything. `other` changes what the
+// module answers; look(c) sees every round and tells how it ends (0 = goes on)
+function connection(other, look) {
+  const buffer = new SharedArrayBuffer(65536), bytes = new Uint8Array(buffer), TEXT = 4096, c = { told: [], sent: [], calls: [], rounds: 0, open: 0 };
+  const context = vm.createContext({ console, performance, MessageChannel, SharedArrayBuffer, Atomics, Int32Array, Uint8Array, Uint32Array, DataView, TextEncoder, TextDecoder, crypto: require('crypto').webcrypto,
+    postMessage: what => c.told.push(what), importScripts: (...files) => (files.forEach(run), context.serve = (more, work) => (c.work = work)) });
+  const run = file => vm.runInContext(fs.readFileSync(path.join(__dirname, '../web', file), 'utf8'), context);
+  context.self = context;
+  run('control.js');
+  const { LINK, makeLink, sendInput } = vm.runInContext('({ LINK, makeLink, sendInput })', context), fields = { netError: 16, key: 32, seed: 64, inbox: 256, outbox: 1024, text: TEXT };
+  const module = Object.assign(Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, { value }])), {
+    set_key() {}, control_time: what => (what === 4 ? c.open : 7), control_next: () => (c.rounds++, look ? look(c) : 0),
+    ask(ip, port, length) {
+      const asked = Buffer.from(bytes.slice(TEXT, TEXT + length)).toString(), kind = /streamid=(audio|video|control)/.exec(asked.split('\n')[0]);
+      const answer = 'RTSP/1.0 200 OK\r\n' + (/^SETUP/.test(asked) ? `Session: 1;timeout = 90\r\nTransport: server_port=${{ audio: 48000, video: 47998, control: 47999 }[kind[1]]}\r\nX-SS-Connect-Data: 5\r\n` : '') + '\r\n' + (/^DESCRIBE/.test(asked) ? 'a=rtpmap:98 AV1/90000\r\n' : '');
+      return bytes.set(Buffer.from(answer), TEXT), answer.length;
+    },
+    control_open: (...how) => (c.calls.push('open ' + how.slice(1).join(' ')), 0), control_close: ms => (c.calls.push('close ' + ms), 0),
+    control_send(kind, length, channel, important) { return kind === 0x0206 && c.sent.push([Buffer.from(bytes.slice(1024, 1024 + length)).toString(), channel, important]), 0; },
+  }, other);
+  c.link = makeLink(), c.at = name => Atomics.load(c.link, LINK[name]), c.set = (name, n) => Atomics.store(c.link, LINK[name], n), c.type = (text, channel = 2, important = true) => sendInput(c.link, channel, important, Buffer.from(text));
+  c.error = n => new DataView(buffer).setInt32(16, n, true);
+  c.run = () => c.work({ exports: module, memory: { buffer } }, { order: { ip: '10.0.0.2', url: 'rtsp://10.0.0.2:48010', key: new Uint8Array(16), codec: 2, bitrate: 1000, channels: 2 }, link: c.link });
+  return c;
+}
 const tests = {
   'a controller arrives, moves and leaves'() {
     const w = world(), { BUTTON } = w;
@@ -310,7 +335,7 @@ const tests = {
   },
   'through the menus: aslant, springing back, bouncing, twice'() {
     const w = world(), steps = [];
-    Object.assign(w.context, { document: { hidden: false }, out: {} });
+    Object.assign(w.context, { document: { hidden: false }, Element: class {}, out: {} });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../web/ui.js'), 'utf8') + ';Object.assign(out, { UI, MenuPads });', w.context);
     const { UI, MenuPads } = w.context.out, pad = w.pad(0);
     UI.act = (name, repeated) => steps.push(name + (repeated ? '+' : ''));
@@ -484,6 +509,36 @@ const tests = {
     for (let i = 0; i < 5; i++) w.input.read(w.now += 5);
     w.link[LINK.READ] = LINK.SLOTS;
     assert.deepEqual(w.pass(10).map(m => m.kind), [0x55000004, 0x0c]);
+  },
+  async 'the connection: input goes out in order, and counts as arrived only when the PC has confirmed it'() {
+    const seen = [], c = connection({}, c => {
+      seen.push([c.at('READ'), c.at('THERE')].join());
+      if (c.rounds === 3) c.open = 1, c.type('three', 5, false);  // from now on something is on its way
+      if (c.rounds === 6) c.open = 0;
+      if (c.rounds === 8) c.set('STOP', 1);
+      return 0;
+    });
+    c.type('one'), c.type('two');
+    await c.run();
+    assert.deepEqual(c.sent, [['one', 2, 1], ['two', 2, 1], ['three', 5, 0]]);
+    assert.equal(seen.join(' '), '2,0 2,2 2,2 3,2 3,2 3,2 3,3 3,3');  // what is seen in one round was written in the one before
+    assert.deepEqual(c.calls, ['open 47999 5 5000', 'close 300']);
+    assert.deepEqual(c.told.map(one => one.kind + (one.reason ? ' ' + one.reason : '')), ['arranged', 'connected', 'end app']);
+  },
+  async 'the connection: what the module can\u2019t send any more is not taken for sent'() {
+    let n = 0;
+    const c = connection({ control_send: kind => (kind === 0x0206 && ++n === 2 ? -1 : 0) }, c => (c.rounds < 5 ? 0 : -1));
+    c.type('one'), c.type('two'), c.type('three');
+    await c.run();
+    assert.deepEqual([c.at('READ'), c.at('THERE') < 2, n], [1, true, 2]);
+    assert.deepEqual([c.calls.pop(), c.told.pop()], ['close 0', { kind: 'end', reason: 'gone', code: 0 }]);
+  },
+  async 'the connection: a try that fails gives its socket back'() {
+    for (const [answer, reason] of [[-1, 'socket'], [-2, 'refused'], [-3, 'silent']]) {
+      const c = connection({ control_open: () => (c.calls.push('open'), c.error(-14), answer) });
+      const e = await c.run().then(() => null, e => e);
+      assert.deepEqual([e && e.step, e && e.reason, e && e.message, c.calls.join()], ['CONTROL', reason, `CONTROL: ${reason} (-14)`, 'open,close 0']);
+    }
   },
   'text in whole characters'() {
     const w = world(), text = 'Grüße aus Köln 😀😀 – und noch ein längerer Satz ß';

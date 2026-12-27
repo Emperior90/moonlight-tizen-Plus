@@ -30,6 +30,12 @@ Object.defineProperty(VP, 'src', { set(v) { this.source = pending; if (pending) 
 VP.play = () => Promise.resolve(); VP.load = () => {}; VP.pause = () => {};
 HTMLVideoElement.prototype.getVideoPlaybackQuality = function () { return { totalVideoFrames: this.source ? this.source.shown : 0, droppedVideoFrames: this.source ? this.source.dropped || 0 : 0 }; };
 const player = () => sim.players[sim.players.length - 1];
+// The TV closes both tracks for a moment. What it tells the page of that: 'closed', 'open', 'number' (it gives them new ones), or nothing
+sim.blink = (tells, { ms = 300, number = false } = {}) => {
+  const p = player(), all = (name, more) => p.tracks.forEach(t => say(t, name, more && more(t)));
+  p.readyState = 'open-pending'; if (tells.includes('closed')) all('trackclosed', () => ({ reason: 'sourcesuspended' }));
+  setTimeout(() => { if (p.dead) return; p.tracks.forEach(t => (t.sessionId += +number)); if (tells.includes('number')) all('sessionidchanged', t => ({ sessionId: t.sessionId })); p.readyState = 'open'; if (tells.includes('open')) all('trackopen'); }, ms);
+};
 window.Worker = class {
   constructor(file) { this.file = file; this.timers = []; (sim.workers = sim.workers || []).push(this); if (file === 'host.js') this.queue = Promise.resolve(); }
   say(data, ms = 0) { this.timers.push(setTimeout(() => !this.dead && this.onmessage && this.onmessage({ data }), ms)); }
@@ -50,7 +56,7 @@ window.Worker = class {
     const usual = () => (task === 'info' ? (sim.info.up ? [10, { id: 'x', name: 'PC', mac: '00:11:22:33:44:55', https: 47984, game: sim.info.game, paired: true, codecs: { h264: true, hevc: true, hevc10: true, av1: true, av110: true } }] : [1500, 0, 'silent'])
       : task === 'launch' ? [sim.launchMs, { key: [1], url: 'rtsp://1.2.3.4:48010' }] : task === 'quit' ? [50, true] : task === 'apps' ? [10, pc.apps] : task === 'wake' ? [5, 3] : [5, null]);
     this.queue = this.queue.then(() => new Promise(next => {
-      const own = sim.host && sim.host(task, { resume, app, pc }), dead = (own || usual())[2] || task === 'wake';
+      const own = sim.host && sim.host(task, { resume, app, pc, patience }), dead = (own || usual())[2] || task === 'wake';
       const finish = ([, result, reason, text]) => { if (task === 'launch' && !reason) sim.info.game = app; if (task === 'quit' && !reason) sim.info.game = 0; if (!this.dead) this.onmessage({ data: { id, result, reason, text } }); next(); };
       if (dead) return void setTimeout(() => finish(own || usual()), (own || usual())[0]);
       // The PC does one thing after the other, whichever worker asks. A question for its state waits only so long
@@ -68,25 +74,27 @@ window.Worker = class {
     this.every(() => { if (!sim.control.silent) Atomics.store(link, LINK.HEARD, ++n); Atomics.store(link, LINK.READ, Atomics.load(link, LINK.WRITTEN)); if (!sim.control.holds) Atomics.store(link, LINK.THERE, Atomics.load(link, LINK.READ)); if (Atomics.load(link, LINK.STOP) && !this.bye) this.bye = true, this.say({ kind: 'end', reason: 'app', code: 0 }); }, 20);
   }
   core(names, step) {
-    const w = new Int32Array(new SharedArrayBuffer(4096)), at = 100; const add = (n, v = 1) => { w[at + names.indexOf(n)] += v; };
+    const w = new Int32Array(new SharedArrayBuffer(4096)), at = 100; const add = (n, v = 1) => { w[at + names.indexOf(n)] += v; }, set = (n, v) => { w[at + names.indexOf(n)] = v; };
     this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, light: 800 });
-    this.every(() => { if (w[0] & 1 && !this.bye && sim.hangs !== this.file) this.bye = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = false, Atomics.and(w, 0, ~2); if (!this.bye) step(add); }, 16);
+    this.every(() => { if (w[0] & 1 && !this.bye && sim.hangs !== this.file) this.bye = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = 0, Atomics.and(w, 0, ~2); if (!this.bye) step(add, set); }, 16);
   }
-  video() {
-    const p = player(); let first = true, shown = true;
+  video({ session }) {
+    const p = player(), track = p.tracks.find(one => one.kind === 'v'); let first = true, shown = true, told = false;
     const refuses = () => typeof sim.tv.refuse === 'string' && sim.tv.refuse !== 'full' ? p.mime.includes(sim.tv.refuse) : sim.tv.refuse;
-    this.core(PICTURE, add => {
+    this.core(PICTURE, (add, set) => {
       if (sim.noVideo) return; add('packets', 100); if (sim.weak) {
         if (!first) return add('lost');
         first = false; this.say({ kind: 'first' });
         // the first picture comes whole, but before the TV has opened its track
-        if (sim.weak === 'after the first' && !p.isOpen) add('refused'), this.closed = true, this.say({ kind: 'refused', text: 'AppendInvalidTrackStateError: Track is not open' });
+        if (sim.weak === 'after the first' && !p.isOpen) add('refused'), this.closed = performance.now(), this.say({ kind: 'refused', text: 'AppendInvalidTrackStateError: Track is not open' });
         return;
       }
       if (first) first = false, this.say({ kind: 'first' });
-      if (this.closed) return add('left');
-      if (refuses() || !p.isOpen) { add('refused'); if (!p.isOpen) this.closed = true; else if (shown === true) shown = 1, this.say({ kind: 'refused', full: sim.tv.refuse === 'full', text: sim.tv.refuse === 'full' ? 'Error: buffer overflow' : sim.tv.words || 'AppendInvalidVideoParametersError: is unsupported' }); return; }
-      add('frames'); add('kilobytes', 300); if (!sim.tv.black) p.shown++; if (shown) shown = false, this.say({ kind: 'shown' });
+      // A closed track is tried again once per second. It stays one refusal
+      if (this.closed && performance.now() - this.closed < 1000) return add('left');
+      if (p.isOpen && Atomics.load(session, 0) !== track.sessionId) { this.closed = 0; add('refused'); if (!told) told = true, this.say({ kind: 'refused', text: 'AppendIgnoredError: wrong session_id' }); return; }
+      if (refuses() || !p.isOpen) { add(this.closed ? 'left' : 'refused'); this.closed = p.isOpen ? 0 : performance.now(); if (!p.isOpen) return; if (shown === true) shown = 1, this.say({ kind: 'refused', full: sim.tv.refuse === 'full', text: sim.tv.refuse === 'full' ? 'Error: buffer overflow' : sim.tv.words || 'AppendInvalidVideoParametersError: is unsupported' }); return; }
+      this.closed = 0; add('frames'); add('kilobytes', 300); sim.takenAt = performance.now(); if (Play.now && Play.now.stream) set('gaveAt', (sim.takenAt - Play.now.stream.zero) * 100); if (!sim.tv.black) p.shown++; if (shown) shown = false, this.say({ kind: 'shown' });
     });
   }
   // the worker of the loudspeaker test: one loudspeaker after the other, half a second each
@@ -95,14 +103,14 @@ window.Worker = class {
     sim.tests = (sim.tests || 0) + 1;
     this.every(() => { if (sim.tv.dead && !this.told) this.told = true, this.say({ kind: 'refused', what: 'sound', text: 'Ton InvalidStateError: closed' }); if (i < names.length) this.say({ kind: 'speaker', name: names[i++] }); else if (!this.bye) this.bye = true, this.say({ kind: 'end' }); }, 500);
   }
-  audio() {
-    const p = player(); let next = 0, told = false;
+  audio({ session }) {
+    const p = player(), track = p.tracks.find(one => one.kind === 'a'); let next = 0, told = false;
     this.core(SOUND, add => {
       if (sim.deafSound) return; add('wakes', 3); add('packets', 3);
       if (performance.now() < next) return;
-      if (p.isOpen) return add('appends');
+      if (p.isOpen && Atomics.load(session, 1) === track.sessionId) return sim.heardAt = performance.now(), add('appends');
       add('refused'); next = performance.now() + 100;
-      if (!told) told = true, note('sound refused'), this.say({ kind: 'refused', text: 'AppendInvalidTrackStateError: invalid track state' });
+      if (!told) told = true, note('sound refused'), this.say({ kind: 'refused', text: p.isOpen ? 'AppendIgnoredError: wrong session_id' : 'AppendInvalidTrackStateError: invalid track state' });
     });
   }
 };
@@ -112,5 +120,6 @@ document.addEventListener('DOMContentLoaded', () => { const real = Input.prototy
 sim.typed = () => sent.filter(b => b[5] === 0x17).map(b => String.fromCharCode(...b.slice(9))).join('');
 sim.toast = () => (document.querySelector('.toast') || {}).innerText || '';
 sim.notice = () => (document.querySelector('.notice') || {}).innerText || '';
+sim.back = () => { const e = new KeyboardEvent('keydown', { keyCode: 10009, which: 10009, key: 'XF86Back', bubbles: true, cancelable: true }); (document.activeElement || document.body).dispatchEvent(e); };
 sim.focus = () => UI.top && UI.top.focus ? UI.top.focus.innerText.replace(/\s*\n\s*/g, ' | ') : '-';
 sim.screen = () => ({ streaming: document.body.classList.contains('streaming'), now: !!Play.now, top: UI.layers.map(l => l.root.className).join('|'), text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 330) });

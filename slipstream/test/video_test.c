@@ -2,6 +2,7 @@
 // packets, a player that checks every frame, and a clock that only moves when somebody waits.
 // usage: video_test [seed] [frames] [loss per 100000] [burst] [swap per 100000] [mode], or video_test -1 for a few single cases
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,7 @@
 #include "rs.h"
 
 static double T = 1000;               // the clock, ms
+static double vain, cut; static int cuts;  // single cases: a refusal takes so long, and something cuts off a wait after so long, so many times
 static u64 rng = 88172645463325252ull;
 static u32 rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (u32)(rng >> 11); }
 static double uni(void) { return rnd() % 1000000 / 1e6; }
@@ -72,7 +74,7 @@ int net_send_to(int fd, const void* d, int n, int f, const void* a, int l) { (vo
 double now_ms(void) { return T; }
 int net_create(int a, int b, int c) { (void)a; (void)b; (void)c; return 5; } int net_bind(int a, const void* b, int c) { (void)a; (void)b; (void)c; return 0; } int net_connect(int a, const void* b, int c) { (void)a; (void)b; (void)c; return 0; } int net_close(int a) { (void)a; return 0; } int net_set(int a, int b, int c, const void* d, int e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; } int net_get(int a, int b, int c, void* d, int e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; }
 void native_rest(double ms) { T += ms + 0.05; }
-int net_poll(void* f, int c, int ms) { (void)c; struct { int fd; short e, r; }* p = f; double end = T + ms; world(); while (qh == qt && nextFrame < end && (int)frameNo < framesTotal) { T = nextFrame > T ? nextFrame : T; world(); } if (qh != qt && q[qh % QUEUE]->at <= end) { if (q[qh % QUEUE]->at > T) T = q[qh % QUEUE]->at; T += 0.03; p->r = 1; return 1; } T = end; return 0; }
+int net_poll(void* f, int c, int ms) { (void)c; if (cuts && cuts--) return T += cut, -4; struct { int fd; short e, r; }* p = f; double end = T + ms; world(); while (qh == qt && nextFrame < end && (int)frameNo < framesTotal) { T = nextFrame > T ? nextFrame : T; world(); } if (qh != qt && q[qh % QUEUE]->at <= end) { if (q[qh % QUEUE]->at > T) T = q[qh % QUEUE]->at; T += 0.03; p->r = 1; return 1; } T = end; return 0; }
 void event(int k, int a, int b) { if (k == EV_KEY) { keyAsked++; pendingKey = 1; requestAt = T + 3 + 8; } else if (k == EV_LOST) { lostAsked++; if (!settings.canSkip) { pendingKey = 1; requestAt = T + 3 + 8; } else if (askN < 64) asks[askN].at = T + 3 + 8, asks[askN++].from = (u32)a; (void)b; } }
 // Single cases: small frames that carry nothing but their number, and a player that refuses some of them
 static int single, handed; static u32 list[64], missed; static int answers[64];  // answers[n]: with what frame n is refused, and in the tens how often
@@ -101,11 +103,24 @@ static int cases(void) {
   // The track was closed for a moment and opens again, and nobody says so. The PC sends a keyframe only when it is asked
   fresh(0); keyAsked = 0; answers[2] = 10 + CLOSED; whole(1, 2); run(1); T += 17; u32 at = 2;
   for (; at < 400 && figures.frames < 2; at++) whole(at, keyAsked ? 2 : 1), keyAsked = 0, run(1), T += 16.7;
-  if (at > 100) bad = 1, printf("BAD  a track that opens again without a word: no picture for %.0f seconds\n", at / 60.0);
+  if (at > 50) bad = 1, printf("BAD  a track that opens again without a word: no picture for %.0f seconds\n", at / 60.0);
+  // A hand-over in vain stops this thread as long as any other: it counts for the longest one, but not for what a picture costs
+  fresh(0); whole(1, 2); run(1); T += 17; answers[2] = 10 + FULL; vain = 9; whole(2, 1); run(30); vain = 0;
+  if (figures.frames != 2 || figures.appendMaxUs < 9000 || figures.appendUs > 1000) bad = 1, printf("BAD  a refusal that took 9 ms: %u pictures, the longest hand-over %u us, all of them %u us\n", figures.frames, figures.appendMaxUs, figures.appendUs);
+  // Something cuts off a wait: it goes on, but only for what is left. An error that always comes back at once ends it
+  for (int i = 0; i < 2; i++) { const double from = T; cut = i ? 0 : 30, cuts = i ? 1000 : 3; net_wait(5, NET_IN, 100); if (i ? T - from > 1 || cuts < 900 : fabs(T - from - 100) > 1) bad = 1, printf("BAD  a wait of 100 ms, cut off after %.0f ms: %.0f ms\n", cut, T - from); cuts = 0; }
+  // If the player does say it, nobody waits for that second
+  fresh(0); keyAsked = 0; whole(1, 2); run(1); T += 17; shut = 1e9;
+  for (at = 2; at < 40; at++) { if (at == 20) shut = 0, command = 2; whole(at, keyAsked ? 2 : 1), keyAsked = 0, run(1), T += 16.7; }
+  if (figures.frames < 15) bad = 1, printf("BAD  the track is open again, and the player said so: %u pictures of 20\n", figures.frames);
   // If it stays closed for longer, that is one refusal: five seconds of them would tell the page that the TV doesn't like the format
   fresh(0); keyAsked = 0; whole(1, 2); run(1); T += 17; shut = T + 8000;
   for (at = 2; at < 1200 && figures.frames < 2; at++) whole(at, keyAsked ? 2 : 1), keyAsked = 0, run(1), T += 16.7;
   if (figures.refused != 1 || T > shut + 1100) bad = 1, printf("BAD  a track that is closed for 8 s: %u refusals, the picture is back after %.1f s\n", figures.refused, (T - shut + 8000) / 1000);
+  if (figures.asked > 9) bad = 1, printf("BAD  a track that is closed for 8 s: %u requests\n", figures.asked);
+  // The PC may have been told another length than the page knows: then the first packet counts
+  fresh(0); settings.payload = P - 64; start(); for (at = 1; at < 100; at++) whole(at, at == 1 ? 2 : 1), run(1), T += 16.7;
+  if (figures.frames != 99) bad = 1, printf("BAD  packets of another length than announced: %u of 99 pictures\n", figures.frames);
   // One packet of another length between two pictures, as if the next one began
   fresh(0); for (at = 1; at < 100; at++) { if (at == 50) part(at, 0, 3, 1, 100), q[(qt - 1) % QUEUE]->n -= 16, run(1); whole(at, at == 1 ? 2 : 1); run(1); T += 16.7; }
   if (figures.frames != 99) bad = 1, printf("BAD  one packet of another length: %u of 99 pictures\n", figures.frames);
@@ -136,7 +151,7 @@ static int cases(void) {
 int append(const void* data, int n, int key, double pts, double dur) {
   if (single) {
     const u32 f = *(const u32*)data; int* a = &answers[f & 63]; if (n < 5 || n > 3 * P) { printf("BAD  %d bytes handed over\n", n); return GAVE; }
-    if (T < shut) return CLOSED; if (*a / 10) return *a -= 10, *a % 10; if (handed < 64) list[handed++] = f; return GAVE;
+    if (T < shut) return CLOSED; if (*a / 10) return T += vain, *a -= 10, *a % 10; if (handed < 64) list[handed++] = f; return GAVE;
   }
   (void)dur; T += 0.4; static double fullUntil; if (full && rnd() % 50 == 0) fullUntil = T + (rnd() % 4 ? 0.1 : rnd() % 60);
   if (T < fullUntil) return FULL;

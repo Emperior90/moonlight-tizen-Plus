@@ -231,19 +231,20 @@ static void ran_dry(void) {
 static void hand_over(double t) {
   const int n = readyCount / 48 * 48, c = settings.outputs;  // whole milliseconds
   if (!n) return;
-  if (append(ready, n * c * 2, 1, stamp, n / 48)) {
+  const int refused = append(ready, n * c * 2, 1, stamp, n / 48);
+  const double done = now_ms();
+  const u32 us = (u32)((done - t) * 1000);
+  if (us > figures.appendMaxUs) figures.appendMaxUs = us;
+  if (refused) {
     // Try again soon, with a new start
     figures.refused++;
     playing = readyCount = begun = 0;
     retryAt = t + 20;
     return;
   }
-  const double done = now_ms();
   if (begun && seconds > 4 && done > settings.zero + stamp) ran_dry();
-  const u32 us = (u32)((done - t) * 1000);
   figures.appends++;
   figures.appendUs += us;
-  if (us > figures.appendMaxUs) figures.appendMaxUs = us;
   stamp += n / 48;
   readyCount -= n;
   __builtin_memmove(ready, ready + n * c, (size_t)(readyCount * c) * sizeof(short));

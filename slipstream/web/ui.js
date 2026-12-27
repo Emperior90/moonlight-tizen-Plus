@@ -1,6 +1,12 @@
 // What the screens are made of, and the way through them with the remote control, a controller or a keyboard.
 'use strict';
 
+// The browser of the TVs of 2022 doesn't have this one yet
+if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = function (...pieces) {
+  this.textContent = '';
+  this.append(...pieces);
+};
+
 function make(tag, about, ...inside) {
   const element = document.createElement(tag);
   for (const [name, value] of Object.entries(about || {})) {
@@ -124,7 +130,7 @@ const UI = {
   open(root, { back, key, first, closed, remote, ring } = {}) {
     const layer = { root, back, key, closed, remote, ring, focus: null, since: performance.now() };
     this.layers.push(layer);
-    document.body.appendChild(root);
+    document.body.append(root, ...document.querySelectorAll('.toast'));  // a message stays behind it in the page: it steps aside for a menu
     root.querySelectorAll('.slant').forEach(slant);
     this.select(first || this.choices(layer)[0]);
     return layer;
@@ -158,10 +164,11 @@ const UI = {
     const layer = this.top;
     if (!layer) return;
     if (!element || !element.isConnected || element.disabled || !element.offsetWidth) element = this.choices(layer)[0];
-    document.querySelectorAll('.choice.on').forEach(one => one !== element && one.classList.remove('on'));
+    document.querySelectorAll('.on').forEach(one => one !== element && one.classList.remove('on'));
     layer.focus = element || null;
     if (!element) return;
     element.classList.add('on');
+    if (element.tagName === 'INPUT') element.parentNode.classList.add('on');  // what the field stands on
     layer.root.classList.toggle('lead', element.matches('.tile'));
     // A field that gets the focus of the browser opens the keyboard of the TV: that waits until somebody presses it
     if (element.tagName !== 'INPUT') element.focus({ preventScroll: true });

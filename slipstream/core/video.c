@@ -438,9 +438,13 @@ static void complete(Slot* s, double t) {
 static void give(double t) {
   Slot* s = waiting[0];
   int answer = -1;
+  u32 us = 0;
   if (mends(s->kind, broken)) {
     broken = 0;
     answer = append(s->out, (int)s->length, s->key, s->pts, pace.frame);
+    // One in vain stops this thread as well, and meanwhile nobody takes the packets
+    us = (u32)((now_ms() - t) * 1000);
+    if (us > figures.appendMaxUs) figures.appendMaxUs = us;
     if (answer == FULL && t < s->until) {
       s->due = t + 1;
       return;
@@ -449,7 +453,6 @@ static void give(double t) {
   for (int i = 1; i < waitingCount; i++) waiting[i - 1] = waiting[i];
   waitingCount--;
   figures.holdUs += (u32)((t > s->complete ? t - s->complete : 0) * 1000);
-  const u32 us = (u32)((now_ms() - t) * 1000);
   if (answer < 0) {
     figures.left++;
   } else if (answer == GAVE) {
@@ -461,7 +464,6 @@ static void give(double t) {
     if (!figures.frames++) event(EV_SHOWN, 0, 0);
     figures.kilobytes += s->length >> 10;
     figures.appendUs += us;
-    if (us > figures.appendMaxUs) figures.appendMaxUs = us;
   } else {
     // Only a keyframe surely doesn't build on it: one that skips lost frames may still be the answer to an older question
     // A track that is still closed is no new refusal: the page would take the format for wrong
