@@ -1,5 +1,5 @@
 // A PC whose Sunshine has only just begun: the open port answers already, the one with TLS doesn't yet. That says nothing about the
-// pairing. Needs no PC, only the file that pair.js has kept: KEEP=<path> node half.js
+// pairing. Needs no PC, only the file that pair.js has kept: HOST=127.0.0.9 KEEP=<path> node half.js
 'use strict';
 const http = require('http'), fs = require('fs');
 const { host: start } = require('./pair');

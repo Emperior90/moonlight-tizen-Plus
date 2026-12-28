@@ -7,7 +7,8 @@
 // There are two ideas of the place, and the one counts by which the frames arrive more evenly:
 //   the grid   One frame after the other at the rate of the stream. The capture times only say how many steps a frame is after
 //              the one before. They can be off by up to one refresh of the PC's screen if that runs at another rate than the
-//              stream (75, 100, 144, 165 Hz), and by some milliseconds when the PC is busy.
+//              stream (75, 100, 144, 165 Hz), and by some milliseconds when the PC is busy. Sunshine takes the frames by a timer
+//              of its own, and starts it anew after every hole: then all of them are off by the same time until the next hole.
 //   the times  The capture times themselves, for a game that doesn't keep the rate of the stream on a screen that follows it.
 //
 // How long the wait has to be, the last minutes tell and not the last second: while the camera turns, a frame is several times
@@ -36,14 +37,13 @@
 typedef struct {
   double frame;                 // time between two frames of the stream, ms
   double host;                  // capture time of the last frame
-  double taken, apart;          // frames that the PC took, and by how much the capture times ran away from the rate of the stream meanwhile
-  double few, lately;           // the same for the last seconds
   double place[2];              // of the last frame: on the grid, and by the capture times
-  double centre, wide;          // usual distance between the two, and how much it varies
+  double centre;                // usual distance between the two
+  double low, high, room;       // between these it was so far, and so far apart they may be before the PC counts as slower than the stream
   double off[PACE_WINDOW];      // distance between the two, of the last frames
   double late[2][PACE_WINDOW];  // arrival minus place, of the last frames
   uint32_t seen, count;         // frames since the start or the last pause, and since the delay of the network fell
-  int own;                      // 0 = the grid counts, 1 = the capture times count
+  int own, lasts;               // 0 = the grid counts, 1 = the capture times count; looks in a row that spoke for the other one
   double usual, uneven;         // usual arrival, and how much later than that most frames can be
 
   double wait;                  // hand-over time minus place (clock of the TV minus clock of the PC)
@@ -59,6 +59,7 @@ typedef struct {
   double tick, beat;            // of the TV: a moment at which it changed its picture, and the time between two of them
   double tickFirst, ticks;      // the first one we heard of, and how many changes ago that is
   uint32_t ticked, astray;      // how many fitted, and how many in a row didn't
+  double lag, vague;            // by how much they miss it lately, and how unevenly
   int where;                    // 0 = the hand-over follows the PC alone, 1 to 3 = it keeps to the beat, so many quarters of it before the moment of trouble
   double trouble;               // that moment, as time after a tick
   double slot, slotPlace, due;  // the last hand-over that kept to the beat, the place of its frame, and the last one of all as planned
@@ -124,7 +125,9 @@ static void pace_measure(Pace* p) {
   for (int i = 0; i < 2; i++) usual[i] = pace_usual(p->late[i], p->count, &uneven[i]);
   const int before = p->own;
   // The grid is the smoother one, so the capture times have to be clearly better
-  p->own = uneven[1] < (before ? uneven[0] * 0.95 : uneven[0] * 0.75 - 0.5);
+  const int better = uneven[1] < (before ? uneven[0] * 0.95 : uneven[0] * 0.75 - 0.5);
+  p->lasts = better == before ? 0 : p->lasts + 1;
+  if (p->lasts > PACE_WINDOW / 8) p->own = better, p->lasts = 0;  // one look every 8 frames: a jump of the capture times is in the window for so long
   const double by = usual[p->own] - p->usual;
   p->usual += by;
   p->uneven = uneven[p->own];
@@ -217,6 +220,8 @@ static void pace_choose(Pace* p, double now, int late) {
 // The page tells about once per second when the TV changed its picture
 static void pace_tick(Pace* p, double when) {
   const double n = p->ticked ? __builtin_floor((when - p->tick) / p->beat + 0.5) : -1, off = when - p->tick - n * p->beat;
+  p->lag += (pace_limit(off, -p->beat, p->beat) - p->lag) / 8;  // always the same: only the TV has changed its rate
+  p->vague += (pace_limit(__builtin_fabs(off - p->lag), 0, p->beat) - p->vague) / 8;
   if (n < 0 || n > 3600 || p->astray > 3) {
     p->tick = p->tickFirst = when;
     p->beat = p->frame;
@@ -252,7 +257,7 @@ static double pace_keep(Pace* p, double place, double due) {
 static int pace_dropped(Pace* p, uint32_t dropped, double now) {
   double fresh = (double)dropped - p->drops - (p->tardy - p->tardyBefore);
   // What it left out while it started doesn't count, a new player counts from 0, and when nearly everything is left out, the beat isn't the reason
-  if (!p->seconds++ || dropped < p->drops || fresh > 800 / p->frame) fresh = 0;
+  if (p->seconds++ < 5 || dropped < p->drops || fresh > 800 / p->frame) fresh = 0;
   p->drops = dropped;
   p->tardyBefore = p->tardy;
   p->odd = pace_limit(p->odd * 0.93 + fresh, -3, 60);
@@ -278,14 +283,13 @@ static int pace_dropped(Pace* p, uint32_t dropped, double now) {
 
 // A frame arrived. host: its capture time on the PC, now: when it was complete (both ms). Returns when to hand it over.
 static double pace_frame(Pace* p, double host, double now) {
-  // If the screen of the PC runs a little slower than the stream (59.94 Hz), the PC takes its frames at that rate. Faster it never does
-  const double slower = p->apart > 3 + 2 * p->wide ? p->apart / p->taken : 0, frame = p->frame + (slower < 0.005 * p->frame ? slower : 0);
-  const double step = host - p->host, faster = 1 + p->faster;
+  const double frame = p->frame, step = host - p->host, faster = 1 + p->faster;
   p->host = host;
   if (!p->seen || step > 1000) {
     // The first frame, or the PC paused: start anew with this frame
     p->seen = p->count = p->line = 0;
-    p->centre = 0;
+    p->centre = p->low = p->high = 0;
+    p->room = 3;
     p->place[0] = p->place[1] = host;
   } else {
     // A clock that goes back says nothing
@@ -297,19 +301,22 @@ static double pace_frame(Pace* p, double host, double now) {
     while (more && !p->own && now - next - more * frame < p->usual - 0.6 * frame) more--;
     p->place[0] = next + more * frame;
     if (more != stamps) p->place[1] = p->place[0] + p->centre;
-    const double error = step - (1 + more) * p->frame;
-    if (__builtin_fabs(error) < 1.5 * p->frame) {
-      const double counts = pace_limit(error, -1 - 2 * p->wide, 1 + 2 * p->wide);  // a clock that jumps is no other rate
-      p->taken += 1 + more, p->apart += counts, p->few += 1 + more, p->lately += counts;
-    }
-    if (p->few >= 600) {
-      // The last ten seconds say something else than all before: the screen of the PC has another rate now
-      if (__builtin_fabs(p->lately - p->apart / p->taken * p->few) > 3 + 3 * p->wide) p->apart = p->lately, p->taken = p->few;
-      p->few = p->lately = 0;
-    }
   }
   p->off[p->seen++ % PACE_WINDOW] = p->place[1] - p->place[0];
-  if (p->seen <= 8 || !(p->seen & 7)) p->centre = pace_usual(p->off, p->seen, &p->wide);
+  if (p->seen <= 8 || !(p->seen & 7)) {
+    // The distance jumps when the timer of the PC starts anew: the grid stays. When it creeps on and on, the screen of the PC runs a little
+    // slower than the stream (59.94 Hz), the PC takes its frames at that rate, and the grid goes with it. Faster it never does
+    double wide;
+    const double before = p->centre, jump = __builtin_fabs((p->centre = pace_usual(p->off, p->seen, &wide)) - before);
+    if (jump > 0.04 * frame) p->room = pace_limit(p->room + jump, 0, 1.1 * frame);
+    if (p->centre < p->low) p->low = p->centre;
+    if (p->centre > p->high) p->high = p->centre;
+    const double by = p->high - p->low - p->room;
+    if (by > 0 && p->centre == p->high) {
+      for (int i = 0; i < PACE_WINDOW; i++) p->off[i] -= by;
+      p->place[0] += by, p->centre -= by, p->high -= by;
+    }
+  }
 
   // The delay of the network fell by more than two frames: follow at once, or every frame waits for nothing
   const double early = now - p->place[p->own];

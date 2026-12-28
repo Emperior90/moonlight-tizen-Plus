@@ -57,7 +57,7 @@ window.Worker = class {
       : task === 'launch' ? [sim.launchMs, { key: [1], url: 'rtsp://1.2.3.4:48010' }] : task === 'quit' ? [50, true] : task === 'apps' ? [10, pc.apps] : task === 'wake' ? [5, 3] : [5, null]);
     this.queue = this.queue.then(() => new Promise(next => {
       const own = sim.host && sim.host(task, { resume, app, pc, patience }), dead = (own || usual())[2] || task === 'wake';
-      const finish = ([, result, reason, text]) => { if (task === 'launch' && !reason) sim.info.game = app; if (task === 'quit' && !reason) sim.info.game = 0; if (!this.dead) this.onmessage({ data: { id, result, reason, text } }); next(); };
+      const finish = ([, result, reason, text]) => { if (task === 'launch' && !reason && !(resume && sim.info.game)) sim.info.game = app; if (task === 'quit' && !reason) sim.info.game = 0; if (!this.dead) this.onmessage({ data: { id, result, reason, text } }); next(); };
       if (dead) return void setTimeout(() => finish(own || usual()), (own || usual())[0]);
       // The PC does one thing after the other, whichever worker asks. A question for its state waits only so long
       let given = false; const late = task === 'info' ? setTimeout(() => (given = true, finish([0, 0, 'silent', 'busy'])), patience || 4000) : 0;
@@ -97,20 +97,22 @@ window.Worker = class {
       this.closed = 0; add('frames'); add('kilobytes', 300); sim.takenAt = performance.now(); if (Play.now && Play.now.stream) set('gaveAt', (sim.takenAt - Play.now.stream.zero) * 100); if (!sim.tv.black) p.shown++; if (shown) shown = false, this.say({ kind: 'shown' });
     });
   }
-  // the worker of the loudspeaker test: one loudspeaker after the other, half a second each
-  speakers({ channels, rear }) {
-    const names = rear ? ['front', 'behind'] : { 6: ['FL', 'FC', 'FR', 'BR', 'BL', 'LFE'], 8: ['FL', 'FC', 'FR', 'SR', 'BR', 'BL', 'SL', 'LFE'] }[channels]; let i = 0;
+  // the worker of the loudspeaker test: one loudspeaker after the other, half a second each. With `groups` it is the film of „Fernseher prüfen“,
+  // and of the pictures that come at once this TV shows only the newest
+  speakers({ channels, rear, groups }) {
+    if (sim.tv.stuck) return;  // the hand-over never comes back
+    const p = player(), names = groups || (rear ? ['front', 'behind'] : { 6: ['FL', 'FC', 'FR', 'BR', 'BL', 'LFE'], 8: ['FL', 'FC', 'FR', 'SR', 'BR', 'BL', 'SL', 'LFE'] }[channels]); let i = 0;
     sim.tests = (sim.tests || 0) + 1;
-    this.every(() => { if (sim.tv.dead && !this.told) this.told = true, this.say({ kind: 'refused', what: 'sound', text: 'Ton InvalidStateError: closed' }); if (i < names.length) this.say({ kind: 'speaker', name: names[i++] }); else if (!this.bye) this.bye = true, this.say({ kind: 'end' }); }, 500);
+    this.every(() => { if (sim.tv.dead && !this.told) this.told = true, this.say({ kind: 'refused', what: 'sound', text: 'Ton InvalidStateError: closed' }); if (i < names.length) { this.say({ kind: 'speaker', name: names[i++] }); if (groups) { const n = groups[i - 1]; setTimeout(() => { p.shown += n > 1 ? 8 * n : 60; p.dropped = (p.dropped || 0) + (n > 1 ? 8 * n - 8 : 0); }, 200); } } else if (!this.bye) this.bye = true, this.say({ kind: 'end' }); }, 500);
   }
   audio({ session }) {
     const p = player(), track = p.tracks.find(one => one.kind === 'a'); let next = 0, told = false;
     this.core(SOUND, add => {
       if (sim.deafSound) return; add('wakes', 3); add('packets', 3);
       if (performance.now() < next) return;
-      if (p.isOpen && Atomics.load(session, 1) === track.sessionId) return sim.heardAt = performance.now(), add('appends');
+      if (p.isOpen && Atomics.load(session, 1) === track.sessionId && !sim.tv.mute) return sim.heardAt = performance.now(), add('appends');
       add('refused'); next = performance.now() + 100;
-      if (!told) told = true, note('sound refused'), this.say({ kind: 'refused', text: p.isOpen ? 'AppendIgnoredError: wrong session_id' : 'AppendInvalidTrackStateError: invalid track state' });
+      if (!told) told = true, note('sound refused'), this.say({ kind: 'refused', text: sim.tv.mute && p.isOpen ? 'AppendInvalidDataError: not this one' : p.isOpen ? 'AppendIgnoredError: wrong session_id' : 'AppendInvalidTrackStateError: invalid track state' });
     });
   }
 };

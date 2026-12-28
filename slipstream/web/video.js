@@ -51,6 +51,7 @@ serve(imports, async ({ exports, memory }, data) => {
   new Uint8Array(memory.buffer).set(s.ping, at + 36);
   if (s.light) s.light.forEach((v, i) => words.setUint16(at + 56 + 2 * i, v, true));
   words.setFloat64(at + 80, fromPage(data.zero), true);
+  words.setUint32(exports.tvRate.value, s.rate * 1e6, true);
   const result = exports.start();
   if (result < 0) throw new Error(`Kein Netzwerkanschluss für das Bild (${result}, ${numberAt(memory, exports.netError)})`);
   postMessage({ kind: 'running', buffer: memory.buffer, room: numberAt(memory, exports.room),

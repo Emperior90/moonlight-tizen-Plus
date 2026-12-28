@@ -1,7 +1,8 @@
 // A whole stream on the test stand: starts the game on the test PC, runs the workers of the app and shows their figures.
 // node stream.js [seconds] [codec: 0 H.264, 1 HEVC, 2 AV1] [width height fps] [bitrate in kbit/s] [channels]
 // RECORD=file keeps the data (.1 picture, .2 sound), NOTES=file the times of every hand-over, TEN=1 asks for 10 bit and HDR, FULL=1 for the full range,
-// OUTPUTS=2 hides the rear of 6 channels in stereo, QUIT=1 ends the game afterwards, TIMES=n plays n streams after each other in the same memory
+// OUTPUTS=2 hides the rear of 6 channels in stereo, RATE=60 is how often the TV changes its picture, QUIT=1 ends the game afterwards,
+// TIMES=n plays n streams after each other in the same memory
 'use strict';
 const fs = require('fs');
 const stand = require('./stand'), { host, paired } = require('./pair');
@@ -57,7 +58,7 @@ const say = (...what) => console.log(at(), ...what);
       if (m.kind === 'arranged') {
         video.postMessage({
           session, link, zero: zero(), trackId: 1,
-          settings: { ip: pc.ip, port: m.video.port, payload: order.packetSize - 16, codec, fps, canSkip: 0, even: 1, ping: Buffer.from(m.video.ping, 'latin1') },
+          settings: { ip: pc.ip, port: m.video.port, payload: order.packetSize - 16, codec, fps, canSkip: 0, even: 1, rate: +process.env.RATE || 0, ping: Buffer.from(m.video.ping, 'latin1') },
         });
         audio.postMessage({
           session, zero: zero(), trackId: 2,
@@ -97,6 +98,8 @@ const say = (...what) => console.log(at(), ...what);
     Atomics.store(soundWords, soundReady.command / 4, 1);
     await Promise.all([control.until('end'), video.until('end'), audio.until('end')]);
     say('all:', JSON.stringify(figures()), JSON.stringify(soundFigures()));
+    // The TV of this stand never tells its refreshes. After twelve seconds the app counts them itself, at the rate that the menu has measured
+    if (+process.env.RATE && seconds >= 14 && figures().where < 4) say('FAILED: the picture module does not know the rate of the TV');
     [video, audio, control].forEach(worker => worker.terminate());
     state.game = apps[0].id;
     return { video: video.memory, audio: audio.memory, control: control.memory };

@@ -121,9 +121,11 @@ static int cases(void) {
   // The PC may have been told another length than the page knows: then the first packet counts
   fresh(0); settings.payload = P - 64; start(); for (at = 1; at < 100; at++) whole(at, at == 1 ? 2 : 1), run(1), T += 16.7;
   if (figures.frames != 99) bad = 1, printf("BAD  packets of another length than announced: %u of 99 pictures\n", figures.frames);
-  // One packet of another length between two pictures, as if the next one began
-  fresh(0); for (at = 1; at < 100; at++) { if (at == 50) part(at, 0, 3, 1, 100), q[(qt - 1) % QUEUE]->n -= 16, run(1); whole(at, at == 1 ? 2 : 1); run(1); T += 16.7; }
-  if (figures.frames != 99) bad = 1, printf("BAD  one packet of another length: %u of 99 pictures\n", figures.frames);
+  // One packet of another length between two pictures, as if the next one began, once with a number of its own and once with that of the next one
+  for (u32 own = 0; own < 2; own++) {
+    fresh(0); for (at = 1; at < 100; at++) { if (at == 50) part(at, 0, 3, 1, 100), seq -= !own, q[(qt - 1) % QUEUE]->n -= 16, run(1); whole(at, at == 1 ? 2 : 1); run(1); T += 16.7; }
+    if (figures.frames != 99 || figures.missing != own || figures.packets != 297) bad = 1, printf("BAD  one packet of another length: %u of 99 pictures, %u of 297 packets, %u missing\n", figures.frames, figures.packets, figures.missing);
+  }
   fresh(0); part(1, 0, 1, 2, 3); run(3); whole(2, 2); run(3);
   bad |= judge("a frame that claims to have 3 bytes", 1, (u32[]){2});
   fresh(1); for (u32 f = 1; f < 9; f++) { missed = f > 3; if (f != 6) whole(f, f == 1 ? 2 : f == 7 ? 5 : 1); T += 16.7; run(3); } run(8);

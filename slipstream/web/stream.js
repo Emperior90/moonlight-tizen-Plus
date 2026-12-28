@@ -26,9 +26,10 @@ const lightOf = peak => (peak ? [34000, 16000, 13250, 34500, 7500, 3000, 15635, 
 
 class Stream {
   // `modules`: the compiled modules; `ask(task, more)`: the PC worker; `tell(what, more)` hears 'step', 'playing', 'second',
-  // 'gap', 'hidden', 'menu', 'numbers', 'leave' and 'mouse'; `family` is what the PC shall take the controllers for (0 = what they are), `pads` what somebody changed at them
-  constructor({ modules, ask, parent, tell, rumble, family = 0, pads = {} }) {
-    Object.assign(this, { modules, ask, parent, tell, rumble, family, pads });
+  // 'gap', 'hidden', 'menu', 'numbers', 'leave' and 'mouse'; `family` is what the PC shall take the controllers for (0 = what they are), `pads` what somebody changed at them,
+  // `mended`: a new player was already there because of the sound
+  constructor({ modules, ask, parent, tell, rumble, family = 0, pads = {}, mended = false }) {
+    Object.assign(this, { modules, ask, parent, tell, rumble, family, pads, mended });
     this.link = makeLink();
     this.session = new Int32Array(new SharedArrayBuffer(8));
     this.workers = {};
@@ -36,9 +37,10 @@ class Stream {
     this.menuOpen = false;
     this.covered = this.drew = false;   // in the last second the menu was over the picture, the page wrote new figures over it
     this.gap = '';                      // no pictures come at the moment: 'empty' = the PC sends none, 'lost' = nothing comes at all
-    this.seconds = this.asleep = this.refusals = this.waited = 0;
+    this.seconds = this.asleep = this.refusals = this.mute = this.waited = 0;
     this.bright = 0;                    // seconds in HDR
     this.moving = this.still = 0;       // seconds in a row with new pictures on the screen (six are enough), and those without although they were handed over
+    this.tells = 0;                     // seconds in which the TV counted clearly more pictures than it left out
     this.leftOut = 0;                   // pictures, by the TV, as far as the hand-over can be the reason
     this.game = [0, 0, 0, 0, 0];        // seconds with a game on the screen, those with fewer pictures than the stream could carry, the pictures of these, all that were missing at the PC, and seconds with enough pictures that still missed one
     this.jerks = [];                    // the last ones: second and reason. Something that comes every two minutes has another cause than chance
@@ -67,7 +69,7 @@ class Stream {
       if (document.hidden) this.hide();
 
       this.player = new Player(this.parent, this.session, (what, text) => this.fromPlayer(what, text));
-      const format = await this.player.prepare(order.formats, order.outputs).catch(e => this.end(e.message === 'format' ? 'format' : 'player', e.message));
+      const format = await this.player.prepare(order.formats, order.outputs).catch(e => (e.message === 'format' ? this.end('format', this.player.why) : this.end('player', e.message)));
       if (this.over) return this.ended;
       if (order.channels === order.outputs) order.channels = this.player.channels;
       Object.assign(order, format, { hdr: order.hdr && format.tenBit, outputs: this.player.channels });
@@ -140,7 +142,7 @@ class Stream {
       const bytes = text => Array.from(text.slice(0, 16), c => c.charCodeAt(0)), { channels, outputs, codec, fps } = order;
       this.told = order.hdr ? order.light : 0;
       this.work('video', { session: this.session, link: this.link, zero: zero(), trackId: this.player.picture.trackId, settings: {
-        ip: this.pc.ip, port: m.video.port, payload: order.packetSize - 16, codec, fps, canSkip: 0, even: order.even ? 1 : 0, ping: bytes(m.video.ping), light: this.told && lightOf(this.told),
+        ip: this.pc.ip, port: m.video.port, payload: order.packetSize - 16, codec, fps, canSkip: 0, even: order.even ? 1 : 0, rate: App.rate || Store.read('rate', 0), ping: bytes(m.video.ping), light: this.told && lightOf(this.told),
       } });
       this.work('audio', { session: this.session, zero: zero(), trackId: this.player.sound.trackId, settings: {
         ip: this.pc.ip, port: m.audio.port, channels, outputs, ms: order.soundMs, lead: order.lead, hold: order.hold, ping: bytes(m.audio.ping),
@@ -253,12 +255,18 @@ class Stream {
     // The TV took the format, but doesn't take a single picture of it. If its buffer is full, it is the player that hangs
     this.refusals = p.refused && !p.frames && !document.hidden ? this.refusals + 1 : 0;
     if (this.refusals >= 5) return this.end(this.full ? 'player' : 'format', this.refusal);
-    if (p.refused || s.refused) this.player.renumber(this.refusals > 1);
+    // The same for the sound. If it did go before, a new player may get it back, but only once: the game matters more
+    this.mute = s.refused && !s.appends && !document.hidden ? this.mute + 1 : 0;
+    if (p.refused || s.refused) this.player.renumber(this.refusals > 1, this.mute > 1);
     if (!this.playing) return;
     const before = this.tv || tv, dropped = tv.dropped - before.dropped, away = this.isAway(), over = this.covered || away, aside = over || this.drew;
     this.tv = tv;
     this.covered = this.menuOpen;
     this.drew = false;
+    // Some TVs count what they leave out as taken as well. All of them left out? One that has hardly ever counted otherwise says that also of
+    // the pictures that it shows, perhaps a moment later, and then its count only tells that they go on
+    const taken = tv.taken - before.taken, vain = dropped > 0 && (!taken || dropped >= (this.tells < 6 ? 0.9 : 1) * taken && taken + dropped > 1.5 * p.frames);
+    if (taken > 1.5 * dropped) this.tells++;
     // Too many left out: the hand-over looks for a better moment (core/pace.h). But not if the menu, another app or new figures over the
     // picture are the reason
     if (!aside) this.leftOut += Math.max(0, dropped);
@@ -275,10 +283,10 @@ class Stream {
     if (this.hdr) this.bright++;
     if (++this.seconds <= 10) this.early = tv.dropped;  // while it starts, the TV leaves some out, and that says nothing about the game
     else {
-      if (away) this.early += Math.max(0, dropped);  // nor does the new start after a look into another app
+      if (over) this.early += Math.max(0, dropped);  // nor does what the menu costs, or the new start after a look into another app
       // What the eye may have noticed just now, and where it came from: the menu over the game tells it. What is left out until the next full
       // picture belongs to the one that got lost before
-      const out = over ? 0 : dropped;
+      const out = over || vain && this.tells < 6 ? 0 : dropped;
       const why = p.lost ? 'V' : p.skipped + hops ? 'P' : out > 0 && p.late ? 'S' : out > 0 || p.refused && !over ? 'F' : '';
       // While its thread stands still, nobody takes the packets. For too long, and it was the TV that lost them and not the Wi-Fi
       const stood = why === 'V' ? Math.round(Math.max(p.appendMaxUs, p.sleptMaxUs) / 1000) : '';
@@ -305,13 +313,18 @@ class Stream {
     // A worker of the TV that stands still can't be woken up, only replaced
     this.asleep = document.hidden || s.wakes ? 0 : this.asleep + 1;
     if (this.asleep >= 4) return this.end('player', 'Der Ton blieb stehen');
+    if (this.mute >= 5 && this.sound.sum.appends && !this.mended) return this.end('player', 'Der Fernseher nahm keinen Ton mehr an', 'mute');
     // The player takes pictures and shows none. Only a TV that has counted in six seconds in a row before can tell that. Seconds with few
     // pictures say nothing, nor do those in which it refuses to count, or just begins anew behind another app. But if its track counts as
-    // closed and takes pictures all the same, few are enough, and so is a TV that has counted at all
+    // closed and takes pictures all the same, few are enough, and so is a TV that has counted at all. A second in which it left out everything
+    // is one without a picture as well. But only half as much, for the TV may do that for a moment when it changes its mode. And under the
+    // menu it says nothing at all, neither for the picture nor against it
     const flows = p.frames > (this.shut ? 0 : this.order.fps / 2);
-    if (tv.taken > before.taken) this.moving++, this.still = 0;
-    else if (this.moving < 6 && !(this.shut && tv.taken)) this.moving = 0;
-    else if (flows && !away && !tv.blind) this.still++;
+    if (taken > 0 && (!vain || this.tells < 6)) this.moving++, this.still = 0;
+    else if (!vain || !over) {
+      if (this.moving < 6 && !(this.shut && tv.shown)) this.moving = 0;
+      else if (flows && !away && !tv.blind) this.still += vain ? 0.5 : 1;
+    }
     if (this.still >= 4) this.end('player', 'Das Bild blieb stehen');
   }
 
@@ -380,6 +393,7 @@ class Stream {
   show() {
     clearTimeout(this.away);
     this.backAt = performance.now();
+    this.still = 0;  // the player begins anew: what stood before that says nothing any more
     Log.say(`Wieder da nach ${comma((Date.now() - this.hiddenAt) / 1000)} s, davon ${this.ticks} s wach`);
     // The TV may have put the whole page to sleep, and then only the clock knows how long
     if (Date.now() - this.hiddenAt > HIDDEN_FOR) return this.end('hidden', 'for too long');

@@ -157,7 +157,7 @@ async function glance(host, port = 47989, patience = 1000, again = true) {
   try {
     const xml = new DOMParser().parseFromString(await (await get('cors')).text(), 'text/xml');
     const field = name => (xml.querySelector('root > ' + name) || {}).textContent || '';
-    unread = false;
+    unread = unread && !field('uniqueid');  // the page of a printer or a router says nothing about PCs
     const ip = isNumber(host) ? host : field('LocalIP');
     if (!field('uniqueid') || !isNumber(ip) || ip.startsWith('127.') && ip !== host) return null;  // over IPv6 the PC doesn't tell a usable one
     return Object.assign({ ip, id: field('uniqueid'), name: field('hostname'), http: port, https: +field('HttpsPort') || port - 5 }, ip !== host && { host });

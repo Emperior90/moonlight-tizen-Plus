@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <node_api.h>
 #include <poll.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -66,7 +67,12 @@ static int patient(struct pollfd* fds, nfds_t count, int timeoutMs) {
   }
 }
 F(f_poll, 3, patient(at(a[0], 8 * a[1]), (nfds_t)a[1], a[2]))
-F(f_set, 5, setsockopt(a[0], a[1], a[2], at(a[3], a[4]), (socklen_t)a[4]))
+// The TV has 32 bits, so its time limit is two numbers of 4 bytes. TV_LIMIT=no: it refuses them
+static long set_limit(const int* two, int fd, int option) {
+  const struct timeval limit = {two[0], two[1]};
+  return getenv("TV_LIMIT") ? (errno = EINVAL, -1) : setsockopt(fd, SOL_SOCKET, option, &limit, sizeof limit);
+}
+F(f_set, 5, a[1] == 1 && (a[2] == 20 || a[2] == 21) && a[4] == 8 ? set_limit(at(a[3], 8), a[0], a[2]) : setsockopt(a[0], a[1], a[2], at(a[3], a[4]), (socklen_t)a[4]))
 static napi_value f_get(napi_env env, napi_callback_info info) {
   int32_t a[5];
   take(env, info, a, 5);

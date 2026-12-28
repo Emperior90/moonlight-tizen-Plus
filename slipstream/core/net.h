@@ -91,34 +91,37 @@ EXPORT int netWaits;  // 1 = this TV only connects with a socket that waits
 
 // A connection. Returns the socket, or a negative number: -1 no socket, -2 refused, -3 nobody answers
 static inline int net_tcp(uint32_t ip, int port, int timeoutMs) {
-  static int works;  // it connected with a socket that doesn't wait
+  static int works, waited;  // it connected with a socket that doesn't wait; how often only the other one did
+  const double start = now_ms();
   netError = 0;
-  for (;; netWaits = 1) {
-    const int waits = netWaits, fd = net_create(2, NET_TCP | (waits ? 0 : NET_NONBLOCK), 0);
-    if (net_failed(fd)) return -1;
+  for (int first = -1;; netWaits = 1) {  // first: what the way without waiting said, if both get a try
+    const int waits = netWaits, gone = (int)(now_ms() - start), left = timeoutMs - gone;
+    if (left < 1) return netWaits = 0, -3;  // the TV let this thread sleep meanwhile, and a limit of nothing would be none at all
+    const int fd = net_create(2, NET_TCP | (waits ? 0 : NET_NONBLOCK), 0);
+    if (net_failed(fd)) return netWaits = 0, first;  // no such socket. Next time the one that doesn't wait: the stream needs that kind anyway
     const Address to = net_address(ip, port);
-    const Time limit = {timeoutMs / 1000, timeoutMs % 1000 * 1000};
+    const Time limit = {left / 1000, left % 1000 * 1000};
     const int one = 1;
     net_set(fd, 6, 1, &one, 4);  // send small pieces at once
     // The two systems ask each other whether they are still there: a connection that died without a word ends after about 15 s,
     // however long the PC may take for its answer
     static const int alive[][3] = {{1, 9, 1}, {6, 4, 5}, {6, 5, 2}, {6, 6, 5}, {6, 18, 15000}};
     for (int i = 0; i < 5; i++) net_set(fd, alive[i][0], alive[i][1], &alive[i][2], 4);
-    if (waits) net_set(fd, 1, 21, &limit, sizeof limit), net_set(fd, 1, 20, &limit, sizeof limit);
-    const double start = now_ms();
+    if (waits) net_set(fd, 1, 20, &limit, sizeof limit);
+    // Without a limit a PC that is off would stop this worker for two minutes: that is no way to find out
+    if (waits && net_failed(net_set(fd, 1, 21, &limit, sizeof limit)) && gone > 200) return net_close(fd), netWaits = 0, -3;
     int error = 0;
-    if (!net_failed(net_connect(fd, &to, sizeof to)) && waits) return fd;
+    // Once can be chance: the PC may have woken up in between. The second time it is the TV
+    if (!net_failed(net_connect(fd, &to, sizeof to)) && waits) return netWaits = ++waited > 1, fd;
     // Usually the connection is only on its way now. A failure shows as "closed" or as an error of the socket.
-    const int what = waits ? 0 : net_wait(fd, NET_OUT, timeoutMs);
+    const int what = waits ? 0 : net_wait(fd, NET_OUT, works ? left : left / 2);
     if (what & NET_OUT && !(what & (NET_ERROR | NET_CLOSED)) && net_get(fd, 1, 4, &error, 4) >= 0 && !error) return works = 1, fd;
     if (what && !error) net_get(fd, 1, 4, &error, 4);
     if (error) netError = -error;
     net_close(fd);
-    const double t = now_ms() - start;
-    // As long as none ever worked, a quick refusal can also mean that the TV can't connect this way
-    if (!waits && !works && t < 200 && t < timeoutMs) continue;
-    netWaits = 0;
-    return t >= timeoutMs - 1 || net_nowhere(-netError) ? -3 : -2;
+    first = now_ms() - start >= (waits || works ? timeoutMs : timeoutMs / 2) - 1 || net_nowhere(-netError) ? -3 : -2;
+    // As long as none ever worked, this can also mean that the TV can't connect this way. Then the other one gets half of the time
+    if (waits || works) return netWaits = 0, first;
   }
 }
 

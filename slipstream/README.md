@@ -38,7 +38,7 @@ icon.png   drawn from icon.svg
 | sound | `audio.js` | `audio.wasm` | packets → repair → Opus → even lead → player |
 | connection | `control.js` | `control.wasm` | arranges the stream (RTSP), then carries input and messages (ENet, encrypted) |
 | PC | `host.js` | `host.wasm` | HTTP and HTTPS with the PC, pairing, waking. Sleeps while there is nothing to ask |
-| loudspeakers | `speakers.js` | – | noise for the test of the loudspeakers |
+| tests of the TV | `speakers.js` | – | noise for the test of the loudspeakers, black pictures for „Fernseher prüfen“ |
 
 `video-plain.wasm` is the picture module without vector instructions, for a TV that has none.
 
@@ -73,20 +73,32 @@ its own. The clocks of PC and TV drift apart by up to some milliseconds per minu
 the line through all arrivals shows how much, and the grid runs at the speed of the TV. Three things must not be learned. The
 clock of the PC can stand anywhere when a stream begins, because Sunshine counts from the start of the oldest session that it
 still keeps: so the first 16 frames only tell what is usual. One that comes late then says nothing about the network. And a
-capture time that jumps is no other rate of the PC's screen; only when ten seconds say something else than all before, the rate is
-counted anew.
+capture time that jumps is no other rate of the PC's screen: Sunshine takes the pictures by a timer of its own and starts it anew
+after every hole, so from then on all of them are off by the same time until the next one. The grid stays where it is, and only
+goes along when that distance creeps on and on, like with a screen of 59.94 Hz.
 
-The TV counts the pictures that it leaves out. When they show that the hand-over falls on the moment at which the TV changes its
-picture, it keeps to the beat of the TV from then on, away from that moment; the page tells the module once per second when the last
-refresh was (some milliseconds of error do no harm). That costs up to one refresh more. Pictures that the TV had to leave out because
-frames came too late and close together don't count for that. Those left out under the menu, behind another app or right after new
-figures were written over the picture stay with the page: one per second is enough to make every place look bad, for the rest of the
-game. All this rests on the idea that the TV shows the newest frame at each refresh, which is not proven for a TV. A change of the
-pacer has to be judged over many evenings, with clocks that drift in both directions: one evening alone can mislead.
+The TV counts the pictures that it leaves out. When they show that the hand-over falls on the moment at which the TV changes
+its picture, it keeps to the beat of the TV from then on, away from that moment; the page tells the module once per second when
+the last refresh was (some milliseconds of error do no harm). If the TV has told nothing yet, or tells nonsense, for twelve
+seconds, our own clock counts the beat, at the rate that the page has measured in the menu, until the reports make sense again:
+only the distance has to be right, the place in it is found by trying. If it falls silent later on, the beat that it has told
+goes on. Nonsense are times that scatter. If they all miss the beat by the same, the TV has only changed its rate, and then
+nobody knows better than its reports. The page lays a line through the refreshes of five seconds (`pictureRate()`), which is
+right to about 20 millionths. With 60 there would be more than twice as many jerks (simulated). All that costs up to one
+refresh more. Pictures that the TV had to leave out because frames came too late and close together don't count for that. Those
+left out under the menu, behind another app or right after new figures were written over the picture stay with the page: one
+per second is enough to make every place look bad, for the rest of the game. All this rests on the idea that the TV shows the
+newest frame at each refresh, which is not proven for a TV. A change of the pacer has to be judged over many evenings, with
+clocks that drift in both directions: one evening alone can mislead.
 
 The log of the app has the figures that can prove it, after every game: how many pictures are inside the TV on average, for each
 millisecond since the last hand-over (their mean times the length of a frame is the time that a picture needs in there), and in which
 eighth between two refreshes the hand-over fell when the TV left pictures out. With the idea above, all of them are in one eighth.
+„Fernseher prüfen“ needs no PC for a first answer: it plays 60 black pictures one after the other, then eight times three and eight
+times eight at once, and says how many of them the TV counted, left out and showed. So one photo tells whether its player works at
+all, and how many pictures it lets wait for their turn: of the 24 that come in threes, one that shows only the newest shows 8 to 14,
+one that lets one wait about 16, one that lets two wait all of them. If the eights say something else, the decoder is slow, and
+neither counts.
 
 Not every jerk comes from the stream. The capture times also tell how many pictures the game made per second, and how often the PC had
 no new one when its screen changed (`hops`: a game without V-Sync has a clock of its own). The words after a game name the cause, and the
@@ -110,20 +122,28 @@ loss.
 
 Once per second the page compares the figures of the modules with those of the player, because a TV doesn't always say what became
 of a stream. A player that takes pictures and counts none for four seconds is replaced, but only on a TV that has counted them for
-six seconds in a row before: one that never counts, or only now and then, would be blamed for nothing. A track that closes gets four
-seconds to open again; if it takes pictures by then, the TV only forgot to say so, but then a few that nobody counts are enough for a
-new player. After every refusal the numbers of the tracks are read again, because a track refuses everything that has an old one.
-A smaller number than the one in use only counts after two seconds without a picture: a track may show its old one a little longer.
-While a stream runs, its format is only given up after five seconds in which the TV refused every picture: a full or a closed track
-says nothing about the format. Fifteen seconds without a picture, or in which the TV refuses one for every five that it takes, end
-every stream. The game never ends with it: the page starts the next stream by itself, but not more than five times in a row.
+six seconds in a row before: one that never counts, or only now and then, would be blamed for nothing. A second in which it counts
+all of them as left out is one without a picture as well, but only counts half: a TV may do that when it changes its mode. Under
+the menu over the game such a second says nothing at all, and from a TV that has hardly ever counted otherwise it only says that
+the pictures go on: that one calls all of them left out, also those that it shows. After a visit to another app the count begins
+at 0. A track that closes gets four seconds to open again; if it takes pictures by then, the TV only forgot to say so, but then a
+few that nobody counts are enough for a new player. After every refusal the numbers of the tracks are read again, because a track
+refuses everything that has an old one. A smaller number than the one in use only counts after two seconds without a picture, or
+without sound for that of the sound: a track may show its old one a little longer. The page knows two numbers, that of the event
+and that of the track: if one is refused, the other gets its turn. If the TV takes no more sound for five seconds although it had
+taken some, a new player gets one try per game, and then words on the screen say what may help. While a stream runs, its format is
+only given up after five seconds in which the TV refused every picture: a full or a closed track says nothing about the format,
+and pictures that it "ignores" because of the number of the track get a new player with the same format once. Fifteen seconds
+without a picture, or in which the TV refuses one for every five that it takes, end every stream. The game never ends with it: the
+page starts the next stream by itself, but not more than five times in a row.
 
 ### The way of the buttons (`web/input.js`, `web/pads.js`)
 
 The page reads the controllers every 8 ms and sends only what has changed. More often would cost: while a button is held, each look
 wakes three more threads of the browser. What somebody changed at a controller lies in
 the settings under the name that the browser gives it. `adjusted()` applies it at the last moment, on the way to the game. The menus,
-the combinations and the controller as a mouse always see the buttons as they are, so nobody can lock themselves out.
+the combinations and the controller as a mouse always see the buttons as they are, so nobody can lock themselves out. The buttons of a
+combination that leaves the stream or shows the figures belong to the app until they are let go: the game never hears of them.
 
 The connection also notes how much of it the PC has confirmed (`THERE` in `link.js`). The command to switch off waits for that at every
 step: otherwise it could get lost with the network, and the PC would stay on all night.
@@ -139,12 +159,19 @@ the home network looks for a PC that calls itself so in Sunshine. The PC then sa
 that one. When the PC doesn't answer there any more, or something else refuses there, the name is asked again, and then the network
 is searched: a PC that was off for long is the one that gets a new address. A PC that is only reachable over IPv6 can't be used.
 
+A PC on which Sunshine was set up anew has another number than before, so it is another PC to the app. When it tells its network card
+after the pairing, and one that the app knows has the same, its favourites and times of play come along. The old one stays in the
+list: there may be two systems on this PC.
+
 ### The sockets
 
 The TV offers sockets twice: as functions that a module can call directly, and as objects for scripts. `tv.js` tries both with a
 packet to itself and gives the module the one that works. A worker that isn't ready after four seconds hangs in one of these
-functions: another one takes its place and tries the other way first (`Helper` in `pc.js`). The names of these functions are the
-ones that Samsung's open compiler library uses. Samsung documents only the C++ headers above it, so a firmware could change them.
+functions: another one takes its place and tries the other way first (`Helper` in `pc.js`). Connecting has two ways as well: with a
+socket that doesn't wait and is asked when it is ready, or with one that waits. Nobody knows whether this TV ever says "ready", and
+if it didn't, no PC would ever answer. So each gets half of the time until the first one has worked, or the second one twice, for
+once can be chance (`net_tcp()` in `core/net.h`). The names of these functions are the ones that Samsung's open compiler library
+uses. Samsung documents only the C++ headers above it, so a firmware could change them.
 
 ### The look (`web/style.css`)
 
@@ -187,7 +214,8 @@ Each of these cost somebody a long search, here or in another client.
    start waits (`heldUntil`). That also counts for a start that somebody has left: its worker stays until the answer comes, and
    another one does the rest (`leaveStart()` in `pc.js`). Until then the PC is busy and not asleep.
 4. **`ANNOUNCE` is never sent twice.** Everything before it may be repeated.
-5. **An interruption never ends the game.** `/cancel` only when somebody wants to quit.
+5. **An interruption never ends the game, and coming back never switches the PC on.** `/cancel` only when somebody wants to quit, and a
+   signal to wake up only after a press, but not after one that is to switch the PC off (`reach()` in `play.js`).
 6. After every opening of the player, a new session number or a refused picture, **the next picture must be a complete one**.
 7. **Nothing lies over the picture** during a stream, or the TV has to mix it in for every frame. Menus are taken out completely.
 8. The TV only shows a new picture when the page has nothing else to do: nothing on the page may take longer than about 2 ms
@@ -195,7 +223,8 @@ Each of these cost somebody a long search, here or in another client.
 9. **`Gamepad.timestamp` means nothing on the TV**, and it can list controllers that don't exist. Only one that moved counts.
 10. The TV writes `localStorage` whenever it likes and kills an app that is left. So every value has a second copy
     (`Store` in `store.js`). What the last run left is read after `Store.repair()`, and its log isn't written over before.
-11. "No sound comes" never ends a stream. "No answer to our packets" does, but not before the PC was asked over HTTPS.
+11. "No sound comes" never ends a stream. "No answer to our packets" does, but not before the PC was asked over HTTPS. A TV that takes
+    no more sound gets a new player, but only one.
 12. **Every HTTPS request says at once that nothing more follows.** Sunshine answers them one after the other and waits for this
     word without a limit. A TV that puts the app to sleep in the middle would make the PC deaf for every other device. A PC that
     hangs up because of it is asked again without the word (`http()` in `host.js`).
@@ -230,6 +259,7 @@ gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/silence_test test/silence_test.c -
 /tmp/silence_test 1
 gcc -O2 -o /tmp/pace_test test/pace_test.c -lm && /tmp/pace_test   # how even the motion is
 gcc -O2 -DNATIVE -w -o /tmp/evening_test test/evening_test.c -lm && /tmp/evening_test   # the same through the whole picture module
+gcc -O2 -DNATIVE -w -ffunction-sections -Wl,--gc-sections -o /tmp/net_test test/net_test.c && /tmp/net_test   # how a connection begins
 node test/input_test.js
 export NODE_PATH=../tests/node_modules CHROME=/path/to/chrome   # from Chromium 85 on, best one of the age of the TV's
 node test/page/cases.js                  # the page with a made-up TV and PC
@@ -238,9 +268,11 @@ node test/page/random/later.js 1 100     # what the app says in the minutes afte
 ```
 
 `test/stand` runs the real worker scripts and modules on threads of Node with real sockets, against a PC with Sunshine:
-`pair.js` pairs and reads the games, `stream.js` plays and shows the figures, `input.js` compares what Sunshine says it got. `ways.js`
-and `half.js` need no PC, `half.js` only the file that `pair.js` has kept: they show what the app does on a TV that refuses some of its
-network functions, and what it says while Sunshine is still starting. Their first lines name their options.
+`pair.js` pairs and reads the games, `stream.js` plays and shows the figures, `input.js` compares what Sunshine says it got.
+`ways.js`, `tcp.js` and `half.js` need no PC, `half.js` only the file that `pair.js` has kept: they show what the app does on a
+TV that refuses some of its network functions or never says that a connection is ready, and what it says while Sunshine is
+still starting. `workers.js` needs no PC either: it shows what the page tests can't, because they put made-up workers in the
+place of the real ones. The first lines say how to start each of them; `tcp.js` needs Python 3 as well.
 
 ## Licences and rights
 

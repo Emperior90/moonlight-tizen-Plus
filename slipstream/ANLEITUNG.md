@@ -11,12 +11,13 @@ werden muss. Er steht unten in Abschnitt 7.
 1. Ist Moonlight Plus schon auf dem Fernseher, ist der Entwicklermodus an. Sonst: Apps → App-Einstellungen öffnen, auf der
    Fernbedienung 1 2 3 4 5 drücken (die Zahlen zeigt die Taste 123), den Entwicklermodus einschalten und die Adresse deines PCs
    eintragen. Danach die Einschalttaste halten, bis der Fernseher neu startet. Kurz drücken reicht nicht.
-2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.2.wgt` wählen („Install a file…“ oder „Custom WGT File“) und installieren.
+2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.3.wgt` wählen und installieren. Der Knopf heißt „Eine Datei installieren…“, auf
+   Englisch „Install a file…“ und in älteren Fassungen „Custom WGT File“.
 3. Hast du die App schon unter ihrem ersten Namen „Mondschein“ installiert, lösche diese am Fernseher. Für ihn sind das zwei
    verschiedene Apps. Kopple den PC in Slipstream neu.
 
-**Update:** Nimm „Install over installed version“, dann bleiben Einstellungen und Kopplung. Fragt das Programm, ob es die
-installierte App entfernen darf, sag erst Nein: Dabei gehen beide verloren.
+**Update:** Nimm „Über installierte Version installieren“ (englisch „Install over installed version“), dann bleiben Einstellungen
+und Kopplung. Fragt das Programm, ob es die installierte App entfernen darf, sag erst Nein: Dabei gehen beide verloren.
 
 **Öffnet sich die App nach einem Update des Fernsehers nicht mehr,** ist vielleicht der Entwicklermodus aus. Schalte ihn wie in
 Schritt 1 wieder ein, und installiere die App noch einmal darüber.
@@ -35,23 +36,15 @@ Schritt 1 wieder ein, und installiere die App noch einmal darüber.
    Kabel und WLAN verbunden: Nimm die Adresse des Kabels. Du findest sie in Windows unter Netzwerk und Internet → Ethernet.
 2. Sie zeigt vier Zahlen. Öffne am PC `https://localhost:47990`, klicke auf „PIN“, tippe sie ein und gib dem Fernseher einen Namen.
    Stehen dort mehrere Anfragen zur Auswahl, nimm die unterste.
-3. Wähle mit links und rechts ein Spiel und drücke OK. Mit runter kommst du zu „Favorit“, zum PC, zum Ausschalten und zu den
-   Einstellungen.
+3. Wähle mit links und rechts ein Spiel und drücke OK. Mit runter kommst du zu „PC ausschalten“, zu den Einstellungen und zu
+   „Favorit“.
 
 Danach merkt sich die App den PC. Ist er aus, weckt sie ihn. Dafür muss am PC Wake-on-LAN an sein. Gibt ihm der Router eine neue
 Adresse, findet sie ihn wieder.
 
-**Will Windows nach dem Einschalten eine PIN?** Vorher kann Sunshine kein Spiel starten. Die App bietet dann „Zum Desktop“ an, und dort
-meldest du dich vom Sofa aus an: Menü (SELECT + START eine Sekunde) → „Tasten senden“ → Enter, danach Menü → „Text eingeben“ → PIN →
-„Senden und Enter“. Danach verlässt du den Stream und startest das Spiel.
-
-Lässt sich auch der Desktop nicht starten, gehört in Sunshine ein Befehl zu ihm, zum Beispiel für den Bildschirm. Den kann der PC erst
-nach der Anmeldung ausführen. Lege dir dann in Sunshine unter „Anwendungen“ einen zweiten Eintrag an, zum Beispiel „Anmelden“: Schalte
-bei ihm „Globale Vorbereitungsbefehle“ aus und lass alle Befehle leer. Den startest du zum Anmelden statt des Desktops.
-
 ## 3. Spiele ordnen
 
-- **Favorit:** Spiel wählen, runter, „Favorit“ drücken. Favoriten tragen einen Stern und stehen vorn.
+- **Favorit:** Spiel wählen, runter, dann rechts auf „Favorit“ drücken. Favoriten tragen einen Stern und stehen vorn.
 - **Ausblenden:** Einstellungen → Spiele → das Spiel wählen → „Ausgeblendet“. Dort holst du es auch zurück. Solange es am PC läuft,
   siehst du es trotzdem.
 - **Reihenfolge:** an derselben Stelle. Zuletzt gespielte zuerst, von A bis Z oder wie in Sunshine.
@@ -70,9 +63,10 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
   Bildfrequenz“). Mehr Bilder schickt der PC nicht, sie kosten nur Strom.
 - **Ruckelt es?** Einzelne kleine Ruckler sind normal. Öffne gleich danach das Menü: Oben steht eine halbe Minute lang, woher der
   letzte kam. Fehlt diese Zeile, hat die App keinen bemerkt. Nach dem Spiel sagt sie, woran es meistens lag.
-  - **„Bild fehlte schon am PC“:** Schalte im Spiel **V-Sync** ein, dann richtet es sich nach dem Bildschirm des PCs. Schafft es die
-    60 Bilder trotzdem nicht ganz, helfen weniger Details oder DLSS „Performance“. Reagiert das Spiel mit V-Sync spürbar träger,
-    schalte es wieder aus.
+  - **„Bild fehlte schon am PC“:** Bei 60 Hz am PC laufen Spiel und Bildschirm oft nebeneinander her, und dann fällt immer wieder ein
+    Bild aus. Stelle den Bildschirm am PC auf **120 Hz** und lass das Spiel auf 60 Bilder begrenzt. Ohne diese Grenze arbeitet der PC
+    doppelt so viel. Stellt ein Skript bei jedem Start 60 Hz ein, ändere es dort. Geht das nicht, schalte im Spiel **V-Sync** ein, und
+    wieder aus, wenn es damit träge wird oder langsamer läuft. Hilft beides nicht, nimm weniger Details oder DLSS „Performance“.
   - **„Bild ging unterwegs verloren“** oder **„Bild kam zu spät an“:** Meist war das WLAN kurz gestört. Passiert das oft und
     hilft eine kleinere Datenmenge, bietet dir die App sie nach dem Spiel an.
   - **„Fernseher ließ ein Bild aus“:** Meist kannst du dagegen nichts einstellen. Sind die „Zahlen im Bild“ an, schalte sie aus. Kommt
@@ -80,7 +74,8 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
   - **Gegenprobe:** Starte den Desktop und öffne am PC im Browser `testufo.com` im Vollbild. Gleitet die Figur dort eine Minute lang
     gleichmäßig, liegt es am Spiel und nicht am Stream.
 - **Reagiert ein Spiel träge?** Damit es nicht ruckelt, hält die App jedes Bild kurz zurück, meist 10 bis 20 Tausendstel Sekunden.
-  Stört dich das, schalte unter Einstellungen → Erweitert „Bilder in gleichem Abstand ausgeben“ aus. Dann ruckelt es aber deutlich öfter.
+  Stört dich das, schalte unter Einstellungen → Erweitert „Bilder in gleichem Abstand ausgeben“ aus. Auf manchen Fernsehern
+  ruckelt es dann ständig. In dem Fall schaltest du es gleich wieder ein.
 - **90 oder 120 Bilder:** Vermutlich zeigt der Fernseher aus einer App nur 60 verschiedene Bilder pro Sekunde, sicher ist das
   nicht. Zum Ausprobieren muss auch der Bildschirm am PC auf 120 Hz stehen. Danach steht unter Einstellungen → „Letztes Spiel“, wie
   viele Bilder der Fernseher ausgelassen hat. Ist es etwa die Hälfte, bleib bei 60, das spart dem PC Arbeit. Bei 90 ruckelt es immer
@@ -156,10 +151,17 @@ bleiben die hinteren bei Stereo still.
   er doch anbleiben, schließe am PC das schwarze Fenster.
 - **„Spiel beenden“** schließt nur, was Sunshine selbst gestartet hat. Ein Spiel, das du über Steam oder auf dem Desktop geöffnet hast,
   läuft am PC weiter. Beende es darum vorher im Spiel selbst.
+- **Besser trägst du in Sunshine gleich die Datei des Spiels ein:** Starte das Spiel wie immer, klicke es im Task-Manager mit der
+  rechten Maustaste an und wähle „Dateipfad öffnen“. Klicke die Datei dort genauso an und wähle „Als Pfad kopieren“. Lege dann in
+  Sunshine unter „Anwendungen“ einen neuen Eintrag an, und füge den Pfad mit seinen Anführungszeichen bei „Befehl“ ein. Stehen
+  beim alten Eintrag „Befehlsvorbereitungen“, übernimm sie. Über den neuen Eintrag schließt die App das Spiel wirklich, und
+  beendest du es im Spiel, kommt die Startseite von allein. Erfolge und Spielstände aus der Cloud des Shops können dabei fehlen.
+  Startet das Spiel so nicht, bleib beim alten.
 - **Schaltest du nur den Fernseher aus**, läuft das Spiel am PC mit voller Last weiter. Schalte darum am Ende des Abends zuerst über
   das Menü den PC aus und dann den Fernseher.
 - Reißt das WLAN kurz ab, verbindet sich die App von selbst wieder.
-- Gehst du kurz zu einer anderen App, bringt dich Slipstream danach zurück ins Spiel.
+- Gehst du kurz zu einer anderen App, bringt dich Slipstream danach zurück ins Spiel. Ist der PC inzwischen aus, fragt es, bevor es
+  ihn weckt.
 
 **Den Controller anpassen:** Einstellungen → Steuerung, dann in der Liste auf deinen Controller drücken. In seiner Zeile siehst du
 auch, welche Taste gerade ankommt.
@@ -174,13 +176,15 @@ Das gilt nur in Spielen. In den Menüs und bei den Tastenkürzeln oben bleibt al
 ## 7. Der erste Test
 
 Bitte in dieser Reihenfolge. Bei einem Fehler hilft mir ein Foto von **Einstellungen → Diagnose → Protokoll zeigen**. Mit hoch und
-runter blätterst du darin. Klappt schon das Koppeln nicht, führt auf der ersten Seite der Knopf **Diagnose** dorthin.
+runter blätterst du darin, und nach einem Spiel braucht es meistens zwei Fotos. Klappt schon das Koppeln nicht, führt auf der ersten
+Seite der Knopf **Diagnose** dorthin. Installieren, Koppeln und Schritt 1 gehen auch schon an einem Tag vorher.
 
 1. **Einstellungen → Diagnose → „Fernseher prüfen“.** Drück vorher eine Taste am Controller. Warte, bis „Fertig“ dasteht, und
    fotografiere das Ergebnis.
 2. **Fünf Minuten spielen.** Stell dabei nichts um, und öffne kein Menü, auch keins vom Fernseher: Es würde die Zahlen verfälschen.
    Stimmen Bild, Controller und Vibration? Kommt der Ton gleichzeitig mit dem Bild? Fotografiere danach **Einstellungen → Letztes
-   Spiel** und das Protokoll, auch wenn alles klappt.
+   Spiel** und das Protokoll, auch wenn alles klappt. **Schick mir diese Fotos am besten gleich.** War etwas nicht gut, warte kurz auf
+   Antwort: Manches behebt eine Einstellung noch am selben Abend. War alles gut, spiel einfach weiter.
 3. **Spielemodus und HDR:** Geh zurück ins Spiel und öffne jetzt die Bildeinstellungen des Fernsehers. Ist der Spielemodus an? Zeigt
    der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus? Stell dich dann im Spiel vor eine helle
    Lampe, öffne Menü → „Bild und Ton“ und drücke dreimal auf „Helligkeitsdaten für den Fernseher“. Ändert sich die Lampe, nimm den
@@ -191,8 +195,7 @@ runter blätterst du darin. Klappt schon das Koppeln nicht, führt auf der erste
    woher es kam. Danach wieder „Letztes Spiel“ und das Protokoll fotografieren. Beides zusammen verrät, ob und warum der Fernseher
    Bilder auslässt.
 6. **Ausschalten und wecken:** Schalte den PC über das Menü aus, einmal aus The Witcher 3 und einmal aus Cyberpunk heraus. Sieh nach
-   zwei Minuten nach, ob er wirklich aus ist. Drücke danach in der App auf ein Spiel: Wacht er auf, und startet es von selbst? Will
-   Windows eine PIN, probiere auch das Anmelden vom Sofa aus.
+   zwei Minuten nach, ob er wirklich aus ist. Drücke danach in der App auf ein Spiel: Wacht er auf, und startet es von selbst?
 7. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen.
 
 Drück „Zurück“ auf der Fernbedienung immer nur kurz: Ein langer Druck beendet jede App.
@@ -202,3 +205,24 @@ Bleibt der Bildschirm schon beim Öffnen der App schwarz, warte 30 Sekunden. Bee
 
 Zeigt Schritt 2 kein Bild, oder stürzt die App ab: **erst das Protokoll fotografieren**, dann einmal HEVC probieren und noch einmal
 fotografieren.
+
+## 8. Wenn nach Monaten etwas nicht mehr geht
+
+- **Bevor du Windows neu installierst:** Kopiere den Ordner Dokumente → Apps2Samsung → „Certificate backups“ auf einen USB-Stick.
+  Fehlt der Ordner, hole dir zuerst eine neue Fassung von Apps2Samsung. Im neuen Windows holst du das Zertifikat daraus zurück: in
+  Apps2Samsung unter Einstellungen → „Sicherung und Diagnose“ → „Zertifikat importieren…“ (englisch „Backup and diagnostics“ und
+  „Import certificate…“). Nimm die neueste Datei, und kopple den PC danach einmal neu. Favoriten und Spielzeiten kommen von selbst
+  mit. Ohne dieses Zertifikat müsstest du Slipstream beim nächsten Update am Fernseher löschen, und dann ist alles weg.
+- **Der Controller geht in der App, aber in keinem Spiel:** Dem PC fehlt der Treiber für virtuelle Controller, ViGEmBus. Er ist
+  kostenlos. Neue Fassungen von Sunshine bringen ihn nicht mehr mit, nennen ihn aber auf ihrer Startseite. Der andere Treiber dort
+  kostet Geld, und du brauchst ihn nicht.
+- **Nach einem Update des Fernsehers geht gar nichts mehr:** Ziehe eine Minute lang seinen Stecker. Öffnet sich danach nur
+  Slipstream nicht, ist vielleicht der Entwicklermodus aus: Abschnitt 1, unter „Update“. Öffnet es sich, und es geht trotzdem
+  nicht, schick mir ein Foto vom Protokoll.
+- **Windows will nach dem Einschalten auf einmal eine PIN:** Vorher kann Sunshine kein Spiel starten. Die App bietet dann „Zum Desktop“
+  an, und dort meldest du dich vom Sofa aus an: Menü (SELECT + START eine Sekunde) → „Tasten senden“ → Enter, danach Menü → „Text
+  eingeben“ → PIN → „Senden und Enter“. Danach verlässt du den Stream und startest das Spiel.
+- **Dabei lässt sich auch der Desktop nicht starten:** Dann gehört in Sunshine ein Befehl zu ihm, zum Beispiel für den Bildschirm. Den
+  kann der PC erst nach der Anmeldung ausführen. Lege dir in Sunshine unter „Anwendungen“ einen zweiten Eintrag an, zum Beispiel
+  „Anmelden“: Schalte bei ihm „Globale Vorbereitungsbefehle“ aus und lass alle Befehle leer. Den startest du zum Anmelden statt des
+  Desktops.

@@ -69,6 +69,7 @@ sim.freeze = ms => { clock.t += ms; sim.frozenAt = clock.t; };
 // ---- the memory of the TV ----
 if (CONF.storage) { localStorage.clear(); for (const name in CONF.storage) localStorage.setItem(name, CONF.storage[name]); }
 const shelves = { copies: new Map(Object.entries(CONF.copies || {})), pictures: new Map() };
+const doneAt = {};  // a database works off what it is asked in that order: the last value of three in a row stays
 sim.shelves = shelves;
 Object.defineProperty(window, 'indexedDB', { value: { open() {
   const request = {}, tv = CONF.tv || {};
@@ -80,7 +81,7 @@ Object.defineProperty(window, 'indexedDB', { value: { open() {
       const ask = how => { const one = {}; asks.push(() => { one.result = how(); }); return one; };
       const store = { put: (value, key) => { if (tv.fullIdb) return ask(() => { throw new Error('QuotaExceededError'); }); const copy = structuredClone(value); return ask(() => { all.set(key, copy); return key; }); }, get: key => ask(() => all.get(key)), getAll: () => ask(() => [...all.keys()].sort().map(key => all.get(key))),
         getAllKeys: () => ask(() => [...all.keys()].sort()), delete: range => ask(() => { for (const key of [...all.keys()]) if (typeof range === 'string' ? key === range : key >= range.lower && key <= range.upper) all.delete(key); }) };
-      setTimeout(() => { try { asks.forEach(how => how()); } catch (e) { work.error = e; return work.onabort && work.onabort(); } work.oncomplete && work.oncomplete(); }, between('idb', 1, 12));
+      setTimeout(() => { try { asks.forEach(how => how()); } catch (e) { work.error = e; return work.onabort && work.onabort(); } work.oncomplete && work.oncomplete(); }, (doneAt[name] = Math.max(doneAt[name] || 0, clock.t + between('idb', 1, 12))) - clock.t);
       return work;
     } };
     if (request.onupgradeneeded) request.onupgradeneeded();
@@ -373,10 +374,10 @@ window.Worker = class {
   }
   audio() {
     const p = sim.players[sim.players.length - 1];
-    this.core(SOUND, (add, set) => { if (sim.standsStill) return; add('wakes', 3); set('leadUs', 25000); if (!this.flows) return; add('packets', 3); if (p.isOpenVideo()) add('appends', 3); });
+    this.core(SOUND, (add, set) => { if (sim.standsStill) return; add('wakes', 3); set('leadUs', 25000); if (!this.flows) return; add('packets', 3); if (!p.isOpenVideo()) return; if (sim.mute) add('refused', 3), this.refused('AppendInvalidDataError: not this one'); else add('appends', 3); });
   }
-  speakers({ channels, rear }) {
-    const names = rear ? ['front', 'behind'] : { 6: ['FL', 'FC', 'FR', 'BR', 'BL', 'LFE'], 8: ['FL', 'FC', 'FR', 'SR', 'BR', 'BL', 'SL', 'LFE'] }[channels]; let i = 0;
+  speakers({ channels, rear, groups }) {
+    const names = groups || (rear ? ['front', 'behind'] : { 6: ['FL', 'FC', 'FR', 'BR', 'BL', 'LFE'], 8: ['FL', 'FC', 'FR', 'SR', 'BR', 'BL', 'SL', 'LFE'] }[channels]); let i = 0;
     if (TVs.speakerRefuses) return this.say({ kind: 'refused', what: 'sound', text: 'AppendInvalidDataError' }, 300);
     this.every(() => { if (i < names.length) this.say({ kind: 'speaker', name: names[i++] }); else if (!this.over) this.over = true, this.say({ kind: 'end' }); }, 500);
   }

@@ -36,6 +36,12 @@ typedef struct {
   int lag;               // s by which its count is late
   double blur;           // ms by which the page is wrong about the last refresh
   double slower;         // ms that a picture may take longer than in the other worlds
+  double mute;           // s in which the page hears nothing of the refreshes. The rate from the menu is known, but not exactly
+  double until;          // s after which it hears no more of them
+  u32 seldom;            // it hears of one only every so many seconds
+  double menu;           // refreshes per second that the menu measured, if that is another number
+  double wait;           // ms until the first picture comes. The page says nothing before that
+  double change, then;   // s after which the TV changes its rate, and to how many refreshes per second
 } World;
 
 static const double far[] = {41, 42, 52, 58, 64};  // ms from the PC to the screen, at most, for each kind of Wi-Fi
@@ -54,9 +60,16 @@ static const World worlds[] = {
   {"a TV that leaves out 2 of 1000 for no reason", 60, 59.9991, 60, 1, 2, 0, {110, 120, 130, 140, 190}, 5},  // 72 of them are that
   {"a TV that counts nothing", 60, 59.94, 60, 1, 0, 1, {330, 330, 370, 420, 520}, 0},
   {"120 FPS, a TV with 119.88 Hz", 120, 119.88, 120, 1, 0, 0, {110, 140, 150, 170, 320}, 6},  // 72 can't be avoided
-  // What the TV tells may be nonsense. Then it jerks more often, but still not as often as if the hand-over just followed the last seconds
+  // What the TV tells may be nonsense, or it tells nothing. Then our own clock counts its beat, until the reports make sense again
   {"a TV whose count is 20 s late", 60, 59.94, 60, 1, 0, 0, {330, 330, 370, 420, 520}, 4, 20},
-  {"a page that knows nothing about the refresh", 60, 59.94, 60, 1, 0, 0, {370, 380, 400, 400, 450}, 15, 0, 16},
+  {"a page that knows nothing about the refresh", 60, 59.94, 60, 1, 0, 0, {270, 270, 290, 260, 300}, 6, 0, 16},
+  {"a page whose times waver by 8 ms", 60, 59.9991, 60, 1, 0, 0, {40, 40, 45, 50, 130}, 3, 0, 8},  // no nonsense yet
+  {"a page that never hears of a refresh", 60, 59.9991, 60, 1, 0, 0, {60, 70, 70, 100, 120}, 4, 0, 0, 0, 1e9},
+  {"a page that hears of the refreshes after five minutes", 60, 59.9991, 60, 1, 0, 0, {30, 50, 50, 70, 90}, 3, 0, 0, 0, 300},
+  {"a page that hears no more of them after four minutes", 60, 59.9991, 60, 1, 0, 0, {20, 40, 50, 70, 100}, 3, .until = 240},
+  {"a page that hears of one refresh in 15 seconds", 60, 59.9991, 60, 1, 0, 0, {30, 50, 50, 70, 100}, 3, .seldom = 15},  // one clock must do
+  {"a PC that begins late, and a wrong rate in the menu", 60, 59.94, 60, 1, 0, 0, {50, 65, 75, 85, 140}, 2, .menu = 60, .wait = 8000},
+  {"a TV that goes from 60 to 59.94 Hz after five minutes", 60, 59.9991, 60, 1, 0, 0, {45, 55, 65, 80, 130}, 2, .change = 300, .then = 59.9391},  // 27 can't be avoided
 };
 
 #define PARTS 8       // packets per frame
@@ -168,31 +181,44 @@ int main(int count, char** words) {
     printf("%s\n", world.name);
     for (int a = 0; a < 5; a++) {
       air = airs[a];
-      double allJerks = 0, allDelay = 0, moves = 0;
+      double allJerks = 0, allDelay = 0, moves = 0, uneven = 0;
       u32 lost = 0;
       for (int evening = 1; evening <= evenings; evening++) {
         seed = 88172645463325252ull ^ (uint64_t)evening * 0x9E3779B97F4A7C15ull;
         chance(), chance();
         T = 1000, frame = 1000 / world.taken, refresh = 1000 / world.hz, full = 150e6 / 8 / world.fps, phase = chance() * refresh;
         out = in = frameNumber = leftOut = lastShown = packetNumber = 0, turning = wanted = 0;
-        nextFrame = T + 100, before = stall = slotBefore = -1e9, sway = until = level = delay = jerks = shown = 0;
+        nextFrame = T + 100 + world.wait, before = stall = slotBefore = -1e9, sway = until = level = delay = jerks = shown = 0;
         leftOutByTv = tvTick = 0;
         settings = (Settings){.payload = BYTES, .codec = AV1, .fps = (int)world.fps, .canSkip = 1, .pace = 1, .pingLength = 20, .zero = 1000};
+        tvRate = (u32)(1e9 / refresh * (1 + (evening & 1 ? 3e-5 : -3e-5)));
+        if (world.menu) tvRate = (u32)(world.menu * 1e6);
         if (start()) return 1;
+        const double silent = T + world.mute * 1000;
         double page = T + 1200;
-        u32 second = 0;
+        u32 second = 0, last = 0;
         for (const double end = T + minutes * 60000; T < end;) {
           run(1);
           if (T < page) continue;
           page += 1000;
+          if (!shown) continue;
+          if (world.change && T > 1000 + world.change * 1000 && refresh != 1000 / world.then) {
+            const double seen = slotBefore * refresh + phase, now = floor((T - phase) / refresh) * refresh + phase;
+            refresh = 1000 / world.then, phase = now, slotBefore = floor((seen - now) / refresh + 0.5);
+          }
           counts[++second & 63] = leftOut;
           leftOutByTv = world.blind || second <= world.lag ? 1 : counts[second - world.lag & 63] + 1;
           tvTick = (u32)((floor((T - phase) / refresh) * refresh + phase + (world.blur ? world.blur * (chance() - 0.5) : 0) - settings.zero) * 100);
+          if (T < silent) tvTick = 0;
+          if (world.until && T > 1000 + world.until * 1000 || world.seldom && second % world.seldom != 1) tvTick = last;
+          last = tvTick;
         }
         allJerks += jerks, allDelay += delay / (shown - 10 * world.fps - 1), moves += figures.guardMoves, lost += figures.lost + figures.left + figures.refused;
+        uneven = fmax(uneven, figures.crowdedUs * world.fps / 1000 / figures.frames);
       }
       const double tens = evenings * minutes / 10;
-      const int ok = allJerks / tens <= world.most[a] && moves / tens <= world.moves && allDelay / evenings <= far[a] + world.slower && !lost;
+      const int ok = allJerks / tens <= world.most[a] && moves / tens <= world.moves && allDelay / evenings <= far[a] + world.slower && !lost
+        && (w + a || uneven < 0.5);  // of 1000. Where nothing jerks, the log must not speak of uneven hand-overs
       bad += !ok;
       printf("%s  %-9s %6.1f jerks in 10 minutes, %4.1f ms from the PC to the screen, moved %.1f times, lost %u\n", ok ? "ok " : "BAD", air.name, allJerks / tens, allDelay / evenings, moves / tens, lost);
     }

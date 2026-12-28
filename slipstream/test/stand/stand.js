@@ -11,7 +11,9 @@ if (!fs.existsSync(addon) || fs.statSync(addon).mtimeMs < fs.statSync(__dirname 
 exports.web = web;
 exports.wasm = name => new WebAssembly.Module(fs.readFileSync(path.join(web, name + '.wasm')));
 // Starts a worker of the app. `heard` gets every message; `until(kind)` waits for the next one of a kind. `used` is the memory of an earlier one
+// TV_FAULT: one of the faults in tcp.js, for a whole stream
 exports.start = (script, heard, tv, more, used) => {
+  if (process.env.TV_FAULT && !tv && /host|control/.test(script)) tv = __dirname + '/tcp.js', more = process.env.TV_FAULT;
   const worker = new Worker(path.join(__dirname, 'worker.js'), { workerData: { web, addon, script, tv, more } });
   const waiting = [];
   worker.on('message', m => {

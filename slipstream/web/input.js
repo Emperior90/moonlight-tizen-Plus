@@ -213,7 +213,7 @@ class Input {
     this.move = [0, 0];
     this.wheel = [0, 0];
     this.changed = this.last = performance.now();
-    this.longest = 0;            // ms between two looks at the controllers, for the log
+    this.longest = this.lapses = 0;  // for the log: ms between two looks at the controllers, and how often one was away
     this.listeners = [];
     this.pace(LOOK.PLAY);
   }
@@ -253,6 +253,11 @@ class Input {
     return sendInput(this.link, channel, true, bytes);
   }
 
+  // Whoever stands still in a game takes it for the picture. The log knows better, but one that comes and goes all the time shall not fill it
+  lapse(text) {
+    if (this.lapses++ < 30) Log.say(text);
+  }
+
   read(t) {
     if (this.paused && this.known.every(known => !known || known.sent && known.sent.sticks === NOTHING)) return;
     const found = this.pads.read(), gone = [];
@@ -262,6 +267,7 @@ class Input {
       if (!known) continue;
       const now = found.find(place => place.number === known.place.number);
       if (now && now.id === known.place.id) {
+        if (known.gone && t - known.gone > 100) this.lapse(`Controller ${now.number} war ${Math.round(t - known.gone)} ms weg`);
         known.place = now;
         known.gone = 0;
       } else {
@@ -281,6 +287,7 @@ class Input {
       if (!this.send(CONTROLLER + i, padState(i, present & ~(1 << i), 0, 0, 0, [0, 0, 0, 0]))) return;
       this.known[i] = null;
       this.changed = t;
+      this.lapse(`Controller ${i} ist weg`);
     }
     for (const place of found) {
       if (!this.known[place.number] && !this.welcome(place)) return;
@@ -330,7 +337,7 @@ class Input {
     if (!this.send(CONTROLLER + place.number, padArrives(place.number, this.family || place.family, abilities, buttons))) return false;
     if (this.own[place.id]) Log.once(`Controller ${place.number} ist in den Einstellungen angepasst`);
     // What is held now chose the game and isn't meant for it
-    this.known[place.number] = { place, sent: null, told: 0, away: ~0, gone: 0, mode: FREE, since: 0, together: 0, again: 0, until: 0 };
+    this.known[place.number] = { place, sent: null, told: 0, away: ~0, gone: 0, ours: 0, mode: FREE, since: 0, together: 0, again: 0, until: 0 };
     return true;
   }
 
@@ -355,6 +362,9 @@ class Input {
       : held === (BUTTON.SELECT | BUTTON.L1 | BUTTON.R1 | BUTTON.X) ? 'numbers' : '';
     if (wish && wish !== known.wish) this.tell(wish);
     known.wish = wish;
+    // Its buttons belong to the app until they are let go
+    if (wish) known.ours = held, known.mode = FREE, known.two = known.until = 0;
+    held &= ~(known.ours &= held);
 
     const two = held & BOTH;
     if (known.mode === FREE) {

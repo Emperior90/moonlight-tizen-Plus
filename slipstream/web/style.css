@@ -4,7 +4,7 @@
 @font-face { font-family: Titillium; src: url(titillium-400.woff2) format("woff2"); font-weight: 400; font-display: block; }
 @font-face { font-family: Titillium; src: url(titillium-600.woff2) format("woff2"); font-weight: 600; font-display: block; }
 :root {
-  --tar: #161412; --band: #24211e; --text: #f6f3ee; --dim: #b1aaa1; --faint: #8d867d;
+  --tar: #161412; --band: #24211e; --text: #f6f3ee; --dim: #b1aaa1; --faint: #989188;
   --here: #ff6200; --past: #7a3406; --ink: #0c0400; --good: #52d66b; --warn: #ffc53d; --bad: #ff4b3e;
   --lean: skewX(-12deg); --upright: skewX(12deg);
 }
@@ -187,6 +187,7 @@ h1 span { display: inline-block; max-width: 100%; transform: var(--upright); }
 .rows > .choice + .hint, .told { margin-top: 22px; }
 .facts { width: 1180px; margin-bottom: 20px; border-collapse: collapse; font-size: 26px; line-height: 1.32; text-wrap: pretty; }
 .facts td { padding: 6px 0 6px 40px; vertical-align: top; }
+.told td { padding-top: 3px; padding-bottom: 3px; }  /* all of it on one photo */
 .facts td:first-child { color: var(--dim); width: 390px; }
 .facts .good { color: var(--good); }
 .facts .warn { color: var(--warn); }

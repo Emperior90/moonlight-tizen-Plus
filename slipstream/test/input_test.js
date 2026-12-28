@@ -144,12 +144,20 @@ const tests = {
     assert.deepEqual(w.pass(10).map(m => [m.kind, m.present, m.buttons]), [[0x0c, 1, w.BUTTON.A]]);
     w.hold(0);
     assert.deepEqual(w.pass(6000).map(m => m.buttons), [0]);
+    // The log tells how long it was away, but not of a moment that nobody feels
+    const lost = () => w.log.filter(line => / weg$/.test(line)).map(line => line.replace(/\d{4}/, n => Math.round(n / 100) / 10 + '…')), back = Object.assign({}, pad);
+    assert.deepEqual(lost(), ['Controller 0 war 2… ms weg']);
+    w.pads[0] = null; w.pass(40); w.pads[0] = back; w.pass(40);
+    assert.equal(lost().length, 1);
     // Two at once: none of them is unplugged because of the other
     w.pad(1);
     w.pass(10);
     w.pads = [null, null];
     assert.deepEqual(w.pass(3000).filter(m => m.present !== 3), []);
     assert.deepEqual(w.pass(2000).map(m => [m.number, m.present]), [[0, 0], [1, 0]]);
+    assert.deepEqual(lost().slice(1), ['Controller 0 ist weg', 'Controller 1 ist weg']);
+    for (let i = 0; i < 40; i++) w.pads[0] = back, w.pass(200), w.pads[0] = null, w.pass(200);
+    assert.equal(lost().length, 30);
   },
   'controllers that the TV only pretends to have stay away until they move'() {
     const w = world();
@@ -441,6 +449,49 @@ const tests = {
     w.hold(0, SELECT, L1, R1, START);
     w.pass(300);
     assert.deepEqual(w.heard, [['numbers'], ['leave']]);
+  },
+  'the buttons of leave and numbers belong to the app until they are let go'() {
+    const w = world(), { BUTTON } = w;
+    w.pad(0);
+    w.pass(10);
+    for (const last of [X, START]) {
+      // All at once, then one after the other let go: the game gets nothing
+      for (const now of [[SELECT, L1, R1, last], [L1, R1, last], [R1], []]) {
+        w.hold(0, ...now);
+        assert.deepEqual(states(w.pass(300)), []);
+      }
+      // One after the other: what comes before the last one still is for the game, and then it lets go of it. SELECT stays held, and for the game a new press counts again
+      w.hold(0, SELECT);
+      w.pass(8);
+      w.hold(0, SELECT, L1, R1);
+      assert.deepEqual(states(w.pass(50)).map(m => m.buttons), [BUTTON.SELECT | BUTTON.L1 | BUTTON.R1]);
+      w.hold(0, SELECT, L1, R1, last);
+      assert.deepEqual(states(w.pass(300)).map(m => m.buttons), [0]);
+      w.hold(0, SELECT, A);
+      assert.deepEqual(states(w.pass(300)).map(m => m.buttons), [BUTTON.A]);
+      w.hold(0);
+      w.pass(300);
+      // SELECT a moment earlier than the rest: it was still held back, and stays so
+      w.hold(0, SELECT);
+      w.pass(16);
+      w.hold(0, SELECT, L1, R1, last);
+      assert.deepEqual(states(w.pass(300)), []);
+      w.hold(0);
+      assert.deepEqual(states(w.pass(300)), []);
+      w.hold(0, L1);
+      assert.deepEqual(states(w.pass(300)).map(m => m.buttons), [BUTTON.L1]);
+      w.hold(0);
+      w.pass(300);
+    }
+    assert.deepEqual(w.heard.map(String), ['numbers', 'numbers', 'numbers', 'leave', 'leave', 'leave']);
+    // As a mouse: the combination doesn't click
+    w.input.setMouse(true);
+    w.hold(0, SELECT, L1, R1, X);
+    assert.deepEqual(w.pass(300), []);
+    w.hold(0);
+    assert.deepEqual(w.pass(300), []);
+    w.hold(0, A);
+    assert.equal(w.pass(300).length, 1);
   },
   'a menu releases everything'() {
     const w = world();

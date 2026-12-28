@@ -62,7 +62,9 @@ sim.check = (where = '') => {
     if (/^(begin|stream)$/.test(k) && (sim.staleSince = sim.staleSince || clock.t) < clock.t) fault('nothing plays, and the screen of a start is still there', k);
     if (document.querySelector('.notice')) fault('a notice of the stream is left', document.querySelector('.notice').innerText);
     if (document.querySelector('.numbers')) fault('the figures of the stream are left', k);
-    if (document.querySelector('video:not(.behind)')) fault('the picture of a stream is left', k);
+    // „Fernseher prüfen“ plays a film of its own, and ends it a moment after somebody has left the page
+    const film = document.querySelector('video:not(.behind)'), checks = document.querySelector('.told .facts') && !/Fertig/.test(document.querySelector('.told').innerText);
+    if (!film || checks) sim.filmSince = clock.t; else if (clock.t - (sim.filmSince || 0) > 500) fault('the picture of a stream is left', k);
     if (!App.saver) fault('the screen saver stays off');
   } else if (streaming && App.saver) fault('the screen saver runs during a stream');
   const pads = Play.now && Play.now.stream && !Play.now.stream.over && Play.now.stream.input;
@@ -105,6 +107,11 @@ sim.glance = () => {
   const t = clock.t, p = nowPc();
   if (p) { const reachable = sim.net && p.up && !p.refuses && p.ip === (Play.now ? Play.now.pc : Pcs.active).ip; lately[p.id + (reachable ? ' there' : ' away')] = t; if (!p.up) lately[p.id + ' off'] = t; if (p.refuses) lately[p.id + ' refuses'] = t; if (p.game) lately[p.id + ' plays ' + gameName(p)] = lately[p.id + ' plays'] = t; else lately[p.id + ' idle'] = t; if (!p.knows) lately[p.id + ' unknown'] = t; }
   if (Play.now && Play.now.gone && !Play.now.goneAt) Play.now.goneAt = t;
+  // Whoever comes back into a game had the PC awake: nothing switches it on again unless somebody says so. Nor does anything wake it to switch it off
+  const woken = sim.commands.filter(c => c.kind === 'wake').length; if (woken > (sim.wokenThen || 0) && Play.now && (Play.now.total || Play.now.power)) fault('woken without a question', [Math.round(t)]);
+  sim.wokenThen = woken;
+  // For the sound a stream breaks off once in a game, and not again and again
+  if (Play.now && Play.now.stream && Play.now.stream.over && /keinen Ton mehr/.test(Play.now.stream.over.text) && Play.now.stream !== sim.mutest) { sim.mutest = Play.now.stream; if (Play.now.wasMute) fault('a second new player for the sound', [Math.round(t)]); Play.now.wasMute = true; }
   if (CONF.keepsOld && t - (sim.keptAt || -1e9) > 900) { sim.keptAt = t; (sim.kept = sim.kept || []).push([t, Object.fromEntries(Object.keys(localStorage).map(name => [name, localStorage.getItem(name)]))]); if (sim.kept.length > 60) sim.kept.shift(); }
   // ---- nobody waits long while everything is well ----
   const S = CONF.stream || {}, well = p && sim.net && !sim.hidden && p.up && !p.refuses && p.knows && p.display && p.infoMs < 1500 && p.launchMs <= 4000 && p.quitMs <= 4000 && !(p.launchOdd || []).length && !(clock.t < p.oddUntil) && !(t - sim.hungAt < 40000) && !sim.commands.some(c => c.kind === 'launch' && !c.answered && clock.t - c.t < 145000) && !(S.odd || []).length && !sim.weak && !S.weak && !sim.full && !sim.standsStill && !sim.hangs && !sim.log.some(([, x]) => /worker hangs/.test(x))
@@ -129,11 +136,14 @@ function judge(text, p, where) {
   const orders = sim.commands.filter(c => c.kind === 'shutdown' && c.pc === p.id && clock.t - c.t < 200000);
   let m;
   if ((m = /^Sunshine hat (.*) beendet\.$/.exec(text)) && gameName(p) === m[1]) wrong('it still runs');
-  if (/wurde am PC beendet|läuft am PC nicht mehr/.test(text) && (m = /^(.*?) (?:wurde am PC beendet|läuft am PC nicht mehr)/.exec(text)) && gameName(p) === m[1] && ago('idle', p) > 200 + p.infoMs) wrong('it still runs');
+  // What ended behind another app is told on the return, and by then somebody can have started it again
+  const last = words => Math.max(-1, ...sim.log.filter(([, x]) => x === words).map(([t]) => t)), away = clock.t - last('SHOWN') < 1000 ? clock.t - last('HIDDEN') : 0;
+  if (/wurde am PC beendet|läuft am PC nicht mehr/.test(text) && (m = /^(.*?) (?:wurde am PC beendet|läuft am PC nicht mehr)/.exec(text)) && gameName(p) === m[1] && ago('idle', p) > 200 + p.infoMs + away) wrong('it still runs');
   const stopped = Math.max(0, ...sim.pressed.filter(one => one.text === 'Trotzdem starten').map(one => one.t));  // so somebody said
-  if (/Der PC bleibt an/.test(text) && orders.some(c => c.t > stopped)) wrong('it got the command');
+  const goes = orders.some(c => c.t > stopped && clock.t - c.t < 120000);  // so long the app counts. An older order is over, and words about a new one mean that
+  if (/Der PC bleibt an/.test(text) && goes) wrong('it got the command');
   if (/geht in 1,5 Minuten aus|startet in 1,5 Minuten neu/.test(text) && !orders.length && p.up && sim.net) wrong(sim.commands.some(c => c.kind === 'shutdown') ? 'the command is long ago' : 'it never got the command');
-  if (/Der PC wurde nicht (aus|neu)/.test(text) && orders.some(c => c.t > stopped)) wrong('it got the command');
+  if (/Der PC wurde nicht (aus|neu)/.test(text) && goes) wrong('it got the command');
   if (/Am PC läuft das Spiel weiter/.test(text) && ago('idle', p) < clock.t && !p.game && ago('plays ' + (Play.now ? Play.now.app.name : ''), p) > 20000) wrong('no game runs');
   if (/^Der PC antwortet nicht/.test(text) && !/ Nochmal Zurück$/.test(text)  /* while pairing, and that can be another PC than the chosen one */ && !Log.lines.some(l => /launch: broken/.test(l[1])) && clock.t - (sim.frozenAt || -1e9) > 60000 && !sim.log.some(([, x]) => /worker hangs/.test(x)) && ago('away', p) > 200000 && ago('slow', p) > 15000 && p.infoMs < 2000 && !(p.launchOdd || []).length && !sim.commands.some(c => c.kind === 'launch' && clock.t - c.t < 200000 && (!c.answered || c.answered > c.t + 2000)) && !sim.commands.some(c => c.kind === 'quit' && clock.t - c.t < 60000)) wrong('it was always there');
   if (/^Das Spiel ließ sich am PC nicht starten.*Zum Desktop/s.test(text) && where === 'dialog') { const last = sim.commands.filter(c => c.kind === 'launch').pop(); if (last && last.pc === p.id && sim.nameOf(p, last.app) === 'Desktop' && Pcs.desktop(Pcs.active) && Pcs.desktop(Pcs.active).id === last.app) wrong('it was the desktop, and the way there would lead in a circle'); }
@@ -143,6 +153,7 @@ function judge(text, p, where) {
   if (/kennt diesen Fernseher nicht/.test(text) && ago('unknown', p) > 200000) wrong('it knows it');
   if (/^Das Spiel wurde gleich wieder beendet/.test(text) && p.game && Play.now && gameName(p) === Play.now.app.name) wrong('it runs');
   if (/^Es kommt kein Bild an/.test(text) && !p.game) wrong('no game runs');
+  if (/^Die Verbindung reißt immer wieder ab/.test(text) && p.up && sim.net && p.game) { const last = sim.commands.filter(c => c.kind === 'launch').pop(); if (last && last.pc === p.id && last.app !== p.game && ago('plays ' + sim.nameOf(p, last.app), p) > 3000) wrong('another game runs there'); }
   if (/läuft noch /.test(text) && where === 'dialog' && ago('idle', p) < clock.t && !p.game && ago(/^Ein anderes Programm/.test(text) ? 'plays' : 'plays ' + text.split(' läuft noch')[0], p) > 5000) wrong('nothing runs');
   if (/PC ausschalten\?/.test(text) && p.knows && p.game && !/wird dabei beendet/.test(text) && ago('idle', p) > 13000 && ago('away', p) > 13000 && ago('unknown', p) > 13000 && clock.t - (p.starting || -1e9) > 13000 && p.infoMs < 2000) wrong('a game runs, and the question does not say that it will end');
   if (/ist nicht ausgegangen/.test(text) && !p.up) wrong('it is off');
@@ -179,14 +190,15 @@ async function act(r) {
     if (what === 'moves') pc.ip = pc.ip.replace(/\d+$/, String(100 + Math.floor(r[5] * 100)));
     if (what === 'odd') pc.launchOdd = [pick([{ lost: true, ms: 1500 }, { fails: 'pc-503', text: 'Failed to initialize video capture/encoding. Is a display connected and turned on?' }, { fails: 'broken', text: 'broken -80' }, { ms: 20000 }], r[5])];
   };
-  const trouble = async () => { const what = weigh([[3, 'gone'], [2, 'pc'], [1, 'code'], [2, 'error'], [2, 'closed'], [1, 'detached'], [1, 'black'], [2, 'reopen'], [1, 'quiet'], [1, 'number'], [1, 'still'], [1, 'full'], [1, 'weak'], [1, 'crash']], r[2]); note('TROUBLE', what);
+  const trouble = async () => { const what = weigh([[3, 'gone'], [2, 'pc'], [1, 'code'], [2, 'error'], [2, 'closed'], [1, 'detached'], [1, 'black'], [2, 'reopen'], [1, 'quiet'], [1, 'number'], [1, 'still'], [1, 'full'], [1, 'weak'], [2, 'mute'], [1, 'crash']], r[2]); note('TROUBLE', what);
+    if (what === 'mute') return sim.mute = true, void setTimeout(() => (sim.mute = false), 1000 + r[5] * 29000);
     if (what === 'crash') return sim.crash(pick(['control.js', 'video.js', 'audio.js', 'host.js'], r[5]));
     if (what === 'weak') return sim.weak = true, void setTimeout(() => (sim.weak = false), 1000 + r[5] * 19000);
     const pc = sim.pcs.find(p => p.session);
     if (what === 'gone') return pc && pc.session.bye('gone', 0); if (what === 'pc') return pc && sim.endGame(pc); if (what === 'code') return pc && pc.session.bye('pc', 0x80030024);
     if (what === 'still') return sim.standsStill = true, void setTimeout(() => (sim.standsStill = false), 1000 + r[5] * 9000); if (what === 'full') return sim.full = true, void setTimeout(() => (sim.full = false), 1000 + r[5] * 9000);
     sim.breakPlayer(what); };
-  const hide = async () => { const ms = pick([80, 600, 3000, 9000, 12000, 40000, 700000], r[2]), frozen = r[3] < 0.4; sim.hide(true); if (frozen) await sim.run(20 + r[4] * 200), sim.freeze(ms); else await sim.run(ms); sim.hide(false); await sim.run(0); };
+  const hide = async () => { const ms = pick([80, 600, 3000, 9000, 12000, 40000, 700000], r[2]), frozen = r[3] < 0.4, pc = k === 'stream' && r[5] < 0.4 && sim.pcs.find(p => p.session); sim.hide(true); if (pc) sim[r[5] < 0.2 ? 'sleeps' : 'goesDown'](pc); if (frozen) await sim.run(20 + r[4] * 200), sim.freeze(ms); else await sim.run(ms); sim.hide(false); await sim.run(0); };
   const what = {
     home: [[30, 'ok'], [30, 'move'], [10, 'jump'], [4, 'back'], [8, 'point'], [6, 'world'], [4, 'hide'], [2, 'other'], [3, 'power']],
     question: [[45, 'ok'], [22, 'move'], [12, 'jump'], [16, 'back'], [8, 'point'], [2, 'world'], [2, 'hide']],
@@ -257,15 +269,16 @@ const startOne = async () => { await calmHome(); const all = document.querySelec
 const FLOWS = {
   play: async () => { await sim.run(CONF.tv.firstKeyAfter); await until(() => kind() === 'home' && document.querySelector('.tile'), 3000); await startOne(); await until(() => kind() === 'stream' || kind() === 'question', 40000); if (kind() === 'question') await hit(/Beenden und|weiterspielen|Trotzdem|Nochmal/); await until(() => kind() === 'stream', 40000); await sim.run(CONF.flow.long); },
   leave: async () => { await FLOWS.play(); await flowKey(BACK); await hit(/^Stream verlassen/); await until(() => kind() === 'home'); },
-  quit: async () => { await FLOWS.play(); await flowKey(BACK); await hit(/^Spiel beenden/); await hit(/^Beenden$/); await until(() => kind() === 'home'); },
+  quit: async () => { await FLOWS.play(); await flowKey(BACK); await hit(/^(Spiel|Desktop) beenden/); await hit(/^Beenden$/); await until(() => kind() === 'home'); },
   off: async () => { await FLOWS.play(); await flowKey(BACK); await hit(/^PC ausschalten/); await hit(CONF.flow.game % 2 ? /^Ausschalten/ : /^Neu starten/); await until(() => kind() === 'home'); },
   homeOff: async () => { await sim.run(CONF.tv.firstKeyAfter + 600); await hit(/^PC ausschalten/); await hit(CONF.flow.game % 2 ? /^Ausschalten/ : /^Neu starten/); await until(() => kind() === 'home', 40000); await sim.run(3000); },
-  homeQuit: async () => { await sim.run(CONF.tv.firstKeyAfter + 600); await hit(/^(Spiel|Laufendes Programm) beenden/); await hit(/^Beenden$/); await sim.run(300); await startOne(); await sim.run(5000); },
+  homeQuit: async () => { await sim.run(CONF.tv.firstKeyAfter + 600); await hit(/^(Spiel|Desktop|Laufendes Programm) beenden/); await hit(/^Beenden$/); await sim.run(300); await startOne(); await sim.run(5000); },
   change: async () => { await FLOWS.play(); await flowKey(BACK); await hit(/^Bild und Ton/); await hit(/^(Datenmenge|Auflösung|Codec|HDR|Bilder pro)/); if (kind() === 'list') await flowKey(CONF.flow.game % 2 ? UP : DOWN), await sim.run(60), await flowKey(OK, 50); await hit(/^Übernehmen/); await sim.run(CONF.flow.long); await flowKey(BACK); await hit(/^Stream verlassen/); },
   pair: async () => { await until(() => kind() === 'welcome' || kind() === 'home', 3000); if (kind() === 'home') await hit(/^Einstellungen/), await hit(/^PC$/), await hit(/^PC hinzufügen/); await hit(/Koppeln|Neu koppeln/, 9000); await until(() => kind() === 'home', 70000); await sim.run(1500); await startOne(); await sim.run(CONF.flow.long); },
   speakers: async () => { await sim.run(1500); await hit(/^Einstellungen/); await hit(/^Ton$/); await hit(/^Ton /); if (kind() === 'list') await hit(CONF.flow.game % 3 === 0 ? /^Raumklang/ : CONF.flow.game % 3 === 1 ? /^5\.1/ : /^7\.1/); await hit(/^Starten/); await until(() => kind() === 'question', 12000); await hit(CONF.flow.game % 2 ? /^Ja/ : /^Nein/); await sim.run(500); await hit(/^Prüfen/, 1000); await sim.run(2000); },
   check: async () => { await sim.run(1500); await hit(/^Einstellungen/); await hit(/^Diagnose$/); await hit(/^Fernseher prüfen/); await sim.run(CONF.flow.long); await flowKey(BACK); await sim.run(100); await flowKey(BACK); await sim.run(400); await startOne(); await sim.run(8000); },
-  away: async () => { await FLOWS.play(); sim.hide(true); await sim.run(CONF.flow.away); sim.hide(false); await sim.run(9000); await flowKey(BACK); await hit(/^Stream verlassen/); },
+  // Sometimes the stream is over by then, and somebody starts another game at the PC
+  away: async () => { const other = CONF.flow.game % 3 === 0; await FLOWS.play(); sim.hide(true); if (other) await sim.run(11000), EVENTS.other(); await sim.run(CONF.flow.away); sim.hide(false); await sim.run(other ? 20000 : 9000); await flowKey(BACK); await hit(/^Stream verlassen/); },
 };
 const EVENTS = {
   back: () => (note('* back'), keyEvent('keydown', BACK), setTimeout(() => keyEvent('keyup', BACK), 50)),
@@ -287,7 +300,9 @@ const EVENTS = {
   slow: ms => { note('* the PC gets slow'); sim.pcs.forEach(p => { p.infoMs = 2600; setTimeout(() => (p.infoMs = 8), ms); }); },
   display: ms => { note('* no display'); sim.pcs.forEach(p => { p.display = false; setTimeout(() => (p.display = true), ms); }); },
   other: () => { const p = sim.pcs[0]; if (!p || !p.up) return; const next = p.apps.filter(one => one.id !== p.game).pop(); sim.endGame(p); if (next) p.game = next.id, note('* another game starts at the PC'); },
-  list: () => { note('* the list changes'); sim.pcs.forEach(p => { sim.nameOf(p); p.apps = p.apps.map(a => Object.assign({}, a, { id: a.id + 5000 })); if (p.game) p.game += 5000; }); },
+  // Somebody saves the list in Sunshine. The games get new numbers, and it knows nothing more of the one that runs
+  list: () => { note('* the list changes'); sim.pcs.forEach(p => { sim.nameOf(p); p.apps = p.apps.map(a => Object.assign({}, a, { id: a.id + 5000 })); p.game = 0; }); },
+  mute: () => { for (const at of [0, 11000, 22000]) setTimeout(() => { note('* the TV takes no sound'); sim.mute = true; }, at), setTimeout(() => (sim.mute = false), at + 7000); },
   unplug: ms => { note('* controller away'); sim.unplug(0); setTimeout(() => sim.pad(0, pads[0]), ms); },
 };
 sim.flow = async () => {
@@ -324,7 +339,7 @@ sim.home = async (limit = 40) => {
   }
   return true;
 };
-sim.heal = () => { sim.hide(false); sim.net = true; sim.weak = sim.full = sim.standsStill = false; sim.hangs = 0; if (CONF.stream) CONF.stream = {}; Object.assign(CONF.tv, { deaf: {}, refusesAtOnce: [], refusesPictures: [], playerRejects: 0, playerNever: 0, openMs: 30 }); for (const p of sim.pcs) Object.assign(p, { up: true, refuses: false, knows: true, infoMs: 8, launchMs: 60, quitMs: 50, display: true, launchOdd: [], noApps: false, waking: false, wrongPin: 0, typesPin: 3000 }); };
+sim.heal = () => { sim.hide(false); sim.net = true; sim.weak = sim.full = sim.standsStill = sim.mute = false; sim.hangs = 0; if (CONF.stream) CONF.stream = {}; Object.assign(CONF.tv, { deaf: {}, refusesAtOnce: [], refusesPictures: [], playerRejects: 0, playerNever: 0, openMs: 30 }); for (const p of sim.pcs) Object.assign(p, { up: true, refuses: false, knows: true, infoMs: 8, launchMs: 60, quitMs: 50, display: true, launchOdd: [], noApps: false, waking: false, wrongPin: 0, typesPin: 3000 }); };
 sim.words = () => ({ line: (document.querySelector('.about .state') || {}).innerText || '', go: (document.querySelector('.about .go') || {}).innerText || '', dot: (document.querySelector('.foot .dot') || {}).className || '', title: (document.querySelector('.about h1') || {}).innerText || '', actions: (document.querySelector('.actions') || {}).innerText || '' });
 sim.finish = async () => {
   sim.hide(false);

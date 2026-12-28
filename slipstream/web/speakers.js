@@ -1,4 +1,5 @@
-// The worker of the loudspeaker test: noise from one after the other, with a black picture beside it, as in a stream.
+// The worker of the loudspeaker test: noise from one after the other, with a black picture beside it, as in a stream. „Fernseher prüfen“
+// uses the same pictures without a sound.
 'use strict';
 importScripts('tv.js');
 
@@ -27,11 +28,14 @@ function noise(low) {
   return x.map((v, i) => v * loud * Math.min(1, i / 2400, (LONG - 1 - i) / 2400));
 }
 
-// With `rear` it is stereo: first the same on both sides, then the two against each other, which belongs behind
-self.onmessage = ({ data: { session, picture, sound, channels, rear } }) => {
-  const names = ORDER[channels], steps = rear ? ['front', 'behind'] : ROUND.filter(name => names.includes(name));
-  const high = noise(false), low = noise(true), track = TV.SideThreadElementaryMediaTrack;
-  const zero = performance.now(), all = steps.length * (LONG + REST);
+// With `rear` it is stereo: first the same on both sides, then the two against each other, which belongs behind. With `groups` it is silent:
+// for each number a second and a half, 60 pictures one after the other for a 1, or eight times so many at once
+self.onmessage = ({ data: { session, picture, sound, channels, rear, groups } }) => {
+  const names = ORDER[channels], steps = groups || (rear ? ['front', 'behind'] : ROUND.filter(name => names.includes(name))), rest = groups ? 0 : REST;
+  // The groups fall on other moments between two refreshes each time
+  const film = groups && groups.flatMap((n, step) => Array.from({ length: n > 1 ? 8 * n : 60 }, (_, i) => [1500 * step + 150 + (n > 1 ? 154 * Math.floor(i / n) : i * 1000 / 60), i % n]));
+  const high = film ? 0 : noise(false), low = film ? 0 : noise(true), track = TV.SideThreadElementaryMediaTrack;
+  const zero = performance.now(), all = steps.length * (LONG + rest);
   const room = new Uint8Array(new SharedArrayBuffer(2 * PIECE * 8)), refused = [false, false];  // the player gets shared memory, as in a stream
   let at = 0, frame = 0;
   const give = (id, place, pts, duration, bytes) => {
@@ -45,11 +49,11 @@ self.onmessage = ({ data: { session, picture, sound, channels, rear } }) => {
   };
   const go = () => {
     const now = performance.now() - zero;
-    for (; frame * 1000 / 60 <= now; frame++) give(picture, 0, frame / 60, 1 / 60, frame & 1 ? BLACK.slice(253) : BLACK.slice(0, 253));
+    for (; film ? frame < film.length && film[frame][0] <= now : frame * 1000 / 60 <= now; frame++) give(picture, 0, film ? (film[frame][0] + film[frame][1]) / 1000 : frame / 60, 1 / 60, frame & 1 ? BLACK.slice(253) : BLACK.slice(0, 253));
     for (; at / 48 < now + AHEAD && at < all; at += PIECE) {
-      const step = steps[Math.floor(at / (LONG + REST))], from = at % (LONG + REST), place = names.indexOf(step), pcm = new Int16Array(PIECE * channels);
+      const step = steps[Math.floor(at / (LONG + rest))], from = at % (LONG + rest), place = names.indexOf(step), pcm = new Int16Array(PIECE * channels);
       if (!from) postMessage({ kind: 'speaker', name: step });
-      for (let i = 0; i < PIECE && from + i < LONG; i++) {
+      for (let i = 0; i < PIECE && from + i < LONG && !film; i++) {
         const v = Math.round((step === 'LFE' ? low : high)[from + i]);
         if (rear) pcm[2 * i] = v, pcm[2 * i + 1] = step === 'behind' ? -v : v;
         else pcm[i * channels + place] = v;

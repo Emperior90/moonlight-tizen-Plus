@@ -50,6 +50,16 @@ static void clock_moves(int from, double ms) {
   for (int i = from; i < n; i++) f[i].stamp += ms;
 }
 
+// The game leaves out a frame every `each` ms. The PC takes the frames by a timer of its own and starts it anew with the next one: from then
+// on all of them are up to `most` ms late, until the next hole
+static void holes(double each, double most) {
+  double hole = 0, off = 0, next = each;
+  for (int i = 0; i < n; i++) {
+    if (f[i].made - f[0].made > next) next += each, hole += f[1].made - f[0].made, off = chance() * most;
+    f[i].stamp = f[i].made += hole + off;
+  }
+}
+
 // The PC goes on at another rate: every frame takes so many ms longer than before
 static void other_rate(int from, double ms) {
   for (int i = from; i < n; i++) f[i].made += (i - from) * ms, f[i].stamp += (i - from) * ms, f[i].at += (i - from) * ms;
@@ -172,7 +182,7 @@ typedef struct {
   int blind;                 // it counts nothing
   double other;              // the page hears of a refresh from another clock, so many millionths off
   double blur;               // what it hears is up to so many ms wrong
-  int start;                 // so many it leaves out while it starts
+  int start, wakes;          // so many it leaves out at once while it starts, and so many in each of its first five seconds
   double anew, stands;       // seconds until its player begins anew and counts from 0, and until it shows next to nothing for five seconds
 } Tv;
 
@@ -193,6 +203,7 @@ static void watch(const char* name, Tv tv, double most_jerks, uint32_t most_move
     if (chance() < tv.noise / 1000) dropped++;
     const double time = (f[i].made - f[0].made) / 1000;
     if (!i) dropped = (uint32_t)tv.start;
+    if (tv.wakes && time < 4.9 && i % (60 / tv.wakes) == 1) dropped++;
     if (tv.anew && time >= tv.anew) dropped = 0, tv.anew = 0;
     if (tv.stands && time >= tv.stands && time < tv.stands + 5) dropped += !left;
     before = fmax(slot, before);
@@ -258,7 +269,7 @@ int main(void) {
     seed = start;
   }
   const int before = failed;
-  const uint32_t kept = seed;
+  uint32_t kept = seed;
   for (int i = 0; i < 40; i++) seed = 1 + (uint32_t)i, made(10, F, 0), arrive(0.5), once(60 + 9 * i, 12 + i % 4 * 4);
   if (failed == before) printf("ok   one frame comes 12 to 24 ms late, 1 to 7 seconds after the start: one gap\n");
   const int early = failed;
@@ -277,6 +288,9 @@ int main(void) {
   made(120, F, 0), arrive(2);
   watch("a TV that leaves out 40 while it starts", (Tv){.hz = 60, .start = 40}, 0, 0, 18);
   watch("a TV that shows next to nothing for 5 seconds", (Tv){.hz = 60, .stands = 60}, 0, 0, 18);
+  kept = seed;
+  watch("a TV that leaves out 12 in each of its first five seconds", (Tv){.hz = 60, .wakes = 12}, 0, 0, 18);
+  seed = kept;
   made(1080, F, 0), arrive(1), turning(9);
   watch("the camera turns and stands", (Tv){.hz = 60 * (1 - 15e-6)}, 8, 2, 33);
   watch("the same, and big frames are unpacked 5 ms slower", (Tv){.hz = 60 * (1 - 15e-6), .unpack = 5, .shake = 1}, 35, 3, 40);
@@ -315,6 +329,10 @@ int main(void) {
     seed = (uint32_t)i, made(1080, F, 0), arrive(5);
     watch("the page hears of the refreshes up to 5 ms wrong", (Tv){.hz = 60 * (1 - 15e-6), .blur = 5}, 30, 3, 28);
     watch("up to 4 ms, with 59.94 Hz", (Tv){.hz = 59.94, .blur = 4}, 160, 8, 35);
+  }
+  for (int i = 1; i < 4; i++) {
+    seed = (uint32_t)i, made(1080, F, 0), holes(1000, 3), arrive(2), turning(9);
+    watch("after every hole all frames are up to 3 ms late", (Tv){.hz = 60 * (1 - 15e-6)}, 20, 2, 35);
   }
   printf(failed ? "%d BAD\n" : "all ok\n", failed);
   return failed != 0;

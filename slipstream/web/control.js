@@ -65,7 +65,7 @@ function handshake(module, memory, order, link) {
   const secrecy = number('x-ss-general.encryptionRequested');
   if (secrecy & 2) throw new Failure('SETUP', 'encryption');
   const has = { hevc: /sprop-parameter-sets=AAAAAU/.test(offer), av1: /AV1\/90000/.test(offer) };
-  if (order.codec === 2 && !has.av1 || order.codec === 1 && !has.hevc) throw new Failure('SETUP', 'codec');
+  if (order.codec === 2 && !has.av1 || order.codec === 1 && !has.hevc) throw new Failure('SETUP', has.av1 || has.hevc ? 'codec' : 'codecs');
 
   const rate = String(Math.min(100000, Math.floor(order.bitrate * 0.8)));
   const settings = {

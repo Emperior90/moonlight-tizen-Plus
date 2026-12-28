@@ -94,7 +94,7 @@ typedef struct {
   u32 answerUs;                          // so long the PC took to send a new picture after the last request
   u32 workUs;                            // sum: all work of this thread, without its waiting
   u32 sleptMaxUs;                        // so much later than planned this thread woke up; reset by the page
-  u32 where;                             // 0 = the hand-over follows the PC alone, 1 to 3 = it keeps to the beat of the TV (pace.h)
+  u32 where;                             // 0 = the hand-over follows the PC alone, 1 to 3 = it keeps to the beat of the TV (pace.h). 4 more: our clock counts it
   u32 gaveAt, gaveBytes;                 // the last frame handed over: when, in 1/100 ms since settings.zero, and its size
   u32 crowdedUs;                         // sum: by how much a frame went out less than a whole step after the one before
   u32 place;                             // of the hand-over between two refreshes of the TV, in eighths. 8 = nobody knows
@@ -107,6 +107,7 @@ EXPORT int room;  // bytes that the TV keeps for us while this thread is busy, a
 // Written by the page once per second: frames that the TV left out so far, plus 1 (0 = unknown), and when it changed its picture last,
 // in 1/100 ms since settings.zero
 EXPORT u32 leftOutByTv, tvTick;
+EXPORT u32 tvRate;  // the page, before the start: how often the TV changes its picture in a million seconds, as measured in the menu. 0 = unknown
 
 static Slot slots[SLOTS];
 static Slot* filling;
@@ -121,6 +122,9 @@ static int need;             // 0 = every frame can be shown, 1 = wait for a fra
 static int broken;           // the same for the frames that wait already: the player refused one that they build on
 static u32 lostFrom;         // first lost frame since the last good one
 static double askedAt, nextPing, gap, lastSecond, lastPts, tickAt, gaveLast;
+static Pace told;            // only its beat is used: what the reports of the page alone make of it
+static double toldAt;        // when they made sense last
+static int own;              // they don't, so our clock counts the beat of the TV
 static double needAt, answerMs;  // since when a new picture is needed; how long the PC takes to send one after a request
 static u32 requests, answerFrom;  // requests since the last good frame; the first frame that can be the answer to the last one
 static double quiet;  // until then only repair packets come that nobody needs any more
@@ -457,7 +461,9 @@ static void give(double t) {
     figures.left++;
   } else if (answer == GAVE) {
     closed = 0;
-    figures.crowdedUs += (u32)(pace_limit(pace.frame - (t - gaveLast), 0, pace.frame) * 1000);
+    // For the log. Small differences are the work of the hand-over itself, and no TV leaves a picture out because of them
+    const double close = pace_limit(pace.frame - (t - gaveLast), 0, pace.frame);
+    if (close > 0.15 * pace.frame) figures.crowdedUs += (u32)(close * 1000);
     gaveLast = t;
     figures.gaveAt = (u32)(u64)((t - settings.zero) * 100);  // begins anew after twelve hours
     figures.gaveBytes = s->length;
@@ -524,6 +530,9 @@ static void take(u8* at, int n, double t) {
     if ((h.type & 127) == 97) figures.strange++;
     return;
   }
+  // The page knows the length of the packets. Another one only counts as long as the player hasn't got a picture yet
+  if (!payload || (!started && !filling && !waitingCount && (u32)(n - HEAD) != payload && n - HEAD <= MAX_PAYLOAD)) payload = (u32)(n - HEAD);
+  if ((u32)(n - HEAD) != payload) return;
   figures.packets++;
   // The numbers of the packets only have 16 bits, so with a new frame they count anew
   const u16 packetNumber = swap16(h.sequence);
@@ -534,9 +543,6 @@ static void take(u8* at, int n, double t) {
     if (newest) figures.missing += (u16)(packetNumber - lastNumber - 1);
   } else if (step != 1) figures.overtaken++;
   if (step > 0 || forward) lastNumber = packetNumber;
-  // The page knows the length of the packets. Another one only counts as long as the player hasn't got a picture yet
-  if (!payload || (!started && !filling && !waitingCount && (u32)(n - HEAD) != payload && n - HEAD <= MAX_PAYLOAD)) payload = (u32)(n - HEAD);
-  if ((u32)(n - HEAD) != payload) return;
   const int index = h.fec >> 12 & 1023, count = (int)(h.fec >> 22), percent = h.fec >> 4 & 255, number = h.multi >> 4 & 3, last = h.multi >> 6;
   const int parity = (count * percent + 99) / 100;
   if (!count || index >= count + parity || number > last) return;
@@ -664,11 +670,12 @@ EXPORT int start(void) {
   requests = 0;
   askedAt = needAt = -1e9;
   lastPts = -1;
-  nextPing = lastSecond = quiet = pingSince = tickAt = 0;
+  nextPing = lastSecond = quiet = pingSince = tickAt = toldAt = own = 0;
   gap = 0.03;
   stampHigh = lastTick = 0;
   hole = 1;  // the first frame counts from the very beginning: what came before our first packet got lost
   pace_init(&pace, 1000.0 / settings.fps);
+  pace_init(&told, 1000.0 / settings.fps);
   return 0;
 }
 
@@ -678,10 +685,20 @@ static void every_second(double t) {
   if (tick != lastTick) {
     tickAt += (tick - lastTick) / 100.0;  // it begins anew after twelve hours
     lastTick = tick;
-    pace_tick(&pace, settings.zero + tickAt);
+    pace_tick(&told, settings.zero + tickAt);
+    if (!own) pace_tick(&pace, settings.zero + tickAt);
+  }
+  // For twelve seconds the TV hasn't said when it changes its picture, or it talks nonsense: then our clock counts the beat, until the
+  // reports make sense again. Only the distance has to be right, the place in it is found by trying. If the TV falls silent later on, the
+  // beat that it has told goes on: with a second clock in turns the place would have to be found anew each time
+  if (!toldAt || pace_beats(&told) && told.vague < told.beat / 6) toldAt = t, own = 0;
+  else if (tvRate && t - toldAt > 12000) own = 1;
+  if (own) {
+    const double beat = 1e9 / tvRate;
+    pace_tick(&pace, settings.zero + __builtin_floor((t - settings.zero) / beat) * beat);
   }
   if (leftOutByTv && settings.pace && pace_dropped(&pace, leftOutByTv - 1, t)) figures.guardMoves++;
-  figures.where = (u32)pace.where;
+  figures.where = (u32)(pace.where + 4 * own);
   figures.drift = (int)(pace.faster * 1e7);
   figures.place = 8;
   if (pace_beats(&pace)) {

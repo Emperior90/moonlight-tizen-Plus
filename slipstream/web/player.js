@@ -23,7 +23,7 @@ class Player {
   // `session` is shared with the workers: [0] = number of the session of the picture track, [1] = of the sound track.
   // `tell` hears 'open' (the picture track takes data from now on, a keyframe first), 'shut' and 'broken' (both with a text)
   constructor(parent, session, tell) {
-    Object.assign(this, { session, tell, undo: [], checks: new Set(), failure: '', closed: false, quiet: false });
+    Object.assign(this, { session, tell, undo: [], checks: new Set(), failure: '', closed: false, quiet: false, numbers: [] });
     Log.once('Player: ' + playerParts().map(({ name, levels }) => `${name} ${levels.join('/')}`).join(', '));
     const Source = tizentvwasm.ElementaryMediaStreamSource;
     try {
@@ -83,7 +83,7 @@ class Player {
   add(kind, config, place) {
     if (kind === 'picture' && playerParts().some(({ name, levels }) => name === 'ElementaryMediaStreamSource' && levels.includes(3))) config.decodingMode = 'hardware';
     const track = kind === 'picture' ? this.source.addVideoTrack(config) : this.source.addAudioTrack(config);
-    this.on(track, 'sessionidchanged', e => Atomics.store(this.session, place, e.sessionId));
+    this.on(track, 'sessionidchanged', e => Atomics.store(this.session, place, this.numbers[place] = e.sessionId));
     this.on(track, 'trackopen', () => {
       this.note(kind + ' open' + (document.hidden ? ', hidden' : ''));
       if (kind === 'picture') this.tell('open');
@@ -93,16 +93,17 @@ class Player {
       if (e.reason === 'sourceerror') this.fail(kind + ' track: ' + e.reason);
       else if (kind === 'picture') this.tell('shut', e.reason);
     });
-    Atomics.store(this.session, place, track.sessionId);
+    Atomics.store(this.session, place, this.numbers[place] = track.sessionId);
     return track;
   }
 
   // The numbers of the tracks once more, in case the TV changed one without a word: a track refuses everything that has the old one.
-  // They go up, and a track may still show an old one after the event has told the new one. `lost`: nothing goes with the one in use
-  renumber(lost) {
+  // They go up, and a track may still show an old one after the event has told the new one. `lost`: whether nothing goes with the one in
+  // use, for the picture and for the sound. That may have another reason, so the one that was told gets its turn again
+  renumber(...lost) {
     [this.picture, this.sound].forEach((track, place) => {
-      const number = track.sessionId;
-      if (lost || number > Atomics.load(this.session, place)) Atomics.store(this.session, place, number);
+      const number = track.sessionId, used = Atomics.load(this.session, place);
+      if (lost[place] || number > used) Atomics.store(this.session, place, number === used ? this.numbers[place] : number);
     });
   }
 
@@ -117,10 +118,10 @@ class Player {
         this.channels = count;
         break;
       } catch (e) {
-        this.note(`sound with ${count} channels refused: ${e.name} ${e.message}`);
+        this.note(this.why = `sound with ${count} channels refused: ${e.name} ${e.message}`);
       }
     }
-    if (!this.sound) throw new Error('Der Fernseher nimmt keinen Ton an');
+    if (!this.sound) throw new Error('Der Fernseher nimmt keinen Ton an: ' + this.why);
     for (const format of formats) {
       const { width, height, fps } = format;
       for (const mimeType of formatNames(format)) {
@@ -129,7 +130,7 @@ class Player {
           this.name = mimeType;
           return format;
         } catch (e) {
-          this.note(`${mimeType} ${width}x${height}@${fps} refused: ${e.name} ${e.message}`);
+          this.note(this.why = `${mimeType} ${width}x${height}@${fps} refused: ${e.name} ${e.message}`);
         }
       }
     }
@@ -145,12 +146,14 @@ class Player {
   }
 
   // The stream asks every second. Should the TV refuse to count, the old figures have to do, or nobody would watch over it any more. They
-  // are `blind` then: they stand, and what the picture does nobody knows. Should it begin anew, what it has counted before stays
+  // are `blind` then: they stand, and what the picture does nobody knows. Should it begin anew, what it has counted before stays. A
+  // total that is only a little lower than the last one is no new beginning
   counters() {
     try {
       const quality = this.video.getVideoPlaybackQuality ? this.video.getVideoPlaybackQuality() : {};
       let taken = quality.totalVideoFrames || 0, dropped = quality.droppedVideoFrames || 0;  // the first contains the second
-      if (taken < this.told) this.earlier = this.counted;
+      if (taken < this.told / 2) this.earlier = this.counted;
+      else taken = Math.max(taken, this.told || 0);
       this.told = taken;
       if (this.earlier) taken += this.earlier.taken, dropped += this.earlier.dropped;
       this.counted = { taken, dropped, shown: Math.max(0, taken - dropped), time: this.video.currentTime };

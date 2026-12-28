@@ -54,7 +54,12 @@ const endsWith = (pc, app) => (Pcs.isDesktop(pc, app) ? 'Sunshine schließt dabe
 
 const troubleOf = {
   silent: () => new Trouble('Der PC antwortet nicht', ['Ist er an und im selben Netz wie der Fernseher?', 'Falls er gerade erst startet: noch einen Moment warten und dann nochmal versuchen.']),
-  asleep: () => new Trouble('Der PC ist nicht aufgewacht', ['Der Fernseher hat ihm drei Minuten lang Wecksignale geschickt.', 'Prüfe am PC: Ist Wake-on-LAN im BIOS und beim Netzwerkadapter eingeschaltet, und startet Sunshine mit Windows?']),
+  // It did a moment ago. Perhaps somebody has switched it off since, so the app asks before it switches it on again
+  quiet: ({ mac }) => (App.online() ? new Trouble('Der PC antwortet nicht mehr', 'Vielleicht ist er aus oder schläft, oder das Netz ist gerade gestört.', { again: mac && 'Wecken und starten' })
+    : new Trouble('Der PC antwortet nicht mehr', 'Der Fernseher hat gerade keine Netzwerkverbindung.')),
+  // Also a PC that somebody has always switched on by hand has a known time
+  asleep: woke => new Trouble('Der PC ist nicht aufgewacht', [`Der Fernseher hat ihm ${woke ? 'sechs' : 'drei'} Minuten lang Wecksignale geschickt.${woke ? ' Vielleicht richtet er gerade Updates ein: Versuch es in ein paar Minuten nochmal, oder schalte ihn von Hand ein.' : ''}`,
+    (woke ? 'Musst du das jedes Mal? Dann prüfe' : 'Prüfe') + ' am PC: Ist Wake-on-LAN im BIOS und beim Netzwerkadapter eingeschaltet, und startet Sunshine mit Windows?']),
   stuck: name => new Trouble(`Der PC hat ${name} nicht gestartet`, 'Er hat zwei Minuten lang nicht geantwortet. Vielleicht wartet dort ein Befehl, den Sunshine vor dem Spiel ausführt, zum Beispiel für einen Bildschirmwechsel.'),
   goingOff: seconds => new Trouble('Der PC geht gleich aus', [`In etwa ${seconds} Sekunden ist er ganz aus. Danach weckt OK ihn wieder.`, STAY_ON], { anyway: true }),
   goingRound: seconds => new Trouble('Der PC startet gerade neu', [`Das dauert noch etwa ${seconds} Sekunden, und dann etwas, bis Windows bereit ist.`, STAY_ON], { anyway: true }),
@@ -69,13 +74,14 @@ const troubleOf = {
     'Sonst scheitert am PC ein Befehl, der in Sunshine bei diesem Spiel steht.'], { desktop }),
   // Sunshine means to let this entry through, but until v2026.1214.917 a command that belongs to it stops it all the same
   closed: () => new Trouble('Der Desktop ließ sich am PC nicht starten', ['Sunshine führt davor einen Befehl aus, und der ist gescheitert. Meistens ist dann am PC noch niemand angemeldet: Melde dich dort einmal an.',
-    'Wie es künftig auch vom Sofa aus geht, steht in der Anleitung unter „Zum ersten Mal starten“.']),
+    'Wie es künftig auch vom Sofa aus geht, steht am Ende der Anleitung.']),
   short: () => new Trouble('Das Spiel wurde gleich wieder beendet', 'Der PC hat es geöffnet und sofort wieder geschlossen. Starte es einmal direkt am PC.'),
   torn: () => new Trouble('Die Verbindung reißt immer wieder ab', ['Am PC läuft das Spiel wahrscheinlich weiter.', 'Prüfe das WLAN, oder stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein.']),
   picture: () => new Trouble('Es kommt kein Bild an', ['Der PC hat das Spiel gestartet, aber seine Bilder erreichen den Fernseher nicht.', 'Oft hilft ein zweiter Versuch. Sonst lässt vielleicht die Firewall am PC Sunshine nicht durch.']),
   weak: () => new Trouble('Das Bild kommt nicht vollständig an', ['Der PC schickt Bilder, aber unterwegs geht so viel verloren, dass keines ganz ankommt.', 'Stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein, oder prüfe das WLAN.']),
   format: text => new Trouble('Der Fernseher nimmt dieses Bildformat nicht an', [`Wähle in den Einstellungen unter „Bild“ ${Settings.all.fps > 60 ? '60 Bilder pro Sekunde, ' : ''}einen anderen Codec oder eine kleinere Auflösung.`, text]),
-  player: text => new Trouble('Der Videoplayer des Fernsehers hat abgebrochen', ['Nochmal versuchen hilft fast immer. Sonst den Fernseher einmal ganz aus- und wieder einschalten, oder in den Einstellungen unter „Bild“ einen anderen Codec wählen.', text]),
+  player: text => new Trouble('Der Videoplayer des Fernsehers hat abgebrochen', [`Nochmal versuchen hilft fast immer. Sonst den Fernseher einmal ganz aus- und wieder einschalten, oder in den Einstellungen unter ${
+    !/\bTon\b|sound/.test(text) ? '„Bild“ einen anderen Codec' : Settings.all.tone === 'stereo' ? '„Erweitert“ mehr „Reserve beim Ton“' : '„Ton“ Stereo'} wählen.`, text]),
   socket: text => new Trouble('Der Fernseher gibt der App keinen Zugang zum Netz', ['Beende die App ganz und starte sie neu.', text]),
   busy: () => new Trouble('Der PC ist noch beschäftigt', 'Er beendet gerade etwas. Versuch es in ein paar Sekunden nochmal.'),
   other: text => new Trouble('Das hat nicht geklappt', ['Versuch es nochmal.', text]),
@@ -153,7 +159,7 @@ class Session {
         Log.say('Aufräumen: ' + e.message);
       }
     }
-    return { trouble, total: this.errand ? null : this.total, message: this.message, played: this.app };
+    return { trouble, total: this.errand ? null : this.total, message: this.message, played: this.app, order: this.power !== 'sent' && this.power };
   }
 
   remember() {
@@ -203,7 +209,7 @@ class Session {
     }
     this.codecs = info.codecs;
     this.formats = wishedFormats(Settings.all, info.codecs);
-    this.running = info.game === this.app.id;
+    this.running = this.power ? !!info.game : info.game === this.app.id;  // for the command any program will do
     this.wasThere = !!info.game;
 
     this.tries = this.since = 0;
@@ -259,8 +265,8 @@ class Session {
           info = await this.wait(this.ask('info', { patience: 2500 }).catch(() => null));
           const late = time() > COME_BACK;
           if (info) break;
-          if (late) throw troubleOf.silent();
-          await this.wait(pause(1000));
+          if (late) info = await this.wait(this.giveUp());
+          else await this.wait(pause(1000));
         }
       } else {
         info = await this.wait(this.reach());
@@ -298,8 +304,8 @@ class Session {
   // The same after a break. false = the game has ended meanwhile
   goesOn(info) {
     this.learn(info);
-    this.running = info.game === this.app.id;
-    if (info.game || !this.total) return true;
+    this.running = this.power ? !!info.game : info.game === this.app.id;
+    if (this.running || !this.total) return true;  // another one may run there by now, started from another device
     this.message = this.endedWith('läuft am PC nicht mehr.');
     return false;
   }
@@ -324,9 +330,11 @@ class Session {
   // game, as soon as the PC answers).
   // Throws if nothing helps
   judge(end) {
-    // A format that has played for a while isn't wrong: then the player hangs, and a new one gets the same again. But only once
-    const { code, text } = end, reason = end.reason === 'format' && end.played > 30 && !this.spared ? end.reason = this.spared = 'player' : end.reason, { total, app } = this, now = performance.now();
+    // A format that has played for a while isn't wrong, nor is one whose pictures the TV only "ignores", because of the number of their
+    // session: then the player hangs, and a new one gets the same again. But only once
+    const { code, text } = end, reason = end.reason === 'format' && (end.played > 30 || /Ignored|session/i.test(text)) && !this.spared ? end.reason = this.spared = 'player' : end.reason, { total, app } = this, now = performance.now();
     if (end.summary) this.since = now;
+    if (code === 'mute') this.mended = true;
     // What comes back within half a minute is still the same trouble
     if (end.played > 30) this.tries = 0;
     if (reason === 'app' || this.power === 'sent') return 'over';
@@ -351,10 +359,10 @@ class Session {
       return 'over';
     }
     // Something of the wish doesn't work: the next best
-    const unknown = reason === 'handshake' && code === 'codec';  // the PC started the game, but doesn't have this codec at all
+    const unknown = reason === 'handshake' && /^codecs?$/.test(code);  // the PC started the game, but doesn't have this codec at all, or (codecs) only H.264
     if (reason === 'format' || unknown) {
       const refused = this.stream.order;
-      this.formats = this.formats.filter(one => one.codec !== refused.codec || !unknown && one.tenBit !== refused.tenBit);
+      this.formats = this.formats.filter(one => (code === 'codecs' ? !one.codec : one.codec !== refused.codec || !unknown && one.tenBit !== refused.tenBit));
       if (!unknown && text !== reason) this.words = text;  // of the TV: they still count if the PC doesn't have what comes after it
       if (!this.formats.length || reason === 'format' && refused.codec === undefined) throw troubleOf.format(this.words);
       this.running = this.running || unknown || !!this.stream.arranged;
@@ -388,16 +396,25 @@ class Session {
     throw total && reason !== 'no-picture' ? troubleOf.torn() : troubleOf.picture();
   }
 
+  // The PC stays silent. Behind another app nobody reads that, and until somebody is back it may be wrong: then the app asks once more
+  async giveUp() {
+    if (!document.hidden) throw troubleOf.quiet(this.power ? {} : this.pc);
+    if (!await this.returned()) throw new Left();
+    return this.reach();
+  }
+
   // Finds the PC and wakes it if it sleeps. Whoever comes back into a game had it awake a moment ago: then it is more likely that the TV
-  // has no network yet, or that Sunshine begins anew
+  // has no network yet, or that Sunshine begins anew. And if somebody has switched it off since, the app doesn't switch it on unasked.
+  // The same goes for the wish to switch it off: nobody wakes a PC for that
   async reach() {
-    const { pc } = this, before = !!this.total, time = this.clock(), wake = () => {
+    const { pc } = this, before = !!(this.total || this.power), time = this.clock(), wake = () => {
       signalAt = performance.now();
       App.wake(pc).then(n => Log.say(`${n} Wecksignale gesendet`), e => Log.say('Kein Wecksignal: ' + e.message));
     };
-    let refused = 0, asleep = false, signalAt = -WAKE_EACH, lookedAt = 0, search = null;
+    let refused = 0, asleep = false, signalAt = -WAKE_EACH, lookedAt = 0, search = null, silent = 0;
+    const look = () => (search = search || App.findAgain(pc).then(found => found && (refused = 0)));  // once
     // The signal costs nothing if the PC is awake, and otherwise it wins the time until the first question has failed
-    if (pc.mac && !App.state.here) wake();
+    if (pc.mac && !App.state.here && !before) wake();
     for (;;) {
       const why = this.gone ? null : await this.ask('info', { patience: asleep ? 2000 : 2500 }).then(info => info, e => e);
       if (this.gone) throw new Left();  // nobody wants to wake it any more
@@ -408,7 +425,10 @@ class Session {
           Log.say(`Der PC antwortet nach ${Math.round(t / 1000)} s`);
           App.awoke = performance.now();
           this.step('Der PC ist da …', 0.45);
-          if (!before) await pause(1500);
+          const woken = Math.round((performance.now() - App.calledAt) / 1000);  // from the first signal on, also if that came from the start screen
+          // Sooner it was awake, and only the TV's network was late. And while somebody looked at another app nobody asked the PC
+          if (woken >= 10 && !(Date.now() - App.hiddenAt < 1000 * woken)) pc.wakes = woken, Pcs.save();
+          await pause(1500);
         }
         return why;
       }
@@ -416,15 +436,26 @@ class Session {
       if (why.reason === 'refused' && !asleep) {
         // Sunshine is starting anew, or isn't there. If it was there a moment ago, or the PC has just woken up, it gets more time.
         // Or the router has given the PC another address, and this one to somebody else
-        search = search || App.findAgain(pc).then(found => found && (refused = 0));
-        if (++refused > (before || this.tries || App.slept ? 20 : 4) && (await search, refused)) throw why;
+        if (look(), ++refused > (this.total || this.tries || App.slept ? 20 : 4) && (await search, refused)) throw why;
       }
-      if (!pc.mac && t > 6000 && why.reason !== 'socket') throw troubleOf.silent();
-      if (t > PC_STARTS) throw why.reason === 'refused' ? why : troubleOf.asleep();
+      // The patience with a silent PC begins when the TV has a network, and anew whenever something answers. While the PC still works on a start
+      // that somebody has left, it can't answer
+      if (why.reason === 'refused' || App.host.busy || !App.online()) silent = t;
+      if (before && why.reason !== 'refused') {
+        if (App.online()) App.slept = true;  // perhaps somebody wakes it by hand: then its picture takes a moment
+        if (t - silent > 5000) look();
+        if (t - silent > 15000 || t > COME_BACK) return this.giveUp();
+        this.step('Der PC antwortet noch nicht …', 0.15 + Math.min(0.25, t / 60000));
+        await pause(1000);
+        continue;
+      }
+      if (!pc.mac && t > 6000 && !/socket|refused/.test(why.reason)) throw troubleOf.silent();
+      if (t > (pc.wakes ? 2 : 1) * PC_STARTS) throw why.reason === 'refused' ? why : troubleOf.asleep(pc.wakes);
       if (why.reason !== 'refused' && pc.mac) {
         asleep = App.slept = true;  // somebody may leave this start and begin another one just when it wakes up
         if (performance.now() - signalAt >= WAKE_EACH) wake();
-        this.step((before || App.host.busy) && t < 15000 ? 'Der PC antwortet noch nicht …' : t < 90000 ? `Der PC wird geweckt … (${Math.round(t / 1000)} s)` : 'Der PC antwortet noch nicht. Ist Wake-on-LAN an, und startet Sunshine mit Windows?', 0.15 + Math.min(0.25, t / 200000));
+        const woken = (performance.now() - App.calledAt) / 1000, { wakes } = pc;
+        this.step(App.host.busy && t < 15000 ? 'Der PC antwortet noch nicht …' : t < 90000 || woken < 1.5 * wakes ? `Der PC wird geweckt … (${Math.round(woken)}${woken <= wakes ? ' von etwa ' + wakes : ''} s)` : 'Der PC antwortet noch nicht. Ist Wake-on-LAN an, und startet Sunshine mit Windows?', 0.15 + Math.min(0.25, t / 200000));
       } else if (asleep) {
         this.step(`Der PC ist wach und startet Sunshine … (${Math.round(t / 1000)} s)`, 0.42);
       }
@@ -448,7 +479,7 @@ class Session {
     Log.keep();  // the TV may already kill the app when the player begins
     this.held = this.latest = this.sums = null;  // the figures of the stream before
     this.stream = new Stream({
-      modules: App.modules, parent: document.body, rumble: new Rumble(s.rumble), family: s.family, pads: s.pads,
+      modules: App.modules, parent: document.body, rumble: new Rumble(s.rumble), family: s.family, pads: s.pads, mended: this.mended,
       ask: (task, more) => App.host.ask(task, more), tell: (what, more) => this.hear(what, more),
     });
     const end = await Promise.race([this.stream.run({ pc: this.pc, app: this.app.id, resume, order }), this.left.catch(e => this.stream.stop().then(() => ({ reason: 'app', summary: null, own: e })))]);
@@ -484,12 +515,13 @@ class Session {
       this.minute(more);
       // Washed out colours have this reason nearly always, and nobody would look for it at the PC
       if (this.stream.seconds === 4 && this.stream.order.hdr && !more.hdr && !this.toldHdr) this.toldHdr = true, toast('HDR ist am PC gerade aus. Das Bild kommt darum ohne HDR.');
+      // Any graphics card of the last years can do more. Its test at the PC has failed, and now the processor does the work
+      if (this.stream.seconds === 4 && !this.stream.order.codec && Settings.all.codec !== 'h264' && !this.codecs.hevc && !this.codecs.av1 && !this.toldCodec) this.toldCodec = true, toast('Sunshine findet am PC gerade keine Grafikkarte für das Bild: höchstens 1440p, ohne HDR. Vielleicht hilft ein Neustart des PCs.');
       if (this.stream.seconds === 10) App.measure();
-      if (this.stream.seconds === 8) {
-        const { packets, size } = this.stream.sound.sum;
-        Log.say(`Ton: ${packets} Pakete mit je ${size} Byte`);
-        if (!packets && !this.toldSound) this.toldSound = true, toast('Vom PC kommt kein Ton. Hat er gerade ein Gerät für die Tonausgabe?');
-      }
+      const { packets, size, appends } = this.stream.sound.sum, begun = this.stream.seconds === 8;
+      if (begun) Log.say(`Ton: ${packets} Pakete mit je ${size} Byte`);
+      if ((begun && !appends || this.mended && this.stream.mute === 5) && !this.toldSound) this.toldSound = true, toast(!packets ? 'Vom PC kommt kein Ton. Hat er gerade ein Gerät für die Tonausgabe?'
+        : `Der Fernseher nimmt den Ton nicht an. ${Settings.all.tone === 'stereo' ? 'Verlasse den Stream und starte ihn neu.' : 'Wähle im Menü unter „Bild und Ton“ Stereo.'}`);
     } else if (what === 'hidden') {
       const now = this.stream.summary();
       if (now) this.book(this.with(now));
@@ -559,7 +591,7 @@ class Session {
       delete this.pc.typing;
       Pcs.save();
     }
-    if (this.power) this.switchOff(5).catch(e => e instanceof Left || toast('Das hat nicht geklappt: ' + e.message, 'bad'));
+    if (this.power) this.switchOff(2).catch(e => e instanceof Left || toast('Das hat nicht geklappt: ' + e.message, 'bad'));
   }
 
   notice(text) {
@@ -600,7 +632,7 @@ class Session {
   describe() {
     const f = this.latest;
     return `${this.format(this.stream.order.fullRange)} · ${comma(f.mbits, 0)} Mbit/s\n` +
-      `${f.rate < 2 ? 'Das Bild steht' : comma(f.rate) + ' Bilder/s'} · verloren ${f.lost} · vom PC ausgelassen ${f.skipped} · vom TV ausgelassen ${f.dropped} · repariert ${f.repaired}\n` +
+      `${f.rate < 2 ? 'Das Bild steht' : comma(f.rate) + ' Bilder/s'} · verloren ${f.lost} · vom PC ausgelassen ${f.skipped} · vom Fernseher ausgelassen ${f.dropped} · repariert ${f.repaired}\n` +
       `PC ${comma(f.pcMs)} ms · Weg höchstens ${f.trip} ms · ${f.arriveMs >= 0.05 ? `Bild kommt an in ${comma(f.arriveMs)} ms · ` : ''}Reserve Bild ${comma(f.waitMs, 0)} ms, Ton ${comma(f.soundMs, 0)} ms`;
   }
 
@@ -622,7 +654,7 @@ class Session {
     if (++all.n % 60) return;
     const minutes = ++all.minutes, n = all.frames || 1;
     if (minutes > 10 && minutes % 10) return;
-    Log.say(`Minute ${minutes}: ${all.frames} Bilder, ${all.again} wiederholt, ${all.lost} verloren, PC ließ ${all.skipped} aus, TV ${all.dropped} (ungleiche Übergabe kostet ${comma(all.crowdedUs * this.stream.order.fps / n / 1000)} von 1000), zeigte ${all.shown}; Pakete fehlten ${gone(all)}${all.gap11 + all.gap21 + all.gap37 + all.gapMore ? ` (Lücken bis 11: ${all.gap11}, bis 21: ${all.gap21}, bis 37: ${all.gap37}, länger: ${all.gapMore})` : ''}, Vollbilder bestellt ${all.asked}${all.asked ? `, das letzte kam nach ${comma(picture.answerUs / 1000, 0)} ms` : ''}${all.overtaken ? `, doppelt oder überholt ${all.overtaken}` : ''}${all.moves ? `, Ausgabe ${all.moves}-mal verschoben` : ''}${picture.where ? `, sie folgt dem Fernseher (${picture.where})` : ''}`);
+    Log.say(`Minute ${minutes}: ${all.frames} Bilder, ${all.again} wiederholt, ${all.lost} verloren, PC ließ ${all.skipped} aus, TV ${all.dropped} (ungleiche Übergabe kostet ${comma(all.crowdedUs * this.stream.order.fps / n / 1000)} von 1000), zeigte ${all.shown}; Pakete fehlten ${gone(all)}${all.gap11 + all.gap21 + all.gap37 + all.gapMore ? ` (Lücken bis 11: ${all.gap11}, bis 21: ${all.gap21}, bis 37: ${all.gap37}, länger: ${all.gapMore})` : ''}, Vollbilder bestellt ${all.asked}${all.asked ? `, das letzte kam nach ${comma(picture.answerUs / 1000, 0)} ms` : ''}${all.overtaken ? `, doppelt oder überholt ${all.overtaken}` : ''}${all.moves ? `, Ausgabe ${all.moves}-mal verschoben` : ''}${picture.where & 3 ? `, sie folgt dem Fernseher (${picture.where & 3})` : ''}${picture.where > 3 ? ', seinen Takt zählt die App selbst' : ''}`);
     Log.say(`… ${comma(all.kilobytes * 8.192 / 1000 / all.n, 0)} Mbit/s, kamen mit ${comma(all.arriveBytes * 8 / (all.arriveUs || 1), 0)} an, Weg höchstens ${Atomics.load(this.stream.link, LINK.TRIP)} ms, Takt ${comma(all.beats * 90000 / (all.beatTicks || 1), 2)} mit ${all.hops} Lücken, gehalten ${comma(all.holdUs / n / 1000)} ms, Reserve ${comma(picture.waitUs / 1000)} ms, ${picture.drift ? `Uhren ${comma(picture.drift / 10)} ppm auseinander, ` : ''}übergeben ${comma(all.appendUs / n / 1000, 2)} bis ${comma(all.appendMaxUs / 1000)} ms, zu spät ${all.late}, ` +
       `PC bis ${comma(all.hostMax / 10)} ms, Ton ${comma(sound.leadUs / 1000, 0)} ms, ersetzt ${all.replaced}, leer ${all.dry}, Arbeit Bild ${comma(all.pictureUs / 1000 / all.n)} und Ton ${comma(all.soundUs / 1000 / all.n)} ms/s, verschlafen Bild ${comma(all.pictureLate / 1000)} und Ton ${comma(all.soundLate / 1000)} ms, Controller höchstens ${Math.round(this.stream.input.longest)} ms nicht gelesen`);
     this.stream.input.longest = 0;
@@ -649,7 +681,7 @@ class Session {
       entry('keys', 'Tasten senden', () => this.openMenu('keys')),
       make('div', { class: 'gap' }),
       entry('leave', 'Stream verlassen', () => this.leave(), Pcs.isDesktop(this.pc, this.app) ? 'Was am PC offen ist, läuft dort weiter' : 'Das Spiel läuft am PC mit voller Last weiter'),
-      entry('stop', 'Spiel beenden', () => this.askToQuit()),
+      entry('stop', Pcs.isDesktop(this.pc, this.app) ? 'Desktop beenden' : 'Spiel beenden', () => this.askToQuit()),
       entry('power', 'PC ausschalten', () => this.openMenu('power')),
     ];
     this.menuLine = panel ? null : make('div', { class: 'now' }, this.shortly());
@@ -677,8 +709,18 @@ class Session {
 
   // Other settings without leaving the game. They count from the moment the last line is pressed
   formatPanel(entry) {
-    const wish = this.wish = Object.assign({}, Settings.all), set = name => value => (wish[name] = value);
+    const wish = this.wish = Object.assign({}, Settings.all), set = name => value => {
+      wish[name] = value;
+      // The next press lets it count, but not the second half of a double one
+      if (value !== Settings.all[name]) UI.select(apply), UI.top.since = performance.now();
+    };
     const tones = Speakers.values().filter(([name]) => Speakers.usable(name));  // for the others somebody has to listen first
+    const apply = entry('check', 'Übernehmen', () => {
+      const changed = Object.keys(wish).filter(name => wish[name] !== Settings.all[name]);
+      changed.forEach(name => Settings.set(name, wish[name]));
+      this.closeMenu();
+      if (changed.length) this.stream.end('change');
+    }, 'Das Bild ist dafür kurz\u00a0weg. Das\u00a0Spiel\u00a0läuft\u00a0weiter');
     return [
       ...['mbits', 'size', 'fps', 'codec', 'hdr', 'full'].map(name => {
         const [title, values] = CHOICES[name];
@@ -686,12 +728,7 @@ class Session {
       }),
       tones.length > 1 && pick('Ton', '', tones, wish.tone, set('tone')),
       make('div', { class: 'gap' }),
-      entry('check', 'Übernehmen', () => {
-        const changed = Object.keys(wish).filter(name => wish[name] !== Settings.all[name]);
-        changed.forEach(name => Settings.set(name, wish[name]));
-        this.closeMenu();
-        if (changed.length) this.stream.end('change');
-      }, 'Das Bild ist dafür kurz\u00a0weg. Das\u00a0Spiel\u00a0läuft\u00a0weiter'),
+      apply,
       this.stream.hdr && pick(CHOICES.light[0], 'Wirkt sofort. Vergleiche an einer hellen Lampe', CHOICES.light[1], wish.light, how => (Settings.set('light', wish.light = how), this.stream.lightUp(how)), '', true),
       entry('back', 'Zurück', () => this.openMain()),
     ];
@@ -747,7 +784,7 @@ class Session {
       this.switchOff(0).catch(() => {});
     };
     return [
-      make('div', { class: 'now' }, `Das Spiel wird beendet, und nach ${comma(SHUTDOWN_AFTER / 60)} Minuten geht der PC aus. Lass den Fernseher an, bis die Startseite wieder da ist.`),
+      make('div', { class: 'now' }, `${Pcs.isDesktop(this.pc, this.app) ? 'Nach' : 'Das Spiel wird beendet, und nach'} ${comma(SHUTDOWN_AFTER / 60)} Minuten geht der PC aus. Lass den Fernseher an, bis die Startseite wieder da ist.`),
       entry('back', 'Zurück', () => this.openMain()),
       entry('power', 'Ausschalten', off('shutdown'), 'Nicht gespeicherter Fortschritt geht verloren'),
       entry('again', 'Neu starten', off('restart')),
