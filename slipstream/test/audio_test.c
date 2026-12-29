@@ -12,6 +12,10 @@ static double T = 1000;  // the clock, ms
 static u64 rng = 88172645463325252ull;
 static u32 rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (u32)(rng >> 11); }
 static double uni(void) { return rnd() % 1000000 / 1e6; }
+// This thread and the player have a luck of their own: so every version of core/audio.c meets the same PC and the same network
+static u64 mine;
+static double luck(void) { mine ^= mine << 13; mine ^= mine >> 7; mine ^= mine << 17; return (mine >> 11) % 1000000 / 1e6; }
+static double later(double mean) { return -mean * log(1 - luck()); }  // so many ms until it happens again, by chance
 
 // The world. All times in ms, chances per packet or per second
 typedef struct {
@@ -156,9 +160,9 @@ int net_recv_from(int fd, void* b, int n, int f, void* a, int s, int* l) {
   free(p);
   return k;
 }
-static void wake_late(void) { T += 0.05 + (rnd() % 20 ? 0 : uni() * 1.5); }
-static double stalled;
-static void stall(void) { if (w.stall && T > 3000 && uni() < 0.004) stalled = uni() * w.stall, T += stalled; }
+static void wake_late(void) { T += 0.05 + (luck() < 0.95 ? 0 : luck() * 1.5); }
+static double stallAt = 3000, slowAt = 9000;
+static void stall(void) { if (w.stall && T > stallAt) T += luck() * w.stall, stallAt = T + later(2000); }
 void native_rest(double ms) { T += ms; wake_late(); stall(); }
 int net_poll(void* f, int c, int ms) {
   (void)c;
@@ -203,8 +207,8 @@ int append(const void* data, int length, int key, double pts, double duration) {
   const int c = w.channels, n = length / 2 / c;
   const short* s = data;
   T += 0.4;
-  if (w.slow && T > 9000 && uni() < 0.007) T += w.slow;
-  if (w.startSlow && T < 1300 + 1000 * w.startSlow) T += uni() * 20;
+  if (w.slow && T > slowAt) T += w.slow, slowAt = T + later(1400);
+  if (w.startSlow && T < 1300 + 1000 * w.startSlow) T += luck() * 20;
   if (w.refuse && T > 9000 && T < 9000 + w.refuse) { T += 5, refused = 1; return 3; }
   if (!key || n != (int)(duration * 48 + 0.5) || pts != floor(pts) || pts <= 0) badStamps++;
   const double starts = settings.zero + pts;
@@ -262,8 +266,8 @@ int append(const void* data, int length, int key, double pts, double duration) {
 
 static int test(const World* what, int seed, double seconds, const char* file) {
   w = *what;
-  rng ^= (u64)seed * 0x9E3779B97F4A7C15ull;
-  for (int i = 0; i < 20; i++) rnd();
+  rng ^= (u64)seed * 0x9E3779B97F4A7C15ull, mine = rng ^ 0xBF58476D1CE4E5B9ull;
+  for (int i = 0; i < 20; i++) rnd(), luck();
   u8 map[8] = {0, 1, 2, 3, 4, 5, 6, 7};
   int err;
   encoder = opus_multistream_encoder_create(48000, w.channels, w.channels == 2 ? 1 : w.channels, w.channels == 2, map, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
