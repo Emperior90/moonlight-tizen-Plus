@@ -15,6 +15,10 @@ static double call = 0.002, work, nap, tardy, looked, stall; static u32 given, c
 static u64 rng = 88172645463325252ull;
 static u32 rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (u32)(rng >> 11); }
 static double uni(void) { return rnd() % 1000000 / 1e6; }
+// What becomes of a frame and of each of its packets depends only on their numbers. So every version of core/video.c meets the
+// same PC and the same network, whatever it asks for
+static u64 run_;
+static void draw(u32 frame, u32 packet) { u64 z = run_ + ((u64)frame << 32 | packet) * 0x9E3779B97F4A7C15ull; z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9ull; z = (z ^ z >> 27) * 0x94D049BB133111EBull; rng = (z ^ z >> 31) | 1; }
 
 typedef struct { double at; int n; u8 d[HEAD + MAX_PAYLOAD]; } Packet;
 #define QUEUE 40000
@@ -31,7 +35,7 @@ static void make_frame(void) {
   for (int i = 0; i < askN;) if (asks[i].at <= T) { if (!from || asks[i].from < from) from = asks[i].from; asks[i] = asks[--askN]; } else i++;
   if (f == 1 || (pendingKey && requestAt <= T)) kind = 2, ref = 0, pendingKey = 0;
   else if (from) kind = 5, ref = from - 1;
-  u32 n; int r = rnd() % 100;
+  draw(f, 0); u32 n; int r = rnd() % 100;
   if (mode == 1) n = r < 3 ? 1 + rnd() % 40 : r < 8 ? 600000 + rnd() % 900000 : 1000 + rnd() % 700000; else n = kind == 2 ? 500000 + rnd() % 300000 : 250000 + rnd() % 80000;
   if (r == 50) n = (u32)P * (1 + rnd() % 300) - 8;  // ends exactly with a packet
   u8* d = malloc(n); for (u32 i = 0; i < n; i += 4) { u32 x = rnd(); memcpy(d + i, &x, n - i < 4 ? n - i : 4); }
@@ -47,6 +51,7 @@ static void make_frame(void) {
   for (u32 i = 0; i < packets; i++) for (u32 k = 0; k < (u32)P; k++) { u32 o = i * (u32)P + k; buf[i * block + HEAD + k] = o < 8 ? head[o] : o < total ? d[o - 8] : 0; if (o >= total) break; }
   // Mode 8: a PC that is too slow leaves a frame out after encoding it, and one with a still picture sends it again: without a
   // time in the PC and with a time stamp that is too old
+  u32 way = 1; draw(f, way);
   if (mode & 8 && f > 5 && (int)f < framesTotal && rnd() % 150 == 0) { skippedMade++; free(buf); nextFrame += 1000.0 / 60; return; }
   const int same = mode & 8 && f > 5 && rnd() % 20 == 0; if (same) sameMade++, buf[HEAD + 1] = buf[HEAD + 2] = 0;
   double at = nextFrame + 5 + uni() * 1.0 + (rnd() % 1800 == 0 ? 5 + uni() * 15 : 0);
@@ -58,7 +63,7 @@ static void make_frame(void) {
     if (par) { reed_solomon* rs = reed_solomon_new((int)count, (int)par); assert(rs); reed_solomon_encode(rs, sh, (int)(count + par), (int)block); reed_solomon_release(rs); }
     for (u32 i = 0; i < count + par; i++) {
       Head h; memcpy(&h, sh[i], HEAD); h.rtp = 0x90; h.sequence = swap16((u16)seq); h.timestamp = swap32((u32)((nextFrame - (same ? 30 : 0)) * 90)); h.frame = f; h.flags = 1; h.multiFlags = 0x10; h.multi = (u8)(b << 4 | (blocks - 1) << 6);
-      h.fec = i << 12 | count << 22 | (u32)fec << 4; seq++; at += netRate;
+      h.fec = i << 12 | count << 22 | (u32)fec << 4; seq++; at += netRate; draw(f, ++way);
       if (burstLeft ? burstLeft-- : rnd() % 100000 < lossRate && (burstLeft = burst > 1 ? rnd() % (2 * burst - 1) : 0, 1)) { if (neverMade < 400000) never[neverMade++] = seq - 1; continue; }
       if (firstSent == -1u) firstSent = seq - 1; lastSent = seq - 1;
       Packet* p = malloc(sizeof *p); p->n = HEAD + P; memcpy(p->d, sh[i], (size_t)p->n); memcpy(p->d, &h, HEAD); p->at = at;
@@ -241,7 +246,7 @@ int append(const void* data, int n, int key, double pts, double dur) {
   decodable[m] = (u32)found; if (pts <= lastPtsSeen) { badCount++; printf("time stamps go back\n"); } lastPtsSeen = pts; lastGood = (u32)found; gaveCount++; lastAppend = T; return GAVE;
 }
 int main(int c, char** v) {
-  if (c > 1) rng ^= (u64)atoi(v[1]) * 0x9E3779B97F4A7C15ull; framesTotal = c > 2 ? atoi(v[2]) : 1200; lossRate = c > 3 ? (u32)atoi(v[3]) : 0; burst = c > 4 ? (u32)atoi(v[4]) : 1; swapRate = c > 5 ? (u32)atoi(v[5]) : 0; mode = c > 6 ? (u32)atoi(v[6]) : 0; if (mode & 16) call = 0.06; if (c > 7) P = atoi(v[7]) - 16; if (c > 8) FEC = atoi(v[8]);
+  if (c > 1) run_ = rng ^ (u64)atoi(v[1]) * 0x9E3779B97F4A7C15ull; framesTotal = c > 2 ? atoi(v[2]) : 1200; lossRate = c > 3 ? (u32)atoi(v[3]) : 0; burst = c > 4 ? (u32)atoi(v[4]) : 1; swapRate = c > 5 ? (u32)atoi(v[5]) : 0; mode = c > 6 ? (u32)atoi(v[6]) : 0; if (mode & 16) call = 0.06; if (c > 7) P = atoi(v[7]) - 16; if (c > 8) FEC = atoi(v[8]);
   if (c > 1 && atoi(v[1]) < 0) return cases();
   reed_solomon_init(); nextFrame = T + 30;
   settings = (Settings){.payload = c > 9 ? atoi(v[9]) - 16 : P, .codec = AV1, .fps = 60, .canSkip = !(mode & 2), .pace = 1, .pingLength = 20, .hdr = 1, .light = {34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450, 1000, 10, 1000, 400}}; full = mode & 4;
