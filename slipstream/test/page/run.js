@@ -4,6 +4,8 @@
 const { chromium } = require('playwright-core'), http = require('http'), fs = require('fs'), path = require('path');
 const web = process.env.APP || path.join(__dirname, '../../web');
 exports.main = async (scenarios, only) => {
+  const unknown = only.filter(name => !scenarios[name]);
+  if (unknown.length) return console.log(`BAD no such case: ${unknown.join(' ')}`), process.exit(1);
   const server = http.createServer((q, r) => {
     const [name] = q.url.slice(1).split('?'), f = path.join(web, name || 'index.html');
     if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) return r.writeHead(404), r.end();

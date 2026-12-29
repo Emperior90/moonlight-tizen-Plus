@@ -152,7 +152,8 @@ The page reads the controllers every 8 ms and sends only what has changed. More 
 wakes three more threads of the browser. What somebody changed at a controller lies in
 the settings under the name that the browser gives it. `adjusted()` applies it at the last moment, on the way to the game. The menus,
 the combinations and the controller as a mouse always see the buttons as they are, so nobody can lock themselves out. The buttons of a
-combination that leaves the stream or shows the figures belong to the app until they are let go: the game never hears of them.
+combination that leaves the stream or shows the figures belong to the app from the moment it is complete until they are let go. The game
+doesn't hear of them then. Pressed one after the other, it still gets for a moment what came before the last one.
 
 The connection also notes how much of it the PC has confirmed (`THERE` in `link.js`). The command to switch off waits for that at every
 step: otherwise it could get lost with the network, and the PC would stay on all night.
