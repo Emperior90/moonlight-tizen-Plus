@@ -11,6 +11,7 @@
 
 static double T = 1000;               // the clock, ms
 static double vain, cut; static int cuts;  // single cases: a refusal takes so long, and something cuts off a wait after so long, so many times
+static double call = 0.002, work, nap, tardy, looked, stall; static u32 given, crowd, longest = 3, places = -1u;  // what taking one packet costs, and a hand-over of a single case, how much longer the thread sleeps the next time, how late the latest picture was handed over, when the thread looked for packets last, and how long ago that was at most when a player refused a picture, all bytes handed over, how many packets lay there meanwhile, how many a picture may have, and how many the TV keeps during a hand-over
 static u64 rng = 88172645463325252ull;
 static u32 rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (u32)(rng >> 11); }
 static double uni(void) { return rnd() % 1000000 / 1e6; }
@@ -69,12 +70,12 @@ static void make_frame(void) {
   free(buf); nextFrame += 1000.0 / 60; wireFree = at;
 }
 static void world(void) { while (nextFrame <= T && (int)frameNo < framesTotal) make_frame(); }
-int net_recv_from(int fd, void* b, int n, int fl, void* a, int s, int* l) { (void)fd; (void)fl; (void)a; (void)s; (void)l; T += 0.002; world(); if (qh == qt || q[qh % QUEUE]->at > T) return -6; Packet* p = q[qh++ % QUEUE]; int k = p->n < n ? p->n : n; memcpy(b, p->d, (size_t)k); free(p); return k; }
+int net_recv_from(int fd, void* b, int n, int fl, void* a, int s, int* l) { (void)fd; (void)fl; (void)a; (void)s; (void)l; T += call; looked = T; world(); if (qh == qt || q[qh % QUEUE]->at > T) return -6; Packet* p = q[qh++ % QUEUE]; int k = p->n < n ? p->n : n; memcpy(b, p->d, (size_t)k); free(p); return k; }
 int net_send_to(int fd, const void* d, int n, int f, const void* a, int l) { (void)fd; (void)d; (void)f; (void)a; (void)l; return n; }
 double now_ms(void) { return T; }
 int net_create(int a, int b, int c) { (void)a; (void)b; (void)c; return 5; } int net_bind(int a, const void* b, int c) { (void)a; (void)b; (void)c; return 0; } int net_connect(int a, const void* b, int c) { (void)a; (void)b; (void)c; return 0; } int net_close(int a) { (void)a; return 0; } int net_set(int a, int b, int c, const void* d, int e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; } int net_get(int a, int b, int c, void* d, int e) { (void)a; (void)b; (void)c; (void)d; (void)e; return 0; }
-void native_rest(double ms) { T += ms + 0.05; }
-int net_poll(void* f, int c, int ms) { (void)c; if (cuts && cuts--) return T += cut, -4; struct { int fd; short e, r; }* p = f; double end = T + ms; world(); while (qh == qt && nextFrame < end && (int)frameNo < framesTotal) { T = nextFrame > T ? nextFrame : T; world(); } if (qh != qt && q[qh % QUEUE]->at <= end) { if (q[qh % QUEUE]->at > T) T = q[qh % QUEUE]->at; T += 0.03; p->r = 1; return 1; } T = end; return 0; }
+void native_rest(double ms) { T += ms + 0.05 + nap; nap = 0; }
+int net_poll(void* f, int c, int ms) { (void)c; if (cuts && cuts--) return T += cut, -4; T += nap, nap = 0; struct { int fd; short e, r; }* p = f; double end = T + ms; world(); while (qh == qt && nextFrame < end && (int)frameNo < framesTotal) { T = nextFrame > T ? nextFrame : T; world(); } if (qh != qt && q[qh % QUEUE]->at <= end) { if (q[qh % QUEUE]->at > T) T = q[qh % QUEUE]->at; T += 0.03; p->r = 1; return 1; } T = end; return 0; }
 void event(int k, int a, int b) { if (k == EV_KEY) { keyAsked++; pendingKey = 1; requestAt = T + 3 + 8; } else if (k == EV_LOST) { lostAsked++; if (!settings.canSkip) { pendingKey = 1; requestAt = T + 3 + 8; } else if (askN < 64) asks[askN].at = T + 3 + 8, asks[askN++].from = (u32)a; (void)b; } }
 // Single cases: small frames that carry nothing but their number, and a player that refuses some of them
 static int single, handed; static u32 list[64], missed; static int answers[64];  // answers[n]: with what frame n is refused, and in the tens how often
@@ -92,6 +93,14 @@ static int judge(const char* name, int n, const u32* wish) {
   return !ok;
 }
 static void fresh(int skip) { settings = (Settings){.payload = P, .codec = AV1, .fps = 60, .canSkip = (u32)skip, .pace = 1, .pingLength = 20, .hdr = 1}; T = 1000; seq = 0; handed = 0; shut = 0; memset(answers, 0, sizeof answers); command = 0; start(); }
+// Small pictures that are due, and behind each one a long row of packets
+static void rows(u32 f, u32 end) {
+  for (; f < end; f += 2) {
+    const double next = T + 33.4; whole(f, keyAsked + lostAsked ? 2 : 1); keyAsked = lostAsked = 0;
+    for (int i = 0; i < 200; i++) { const double later = i < 150 ? 0 : 7.8 + 0.06 * (i - 150); T += later; part(f + 1, i, 200, 1, 100); T -= later; }
+    run(40); T = fmax(T, next);
+  }
+}
 static int cases(void) {
   int bad = 0; single = 1; framesTotal = 0;
   fresh(0); whole(1, 2); run(1); whole(2, 1); run(1); whole(3, 1); run(1); whole(4, 1); part(5, 0, 3, 1, 100); seq++; part(5, 2, 3, 1, 100); run(8);
@@ -107,6 +116,66 @@ static int cases(void) {
   // A hand-over in vain stops this thread as long as any other: it counts for the longest one, but not for what a picture costs
   fresh(0); whole(1, 2); run(1); T += 17; answers[2] = 10 + FULL; vain = 9; whole(2, 1); run(30); vain = 0;
   if (figures.frames != 2 || figures.appendMaxUs < 9000 || figures.appendUs > 1000) bad = 1, printf("BAD  a refusal that took 9 ms: %u pictures, the longest hand-over %u us, all of them %u us\n", figures.frames, figures.appendMaxUs, figures.appendUs);
+  // Every byte counts. And a picture that is due goes out in the middle of a long row of packets, however slowly the TV takes them
+  fresh(0); given = 0; for (at = 1; at < 100; at++) whole(at, at == 1 ? 2 : 1), run(1), T += 16.7;
+  if (figures.kilobytes != given >> 10) bad = 1, printf("BAD  handed over %u kB, counted %u\n", given >> 10, figures.kilobytes);
+  call = 0.05, tardy = 0, longest = 200; const u32 bytes = figures.arriveBytes, us = figures.arriveUs; rows(at, 130);
+  if (figures.frames != 129 || tardy > 5) bad = 1, printf("BAD  a picture in the middle of a long row of packets: %u of 129 handed over, %.1f ms late\n", figures.frames, tardy);
+  // How fast they come in tells only the end of that row, for the rest lay there already: one in 0.06 ms
+  const double speed = (figures.arriveBytes - bytes) * 8.0 / (figures.arriveUs - us); if (fabs(speed - 191) > 30) bad = 1, printf("BAD  packets that come in with 191 Mbit/s: %.0f\n", speed);
+  // During a hand-over nobody takes the packets. Where the TV loses some then, the pictures soon wait until none is left
+  work = 2, places = 40, rows(130, 160); const u32 gone = figures.lost; crowd = 0, rows(160, 200);
+  if (gone < 4 || gone > 5 || figures.lost != gone || figures.frames != 199 - gone || crowd) bad = 1, printf("BAD  hand-overs that cost packets: %u of 199 handed over, %u lost, then %u more, and %u packets lay there meanwhile\n", figures.frames, gone, figures.lost - gone, crowd);
+  // They go on waiting as long as that costs nothing: a TV that leaves out nearly everything only talks nonsense
+  places = -1u; for (int i = 0; i < 4; i++) leftOutByTv += i ? 60 : 1, run(1000);
+  crowd = 0, rows(200, 210); if (crowd) bad = 1, printf("BAD  waiting costs nothing, but the pictures no longer wait\n");
+  // One that it left out weighs half as much as one that got lost: eight are still too few, ten are enough
+  T += 1000, leftOutByTv += 8; run(50); crowd = 0, rows(210, 220); if (crowd) bad = 1, printf("BAD  the TV left out eight pictures, and the others no longer wait\n");
+  T += 1000, leftOutByTv += 2; run(50); crowd = 0, rows(220, 230); if (!crowd) bad = 1, printf("BAD  the TV left out ten pictures, and the others still wait\n");
+  // Every second one is no nonsense, also at 120 pictures per second
+  for (int hz = 60; hz <= 120; hz += 60) { harm = 1280, waits = 1, pace.frame = 1000.0 / hz, T += 1000, leftOutByTv += (u32)hz / 2; run(50); if (waits) bad = 1, printf("BAD  the TV leaves out every second picture of %d, and the others still wait\n", hz); }
+  pace.frame = 1000.0 / 60;
+  // But what it leaves out anyway, two per second here, says nothing against waiting. One more does, and with none waiting is the better way for long
+  for (int i = 0; i < 400; i++) T += 1000, leftOutByTv += 2, run(1);
+  harm = 1024, waits = 1; for (int i = 0; i < 100; i++) T += 1000, leftOutByTv += 2, run(1);
+  if (!waits || harm > 1000) bad = 1, printf("BAD  the TV leaves out as many as always, and the others wait: %d, %d left\n", waits, harm);
+  harm = 1024, waits = 1; for (int i = 0; i < 9; i++) T += 1000, leftOutByTv += 3, run(1); if (waits) bad = 1, printf("BAD  the TV leaves out more than usual, and the others still wait: %d left\n", harm);
+  harm = 1024, waits = 1; for (int i = 0; i < 9; i++) T += 1000, run(1); if (harm != 1280) bad = 1, printf("BAD  while the others wait, the TV leaves out none any more: %d left\n", harm);
+  // A little more, in every fourth second, takes about half a minute, for the usual isn't learned from those that wait. Nor does one bad second change it
+  usual = 2, harm = 1024, waits = 1; for (int i = 0; i < 36; i++) T += 1000, leftOutByTv += i & 3 ? 2 : 3, run(1); if (waits) bad = 1, printf("BAD  the TV leaves out a little more than usual, and the others still wait: %d left\n", harm);
+  usual = 0; T += 1000, leftOutByTv += 30, run(1); harm = 1024, waits = 1; for (int i = 0; i < 9; i++) T += 1000, leftOutByTv += 3, run(1); if (waits) bad = 1, printf("BAD  after one bad second %.1f per second count as usual\n", usual);
+  usual = harm = waits = 0;
+  // Losses that have another reason don't count, nor does a picture that the PC leaves out
+  for (at = 230; at < 266; at += 6) { crowd = 0; rows(at, at + 2); whole(at + 3, 1); run(1); T += 17; torn(at + 4, 1, 1); whole(at + 5, 2); keyAsked = lostAsked = 0; run(1); T += 17; }
+  if (!crowd || figures.skipped != 6 || figures.lost != gone + 6) bad = 1, printf("BAD  %u pictures that the PC left out and %u that got lost for another reason: the others wait again\n", figures.skipped, figures.lost - gone);
+  // However many get lost behind such a hand-over, it counts once
+  places = 40, harm = 0, rows(266, 268), places = -1u; for (at = 268; at < 271; at++) torn(at, 1, 1);
+  if (harm < 250 || harm > 256) bad = 1, printf("BAD  a hand-over in the middle, and four pictures get lost: %d\n", harm);
+  whole(271, 2); keyAsked = lostAsked = 0; run(1); T += 17;
+  // Each hand-over that cost nothing takes one off, and so does each second (16 here). If nobody says that waiting costs something, they try it
+  // again after a quarter of an hour
+  harm = 200, rows(272, 312); if (harm > 175 || harm < 155) bad = 1, printf("BAD  20 good hand-overs in the middle: %d of 200 left\n", harm);
+  harm = 1024, waits = 1, crowd = 0; for (double until = T + 1000000; T < until;) run(20); rows(312, 322); if (crowd) bad = 1, printf("BAD  they tried it again too early\n");
+  for (double until = T + 60000; T < until;) run(20); crowd = 0, rows(322, 332); if (!crowd || harm < 0) bad = 1, printf("BAD  a quarter of an hour later the pictures still wait, or there is credit for later losses: %d\n", harm);
+  // A new stream begins with a clean slate. And without the pacer the left-out ones count only once as well
+  harm = 1100, waits = 1, rushed = 9, usual = 1, fresh(0); if (harm || waits || rushed || usual) bad = 1, printf("BAD  the losses of the last stream count in the next one\n");
+  settings.pace = 0, leftOutByTv = 6, start(), harm = 1100, waits = 1; for (int i = 0; i < 9; i++) run(50), T += 1000; if (!waits) bad = 1, printf("BAD  without the pacer %u pictures that the TV left out count again each second\n", leftOutByTv - 1);
+  leftOutByTv = 0;
+  // A full player that takes its time for each refusal: in between the thread looks for packets
+  fresh(0); whole(1, 2); run(1); T += 17; answers[2] = 8 * 10 + FULL, vain = 1.5; whole(2, 1); stall = 0; run(40); vain = 0;
+  if (figures.frames != 2 || stall > 1) bad = 1, printf("BAD  a full player refused a picture several times: %u of 2 handed over, and for %.1f ms nobody looked for packets\n", figures.frames, stall);
+  work = 0;
+  // And what piled up while this thread stood still comes first, up to a whole picture on a TV that is fast enough. Neither does a picture that is
+  // hardly late go out in the middle
+  for (int still = 0; still < 2; still++) {
+    fresh(0); for (at = 1; at < 101; at++) whole(at, at == 1 ? 2 : 1), T += at < 99 ? 16.7 : 9;
+    for (T = 1000; !waitingCount || figures.frames < 99;) run(1);
+    const double soon = still ? T + 1 : waiting[0]->due - 4, from = T;
+    T = soon; for (int i = 0; i < (still ? 150 : 112); i++) part(101, i, 200, 1, 100);
+    T = still ? from : soon, call = still ? 0.025 : 0.05, crowd = 0, tardy = 0, nap = 20 * still; run(1);
+    if (nap || figures.frames != 100 || tardy < 1.5 || crowd) bad = 1, printf("BAD  a pause of %d ms: %u of 100 handed over, %.1f ms late, and %u packets lay there meanwhile\n", 20 * still, figures.frames, tardy, crowd);
+  }
+  call = 0.002, longest = 3;
   // Something cuts off a wait: it goes on, but only for what is left. An error that always comes back at once ends it
   for (int i = 0; i < 2; i++) { const double from = T; cut = i ? 0 : 30, cuts = i ? 1000 : 3; net_wait(5, NET_IN, 100); if (i ? T - from > 1 || cuts < 900 : fabs(T - from - 100) > 1) bad = 1, printf("BAD  a wait of 100 ms, cut off after %.0f ms: %.0f ms\n", cut, T - from); cuts = 0; }
   // If the player does say it, nobody waits for that second
@@ -152,8 +221,11 @@ static int cases(void) {
 }
 int append(const void* data, int n, int key, double pts, double dur) {
   if (single) {
-    const u32 f = *(const u32*)data; int* a = &answers[f & 63]; if (n < 5 || n > 3 * P) { printf("BAD  %d bytes handed over\n", n); return GAVE; }
-    if (T < shut) return CLOSED; if (*a / 10) return T += vain, *a -= 10, *a % 10; if (handed < 64) list[handed++] = f; return GAVE;
+    const u32 f = *(const u32*)data; int* a = &answers[f & 63]; if (n < 5 || n > (int)longest * P) { printf("BAD  %d bytes handed over\n", n); return GAVE; }
+    if (T < shut) return CLOSED; if (*a / 10) return stall = fmax(stall, T - looked), T += vain, *a -= 10, *a % 10; if (handed < 64) list[handed++] = f; given += (u32)n; tardy = fmax(tardy, T - waiting[0]->due); u32 lie = 0; while (qh + lie != qt && q[(qh + lie) % QUEUE]->at <= T) lie++; if (lie > crowd) crowd = lie; T += work;
+    for (lie = 0; qh + lie != qt && q[(qh + lie) % QUEUE]->at <= T;) lie++;
+    for (; lie > places; lie--) { free(q[(qh + lie - 1) % QUEUE]); for (int i = qh + (int)lie; i < qt; i++) q[(i - 1) % QUEUE] = q[i % QUEUE]; qt--; }
+    return GAVE;
   }
   (void)dur; T += 0.4; static double fullUntil; if (full && rnd() % 50 == 0) fullUntil = T + (rnd() % 4 ? 0.1 : rnd() % 60);
   if (T < fullUntil) return FULL;
@@ -169,7 +241,7 @@ int append(const void* data, int n, int key, double pts, double dur) {
   decodable[m] = (u32)found; if (pts <= lastPtsSeen) { badCount++; printf("time stamps go back\n"); } lastPtsSeen = pts; lastGood = (u32)found; gaveCount++; lastAppend = T; return GAVE;
 }
 int main(int c, char** v) {
-  if (c > 1) rng ^= (u64)atoi(v[1]) * 0x9E3779B97F4A7C15ull; framesTotal = c > 2 ? atoi(v[2]) : 1200; lossRate = c > 3 ? (u32)atoi(v[3]) : 0; burst = c > 4 ? (u32)atoi(v[4]) : 1; swapRate = c > 5 ? (u32)atoi(v[5]) : 0; mode = c > 6 ? (u32)atoi(v[6]) : 0; if (c > 7) P = atoi(v[7]) - 16; if (c > 8) FEC = atoi(v[8]);
+  if (c > 1) rng ^= (u64)atoi(v[1]) * 0x9E3779B97F4A7C15ull; framesTotal = c > 2 ? atoi(v[2]) : 1200; lossRate = c > 3 ? (u32)atoi(v[3]) : 0; burst = c > 4 ? (u32)atoi(v[4]) : 1; swapRate = c > 5 ? (u32)atoi(v[5]) : 0; mode = c > 6 ? (u32)atoi(v[6]) : 0; if (mode & 16) call = 0.06; if (c > 7) P = atoi(v[7]) - 16; if (c > 8) FEC = atoi(v[8]);
   if (c > 1 && atoi(v[1]) < 0) return cases();
   reed_solomon_init(); nextFrame = T + 30;
   settings = (Settings){.payload = c > 9 ? atoi(v[9]) - 16 : P, .codec = AV1, .fps = 60, .canSkip = !(mode & 2), .pace = 1, .pingLength = 20, .hdr = 1, .light = {34000, 16000, 13250, 34500, 7500, 3000, 15635, 16450, 1000, 10, 1000, 400}}; full = mode & 4;

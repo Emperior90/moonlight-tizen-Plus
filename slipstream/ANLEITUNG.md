@@ -11,7 +11,7 @@ werden muss. Er steht unten in Abschnitt 7.
 1. Ist Moonlight Plus schon auf dem Fernseher, ist der Entwicklermodus an. Sonst: Apps → App-Einstellungen öffnen, auf der
    Fernbedienung 1 2 3 4 5 drücken (die Zahlen zeigt die Taste 123), den Entwicklermodus einschalten und die Adresse deines PCs
    eintragen. Danach die Einschalttaste halten, bis der Fernseher neu startet. Kurz drücken reicht nicht.
-2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.3.wgt` wählen und installieren. Der Knopf heißt „Eine Datei installieren…“, auf
+2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.4.wgt` wählen und installieren. Der Knopf heißt „Eine Datei installieren…“, auf
    Englisch „Install a file…“ und in älteren Fassungen „Custom WGT File“.
 3. Hast du die App schon unter ihrem ersten Namen „Mondschein“ installiert, lösche diese am Fernseher. Für ihn sind das zwei
    verschiedene Apps. Kopple den PC in Slipstream neu.
@@ -66,7 +66,8 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
   - **„Bild fehlte schon am PC“:** Bei 60 Hz am PC laufen Spiel und Bildschirm oft nebeneinander her, und dann fällt immer wieder ein
     Bild aus. Stelle den Bildschirm am PC auf **120 Hz** und lass das Spiel auf 60 Bilder begrenzt. Ohne diese Grenze arbeitet der PC
     doppelt so viel. Stellt ein Skript bei jedem Start 60 Hz ein, ändere es dort. Geht das nicht, schalte im Spiel **V-Sync** ein, und
-    wieder aus, wenn es damit träge wird oder langsamer läuft. Hilft beides nicht, nimm weniger Details oder DLSS „Performance“.
+    wieder aus, wenn es damit träge wird oder langsamer läuft. Hilft beides nicht, oder schafft das Spiel nur in schweren Szenen
+    keine 60 Bilder, nimm weniger Details oder DLSS „Performance“.
   - **„Bild ging unterwegs verloren“** oder **„Bild kam zu spät an“:** Meist war das WLAN kurz gestört. Passiert das oft und
     hilft eine kleinere Datenmenge, bietet dir die App sie nach dem Spiel an.
   - **„Fernseher ließ ein Bild aus“:** Meist kannst du dagegen nichts einstellen. Sind die „Zahlen im Bild“ an, schalte sie aus. Kommt

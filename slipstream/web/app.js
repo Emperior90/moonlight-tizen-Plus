@@ -1,7 +1,7 @@
 // The app itself: what it knows of the TV and the PC, and its screens outside a stream.
 'use strict';
 
-const VERSION = '1.1.3';
+const VERSION = '1.1.4';
 
 const App = {
   modules: {},
@@ -357,7 +357,7 @@ function home() {
       const words = [said, text && `${lasted(total)} gespielt. ${text}`].filter(Boolean).join(' ');
       // Something was wrong, and less data helps: that is one press from here. Who doesn't want it isn't asked again
       if (less && total.bitrate === Settings.all.mbits * 1000 && less < Settings.all.mbits && Store.read('enough', 0) !== Settings.all.mbits) {
-        const answer = await question(text, [said, `Mit weniger Datenmenge passiert das seltener. Jetzt sind ${Settings.all.mbits} Mbit/s eingestellt.`].filter(Boolean), [[`Auf ${less} Mbit/s senken`, 'less'], ['So lassen', 'keep']]);
+        const answer = await question(text, [said, `Eine kleinere Datenmenge hilft dagegen oft. Jetzt sind ${Settings.all.mbits} Mbit/s eingestellt.`].filter(Boolean), [[`Auf ${less} Mbit/s senken`, 'less'], ['So lassen', 'keep']]);
         if (answer === 'less') Settings.set('mbits', less), toast(`Ab jetzt sind es ${less} Mbit/s.`);
         else if (answer === 'keep') Store.write('enough', Settings.all.mbits);
       } else if (words) {
@@ -702,11 +702,12 @@ function settings(section = 'picture') {
     } });
 }
 
-// What the bitrate means for this picture. The wishes are those for AV1, which needs the least
+// What the bitrate means for this picture. The wishes are those for AV1, which needs the least. In 4K, from 170 on a picture fills more than
+// one of the groups in which lost packets are repaired, and gaps heal worse
 function rateNote({ size, fps, mbits }) {
   const wish = { 480: 10, 720: 20, 1080: 40, 1440: 70, 1800: 100, 2160: 130 }[size] * { 30: 0.6, 60: 1, 90: 1.3, 120: 1.6 }[fps];
   return mbits < wish * 0.45 ? 'Wenig für dieses Bild: Bewegungen werden weicher' : mbits < wish * 0.95 ? 'Gut für die meisten Spiele'
-    : mbits <= wish * 1.6 ? 'Sehr gutes Bild. Braucht ein starkes WLAN' : 'Mehr, als man sieht. Kostet nur WLAN-Reserve';
+    : mbits <= wish * 1.3 ? `Sehr gutes Bild${mbits < 80 ? '' : '. Braucht ein starkes WLAN'}` : 'Mehr, als man sieht, und anfälliger im WLAN';
 }
 
 async function pcMenu(pc) {
@@ -734,7 +735,7 @@ async function pcMenu(pc) {
 
 // ---- what the app tells about itself ----
 
-const table = rows => make('table', { class: 'facts' }, make('tbody', null, rows.filter(Boolean).map(([name, value, kind]) => make('tr', null, make('td', null, name), make('td', { class: kind || '' }, String(value).replace(/-mal/g, '-\u2060mal'))))));  // "3-mal" stays in one line
+const table = rows => make('table', { class: 'facts' }, make('tbody', null, rows.filter(Boolean).map(([name, value, kind]) => make('tr', null, make('td', null, name), make('td', { class: kind || '' }, tied(value))))));
 
 function lastGame() {
   const g = Store.read('last', null);
@@ -748,15 +749,15 @@ function lastGame() {
     ['Spiel', `${g.app}, ${day(g.when)}, ${lasted(g)}`],
     ['Ergebnis', words[0], words[1]],
     ['Format', formatName(g) + ', ' + g.tone],
-    ['Datenmenge', `${comma(g.mbits, 0)} von ${comma(g.bitrate / 1000, 0)} Mbit/s, kam mit ${comma(g.speed, 0)} Mbit/s an`],
+    ['Datenmenge', `${comma(g.mbits, 0)} von ${comma(g.bitrate / 1000, 0)} Mbit/s${g.speed ? `, kam mit ${comma(g.speed, 0)} Mbit/s an` : ''}`],
     ['Bilder', `${n(frames)} angekommen${g.seconds > 60 ? ` (${comma(frames / g.seconds, 0)} pro Sekunde${slow ? ', ' + slow : ''})` : ''}, ${n(g.shown)} gezeigt, ${n(p.lost)} verloren, ${n((p.skipped || 0) + ((g.game || [])[3] || 0))} vom PC und ${n(g.dropped)} vom Fernseher ausgelassen${g.early ? ` (${n(g.early)} beim Start oder im Menü)` : ''}, ${n(p.asked)}-mal ein Vollbild nachbestellt`],
     ['Pakete', `${n(p.packets + gone(p))}, davon ${n(gone(p))} verloren und ${n(p.repaired)} repariert`],
-    ['Zeit am PC je Bild', `${comma(g.hostMs)} ms, höchstens ${comma(g.hostMaxMs)} ms`],
+    ['Zeit am PC je Bild', g.hostMs ? `${comma(g.hostMs)} ms, höchstens ${comma(g.hostMaxMs)} ms` : 'nicht gemessen'],
     pcRate && ['Bildwechsel', `PC ${comma(pcRate, 2)}-mal pro Sekunde` + (tvRate ? `, Fernseher ${comma(tvRate, 2)}-mal` : '') + (apart > 0.02 ? `. Darum kann es ${apart > 1 ? 'dauernd' : `etwa alle ${Math.round(1 / apart)} s kurz`} ruckeln` : ''), apart > 0.02 ? 'warn' : ''],
-    ['Ankunft eines Bildes', `${comma(g.arriveMs)} ms, danach ${comma(g.holdMs)} ms gehalten`],
+    ['Ankunft eines Bildes', `${g.speed ? comma(g.arriveMs) + ' ms' : 'nicht gemessen'}, danach ${comma(g.holdMs)} ms gehalten`],
     ['Übergabe an den Fernseher', `${comma(g.appendMs, 2)} ms, höchstens ${comma(g.appendMaxMs, 1)} ms`],
     ['Ton', `Reserve ${g.lead} ms, ${n(s.packets)} Pakete, ${n(s.repaired)} repariert, ${n(s.replaced)} ersetzt, ${n(s.dry)}-mal leer`],
-    ['Arbeit des Fernsehers', `${comma(p.workUs / 10000 / (g.seconds || 1))} % eines Rechenkerns für das Bild, ${comma((s.workUs + s.appendUs) / 10000 / (g.seconds || 1))} % für den Ton`],
+    ['Arbeit des Fernsehers', `${comma(p.workUs / 10000 / (g.seconds || 1))} % der Zeit für das Bild, ${comma((s.workUs + s.appendUs) / 10000 / (g.seconds || 1))} % für den Ton`],
     g.breaks ? ['Unterbrechungen', g.breaks, 'warn'] : null,
     ['Player', g.format],
   ])];
@@ -776,7 +777,7 @@ function verdict(g) {
   if (tvRate > 45 && tvRate < 53) return ['Der Fernseher lief nur mit 50 Bildern pro Sekunde, darum ruckelte es dauernd. Schalte kurz auf ein eingeschaltetes HDMI-Gerät um und wieder zurück.', 'warn'];
   // Its screen changes 120 times per second, but it seems to show an app only 60 different pictures
   if (g.fps > 60 && left / all > 0.2) return ['Dein Fernseher zeigt hier wohl nur 60 Bilder pro Sekunde. Mit 60 hat der PC weniger Arbeit.', 'warn'];
-  if (p.lost >= 10 && p.lost / all >= 0.005) return ['Das WLAN hat viele Bilder verloren.', 'warn', less];
+  if (p.lost >= 10 && p.lost / all >= 0.005) return ['Unterwegs gingen viele Bilder verloren. Meist liegt das am WLAN.', 'warn', less];
   if (p.refused >= 10 && p.refused / all >= 0.005) return ['Der Fernseher kam mit dem Bild nicht mit.', 'warn', less];
   if (g.hostMs > 0.75 * time) return [`Der PC war ${g.hostMs > time ? 'zu langsam' : 'fast am Limit'}: ${comma(g.hostMs)} von ${comma(time)} ms für jedes Bild. Weniger Last im Spiel hilft, zum Beispiel DLSS „Performance“.`, 'warn'];
   const behind = g.behind > left / 2;  // the TV skipped them because they came so late that the next one was already there
@@ -788,19 +789,20 @@ function verdict(g) {
   }
   // A game with a limit but without V-Sync has a clock of its own beside the screen of the PC. Where they cross, pictures are missing there, for a while even many
   const cure = `Läuft der Bildschirm am PC mit 60 Hz, stell ihn auf 120 und begrenze das Spiel auf ${g.fps}, oder schalte im Spiel V-Sync ein. Sonst helfen weniger Details oder DLSS „Performance“.`;
-  if (slowly(g)) return [`Das Spiel kam am PC nicht immer auf ${g.fps} Bilder pro Sekunde, ${slowly(g).replace('nur', 'nur auf')}. Dann ruckelt es. ${g.fps > 60 ? `Läuft der Bildschirm am PC mit mindestens ${g.fps} Hz? Wenn nicht, stelle ihn um. Sonst helfen weniger Details.` : cure}`, 'warn'];
+  // If so many are missing, the card is more often at its limit. 120 Hz make it no faster, and V-Sync could even halve what it draws
+  if (slowly(g)) return [`Das Spiel kam am PC nicht immer auf ${g.fps} Bilder pro Sekunde, ${slowly(g).replace('nur', 'nur auf')}. Dann ruckelt es. ${g.fps > 60 ? `Läuft der Bildschirm am PC mit mindestens ${g.fps} Hz? Wenn nicht, stelle ihn um. Sonst helfen weniger Details.` : `Zuerst helfen weniger Details oder DLSS „Performance“. Bleibt es so, stell den Bildschirm am PC auf 120 Hz und begrenze das Spiel auf ${g.fps} Bilder.`}`, 'warn'];
   const [played, few, , missing = 0, late = 0] = g.game || [0], times = [often(late, played), often(p.lost, g.seconds), often(left, g.seconds)];
   if (g.sound.dry >= 10 && g.sound.dry * 20 > g.seconds) return ['Der Ton ist oft kurz ausgefallen. Mehr „Reserve beim Ton“ hilft: 60 oder 100 ms (Einstellungen, Erweitert).', 'warn'];
   // After a lost picture everything stands three times as long as when one came late or the TV left one out
   if (few + late >= 60 && missing > 0.01 * g.fps * played) return [`Am PC fehlten ${comma(100 * missing / g.fps / played)} % der Bilder${few ? ', manchmal viele hintereinander' : ''}. Dann ruckelt es. ${cure}`, 'warn'];
   if (times[0] && !(times[1] && 3 * p.lost > late)) return [`Am PC kam ${times[0]} ein Bild zu spät, das ruckelt kurz. ${cure}`, 'warn'];
-  if (times[1]) return [`Im WLAN gingen ${p.lost.toLocaleString('de-DE')} Bilder verloren, dann ruckelt es.`, 'warn'];
+  if (times[1]) return [`Unterwegs gingen ${p.lost.toLocaleString('de-DE')} Bilder verloren, dann ruckelt es. Meist liegt das am WLAN.`, 'warn'];
   if (times[2]) return [behind ? `Es kam ${times[2]} ein Bild zu spät an, das ruckelt kurz. Meist liegt das am WLAN.` : `Der Fernseher hat ${times[2]} ein Bild ausgelassen. In ruhigen Schwenks kann das kurz ruckeln.`, 'warn'];
   // Now and then is normal and needs no advice. But whoever read of a jerk in the menu shall not hear afterwards that nothing was missing.
   // One or two that the TV left out can come from the menu itself
   const skipped = left + (p.refused || 0), most = Math.max(p.lost, missing, skipped);
   if (blind) return ['Der Fernseher meldet keine gezeigten Bilder. Blieb er schwarz, wähle unter „Bild“ einen anderen Codec.', ''];
-  const why = most === p.lost ? 'ging im WLAN ein Bild verloren' : most === missing ? 'fehlte ein Bild schon am PC' : behind ? 'kam ein Bild zu spät an' : 'ließ der Fernseher ein Bild aus';
+  const why = most === p.lost ? 'ging unterwegs ein Bild verloren' : most === missing ? 'fehlte ein Bild schon am PC' : behind ? 'kam ein Bild zu spät an' : 'ließ der Fernseher ein Bild aus';
   return [p.lost || most > 2 ? `Fast alles lief glatt. Ab und zu ${why}.` : 'Kein Bild ging verloren.', 'good'];
 }
 

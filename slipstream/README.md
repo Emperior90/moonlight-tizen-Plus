@@ -57,8 +57,16 @@ the last one again. The browser would take back the old one much later, which is
 ### The way of the picture (`core/video.c`, `core/pace.h`)
 
 Every packet is received directly at its final place in the frame, without a copy. Losses are repaired with Reed-Solomon in vector
-instructions. A complete frame waits for its moment, and the player gets it straight from the same memory. While a frame comes in,
-the thread wakes about once per millisecond instead of once per packet.
+instructions. A complete frame waits for its moment, and the player gets it straight from the same memory. While a frame comes in, the
+thread wakes about once per millisecond instead of once per packet. It hands over what is due once no packet is left. If that doesn't
+happen in time, because the TV takes the packets too slowly, a frame that is 2 ms late goes out in the middle of the row, but only
+after 4 ms of taking packets: what piled up while the thread stood still has to come first, or the buffer of the TV runs over, and a
+fast TV is through with a whole picture before that. During such a hand-over nobody takes the packets, so the thread keeps an account
+of what that costs. After about five lost frames in a short time it waits for the end of the row again. That has its price as well on
+a TV that shows only the newest picture, for it leaves out more of them then. After about ten beyond the usual, or a quarter of an
+hour without any, the thread has another try. How fast the packets come in is measured from the moment on at which none was left.
+Those before say how fast the TV takes them, and not how fast the network is.
+
 After a loss that can't be repaired, frames that build on the lost one are left out and a new complete picture is asked for at
 once. The PC sends that one besides the next frame. If it gets lost as well (its number and its first packet tell), the module asks
 again at once, with the other kind of request: that makes the next frame a complete picture, so nothing has to fit into the router
@@ -102,7 +110,8 @@ neither counts.
 
 Not every jerk comes from the stream. The capture times also tell how many pictures the game made per second, and how often the PC had
 no new one when its screen changed (`hops`: a game without V-Sync has a clock of its own). The words after a game name the cause, and the
-menu over the game tells for half a minute where the last jerk came from.
+menu over the game tells for half a minute where the last jerk came from. If the game misses its rate for a tenth of the time, the card is
+more often at its limit than beside the screen, and the figures can't tell the two apart: the words name both, less load first.
 
 Sunshine doesn't tell the TV how bright an HDR picture gets, and nobody knows what this TV makes of that. For a comparison in the running
 game the module can write such data into the complete pictures itself (`add_light()`; brightest 1,000 or 4,000 nits, black at 0).
@@ -252,7 +261,7 @@ Without a TV and without a PC:
 
 ```
 gcc -O2 -DNATIVE -w -I../moonlight-common-c/reedsolomon -o /tmp/video_test test/video_test.c ../moonlight-common-c/reedsolomon/rs.c -lm
-/tmp/video_test 1 600 500 2 100 0        # seed, frames, loss, burst, swapped packets, codec; -1 = single cases
+/tmp/video_test 1 600 500 2 100 20       # seed, frames, loss, burst, swapped packets, mode (16 = slow TV, 4 = full player); -1 = single cases
 gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/audio_test test/audio_test.c <libopus.a> -lm
 /tmp/audio_test 7 1 30                   # world (0 to 27), seed, seconds; -1 = the channels behind, hidden in stereo
 gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/silence_test test/silence_test.c -lm

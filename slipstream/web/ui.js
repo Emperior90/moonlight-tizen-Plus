@@ -387,11 +387,14 @@ function selection(title, values, now) {
   });
 }
 
+// What belongs together stays in one line: "3-mal", "40 %"
+const tied = text => String(text).replace(/-mal/g, '-\u2060mal').replace(/ %/g, '\u00a0%');
+
 // A short message at the bottom. It leaves by itself
 const hushToast = () => document.querySelectorAll('.toast').forEach(one => one.remove());
 function toast(text, kind = '') {
   hushToast();
-  const one = make('div', { class: 'toast ' + kind }, text);
+  const one = make('div', { class: 'toast ' + kind }, tied(text));
   document.body.appendChild(one);
   setTimeout(() => one.remove(), Math.max(3500, 1500 + text.length * 60));
 }

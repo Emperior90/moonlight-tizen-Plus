@@ -48,13 +48,13 @@ typedef struct {
 typedef struct {
   u8 *mem, *spare;  // the data of the frame, and the repair packets
   u32 frame, stamp, packets;
-  u32 round, early;  // the look into the network that brought the first packet, and the packets that lay there already
+  u32 early;     // packets that lay there already when the thread looked
   u16 perBlock;  // data packets of every block but the last
   u8 last;       // number of the last block
   u8 state;
   Block block[4];
   u32 got[(MAX_DATA + 4 * 1024) / 32];
-  double first, complete, due, pts, until;  // until: so long a full player is asked again
+  double since, complete, due, pts, until;  // since: from then on the thread watches the others come in; until: so long a full player is asked again
   u8 *out;
   u32 length;
   u8 key, kind;
@@ -121,6 +121,9 @@ static u32 payload, newest;  // bytes of a packet, highest frame number seen
 static int need;             // 0 = every frame can be shown, 1 = wait for a frame that skips the lost ones, 2 = for a keyframe
 static int broken;           // the same for the frames that wait already: the player refused one that they build on
 static u32 lostFrom;         // first lost frame since the last good one
+static u32 rushed;           // the frame that came in while a picture was handed over in the middle of a row of packets
+static int harm, waits;      // what that has cost lately, and whether the pictures wait for the end of the row until it is paid off: see drain()
+static double usual;         // so many pictures the TV leaves out in a second while none of them waits
 static double askedAt, nextPing, gap, lastSecond, lastPts, tickAt, gaveLast;
 static Pace told;            // only its beat is used: what the reports of the page alone make of it
 static double toldAt;        // when they made sense last
@@ -130,7 +133,7 @@ static u32 requests, answerFrom;  // requests since the last good frame; the fir
 static double quiet;  // until then only repair packets come that nobody needs any more
 static double pingSince;
 static u32 pingNumber, lastStamp, stampHigh, beatStamp, beatFrame, lastTick;
-static u32 looks;     // how often the thread has looked for packets
+static u32 uncounted; // bytes that don't fill a kilobyte yet
 static u16 lastNumber;  // the highest packet number so far
 static int hole;        // a packet number is missing since the last complete frame
 static int fd = -1;
@@ -195,6 +198,7 @@ static void without(u32 from, u32 to, double t, int key) {
 static void lost(u32 from, u32 to, double t, int key) {
   if (hole) figures.lost += to - from + 1;
   else figures.skipped += to - from + 1;
+  if (hole && rushed) rushed = 0, harm += 256, waits |= harm >= 1024;
   without(from, to, t, key);
 }
 
@@ -373,6 +377,7 @@ static void complete(Slot* s, double t) {
     return;
   }
   hole = 0;
+  if (rushed && s->frame > rushed) rushed = 0, harm -= harm > 0;
   s->length = used - 8;
   s->out = s->mem + 8;
   const Block* final = &s->block[s->last];
@@ -380,8 +385,8 @@ static void complete(Slot* s, double t) {
   s->kind = (u8)kind;
   s->key = kind == 2;
   figures.lastFrame = s->frame;
-  if (s->packets > s->early && t > s->first) {
-    const double time = t - s->first;
+  if (s->since && t > s->since) {
+    const double time = t - s->since;
     const u32 seen = s->packets - s->early;
     figures.arriveUs += (u32)(time * 1000);
     figures.arriveBytes += seen * (payload + HEAD + 28);
@@ -468,7 +473,9 @@ static void give(double t) {
     figures.gaveAt = (u32)(u64)((t - settings.zero) * 100);  // begins anew after twelve hours
     figures.gaveBytes = s->length;
     if (!figures.frames++) event(EV_SHOWN, 0, 0);
-    figures.kilobytes += s->length >> 10;
+    uncounted += s->length;
+    figures.kilobytes += uncounted >> 10;
+    uncounted &= 1023;
     figures.appendUs += us;
   } else {
     // Only a keyframe surely doesn't build on it: one that skips lost frames may still be the answer to an older question
@@ -482,6 +489,12 @@ static void give(double t) {
     if (!closed && t - askedAt > patience()) ask(t, 1);
   }
   release(s);
+}
+
+// Hands over every picture that is due, and returns the time after that. If a full player refuses one, it gets its next chance after the packets
+static double give_due(double t) {
+  for (int n = waitingCount + 1; waitingCount && waitingCount < n && waiting[0]->due <= t + 0.05; t = now_ms()) n = waitingCount, give(t);
+  return t;
 }
 
 // ---- one packet ----
@@ -512,8 +525,7 @@ static Slot* begin(u32 frame, double t) {
   s->state = FILLING;
   s->packets = 0;
   s->perBlock = 0;
-  s->first = t;
-  s->round = looks;
+  s->since = 0;
   for (int i = 0; i < 4; i++) s->block[i] = (Block){.high = -1};
   __builtin_memset(s->got, 0, sizeof s->got);
   filling = s;
@@ -569,7 +581,6 @@ static void take(u8* at, int n, double t) {
   }
   if (count != b->data) return;
   s->packets++;
-  if (s->round == looks) s->early = s->packets;
   if (index < count) {
     u8* to = place(s, number, index);
     if (to != data) __builtin_memmove(to, data, payload);
@@ -625,10 +636,15 @@ static u8* next_place(void) {
   return scratch;
 }
 
+// During a hand-over nobody takes the packets. If the buffer of the TV runs over then, one picture in time costs several that get lost. So this
+// thread keeps an account of the frame that came in meanwhile: each one that got lost counts 256, every other one and every second take one off,
+// and after about five in a short time the pictures wait again until no packet is left. But on a TV that shows only the newest picture, waiting
+// costs some as well: each one that it leaves out beyond the usual takes 128 off, and at 0 they no longer wait. So either way goes on until it
+// has cost about as much as the other one
 static int drain(int most) {
   int n = 0;
   double t = now_ms();
-  looks++;
+  const double begun = t;
   while (n < most) {
     u8* at = next_place();
     copy32(kept, at);
@@ -636,10 +652,18 @@ static int drain(int most) {
     const int r = net_take(fd, at, HEAD + MAX_PAYLOAD);
     if (r < 0) {
       copy32(at, kept);
+      if (filling && !filling->since) filling->since = now_ms(), filling->early = filling->packets;
       return n;
     }
-    if ((++n & 15) == 0) t = now_ms();
     take(at, r, t);
+    if (++n & 15) continue;
+    t = now_ms();
+    // Usually the pictures wait until no packet is left, but not for long. First comes what piled up while this thread stood still, and a fast TV
+    // is through with a whole picture before that
+    if (t - begun >= 4 && !waits && waitingCount && waiting[0]->due + 2 <= t) {
+      if (!rushed) rushed = newest;
+      t = give_due(t);
+    }
   }
   return n;
 }
@@ -659,7 +683,7 @@ EXPORT int start(void) {
     slots[i].state = FREE;
   }
   filling = 0;
-  waitingCount = started = closed = 0;
+  waitingCount = started = closed = rushed = harm = waits = usual = 0;
   payload = (u32)settings.payload;
   if (payload > MAX_PAYLOAD) payload = 0;
   newest = 0;
@@ -672,7 +696,7 @@ EXPORT int start(void) {
   lastPts = -1;
   nextPing = lastSecond = quiet = pingSince = tickAt = toldAt = own = 0;
   gap = 0.03;
-  stampHigh = lastTick = 0;
+  stampHigh = lastTick = uncounted = 0;
   hole = 1;  // the first frame counts from the very beginning: what came before our first packet got lost
   pace_init(&pace, 1000.0 / settings.fps);
   pace_init(&told, 1000.0 / settings.fps);
@@ -681,6 +705,12 @@ EXPORT int start(void) {
 
 static void every_second(double t) {
   lastSecond = t;
+  // The account of drain(). A TV that leaves out nearly all of them, or begins to count anew, says nothing about it
+  const u32 leftOut = leftOutByTv ? leftOutByTv - 1 : 0, fresh = leftOut - pace.drops;
+  const double more = (fresh * pace.frame < 667 ? fresh : 0) - usual;
+  if (waits) harm -= 1 + (int)__builtin_floor(128 * more + 0.5), harm = harm < 1280 ? harm : 1280;
+  else harm--, usual += more / 60;
+  if (harm <= 0) harm = waits = 0;
   const u32 tick = __atomic_load_n(&tvTick, __ATOMIC_RELAXED);
   if (tick != lastTick) {
     tickAt += (tick - lastTick) / 100.0;  // it begins anew after twelve hours
@@ -697,7 +727,8 @@ static void every_second(double t) {
     const double beat = 1e9 / tvRate;
     pace_tick(&pace, settings.zero + __builtin_floor((t - settings.zero) / beat) * beat);
   }
-  if (leftOutByTv && settings.pace && pace_dropped(&pace, leftOutByTv - 1, t)) figures.guardMoves++;
+  if (leftOutByTv && settings.pace && pace_dropped(&pace, leftOut, t)) figures.guardMoves++;
+  pace.drops = leftOut;  // also if the pacer is off
   figures.where = (u32)(pace.where + 4 * own);
   figures.drift = (int)(pace.faster * 1e7);
   figures.place = 8;
@@ -745,11 +776,7 @@ EXPORT int run(int steps) {
     if (closed == 1 && t - closedAt > 1000) closed = 2, ask(t, 1);
 
     const int n = drain(512);
-    t = now_ms();
-    while (waitingCount && waiting[0]->due <= t + 0.05) {
-      give(t);
-      t = now_ms();
-    }
+    t = give_due(now_ms());
     figures.workUs += (u32)((t - woke) * 1000);
     // Neither a picture that skips the lost ones nor a keyframe came in time
     if (need && newest && t - askedAt > patience()) need = 2, ask(t, 1);

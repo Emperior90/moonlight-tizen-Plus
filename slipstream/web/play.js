@@ -633,13 +633,13 @@ class Session {
     const f = this.latest;
     return `${this.format(this.stream.order.fullRange)} · ${comma(f.mbits, 0)} Mbit/s\n` +
       `${f.rate < 2 ? 'Das Bild steht' : comma(f.rate) + ' Bilder/s'} · verloren ${f.lost} · vom PC ausgelassen ${f.skipped} · vom Fernseher ausgelassen ${f.dropped} · repariert ${f.repaired}\n` +
-      `PC ${comma(f.pcMs)} ms · Weg höchstens ${f.trip} ms · ${f.arriveMs >= 0.05 ? `Bild kommt an in ${comma(f.arriveMs)} ms · ` : ''}Reserve Bild ${comma(f.waitMs, 0)} ms, Ton ${comma(f.soundMs, 0)} ms`;
+      `${f.pcMs ? `PC ${comma(f.pcMs)} ms · ` : ''}Weg höchstens ${f.trip} ms · ${f.arriveMs >= 0.05 ? `Bild kommt an in ${comma(f.arriveMs)} ms · ` : ''}Reserve Bild ${comma(f.waitMs, 0)} ms, Ton ${comma(f.soundMs, 0)} ms`;
   }
 
   // Two lines, and a third one for the last jerk: whoever opens the menu because of it reads where it came from
   shortly() {
     const f = this.latest, { order, hdr, jerk } = this.stream, ago = jerk ? Math.round((performance.now() - jerk.at) / 1000) : 99;
-    return [this.format(), f && `${f.rate < 2 ? 'Das Bild steht' : comma(f.rate, 0) + ' Bilder/s'} · ${comma(f.mbits, 0)} Mbit/s · PC ${comma(f.pcMs)} ms`,
+    return [this.format(), f && `${f.rate < 2 ? 'Das Bild steht' : comma(f.rate, 0) + ' Bilder/s'} · ${comma(f.mbits, 0)} Mbit/s${f.pcMs ? ` · PC ${comma(f.pcMs)} ms` : ''}`,
       ago < 30 ? `Ruckler vor ${Math.max(1, ago)} s: ${jerk.why}` : order.hdr && !hdr && 'HDR ist am PC aus'].filter(Boolean).join('\n');
   }
 
@@ -655,7 +655,7 @@ class Session {
     const minutes = ++all.minutes, n = all.frames || 1;
     if (minutes > 10 && minutes % 10) return;
     Log.say(`Minute ${minutes}: ${all.frames} Bilder, ${all.again} wiederholt, ${all.lost} verloren, PC ließ ${all.skipped} aus, TV ${all.dropped} (ungleiche Übergabe kostet ${comma(all.crowdedUs * this.stream.order.fps / n / 1000)} von 1000), zeigte ${all.shown}; Pakete fehlten ${gone(all)}${all.gap11 + all.gap21 + all.gap37 + all.gapMore ? ` (Lücken bis 11: ${all.gap11}, bis 21: ${all.gap21}, bis 37: ${all.gap37}, länger: ${all.gapMore})` : ''}, Vollbilder bestellt ${all.asked}${all.asked ? `, das letzte kam nach ${comma(picture.answerUs / 1000, 0)} ms` : ''}${all.overtaken ? `, doppelt oder überholt ${all.overtaken}` : ''}${all.moves ? `, Ausgabe ${all.moves}-mal verschoben` : ''}${picture.where & 3 ? `, sie folgt dem Fernseher (${picture.where & 3})` : ''}${picture.where > 3 ? ', seinen Takt zählt die App selbst' : ''}`);
-    Log.say(`… ${comma(all.kilobytes * 8.192 / 1000 / all.n, 0)} Mbit/s, kamen mit ${comma(all.arriveBytes * 8 / (all.arriveUs || 1), 0)} an, Weg höchstens ${Atomics.load(this.stream.link, LINK.TRIP)} ms, Takt ${comma(all.beats * 90000 / (all.beatTicks || 1), 2)} mit ${all.hops} Lücken, gehalten ${comma(all.holdUs / n / 1000)} ms, Reserve ${comma(picture.waitUs / 1000)} ms, ${picture.drift ? `Uhren ${comma(picture.drift / 10)} ppm auseinander, ` : ''}übergeben ${comma(all.appendUs / n / 1000, 2)} bis ${comma(all.appendMaxUs / 1000)} ms, zu spät ${all.late}, ` +
+    Log.say(`… ${comma(all.kilobytes * 8.192 / 1000 / all.n, 0)} Mbit/s, ${all.arriveUs ? `kamen mit ${comma(all.arriveBytes * 8 / all.arriveUs, 0)} an` : 'Tempo nicht gemessen'}, Weg höchstens ${Atomics.load(this.stream.link, LINK.TRIP)} ms, Takt ${comma(all.beats * 90000 / (all.beatTicks || 1), 2)} mit ${all.hops} Lücken, gehalten ${comma(all.holdUs / n / 1000)} ms, Reserve ${comma(picture.waitUs / 1000)} ms, ${picture.drift ? `Uhren ${comma(picture.drift / 10)} ppm auseinander, ` : ''}übergeben ${comma(all.appendUs / n / 1000, 2)} bis ${comma(all.appendMaxUs / 1000)} ms, zu spät ${all.late}, ` +
       `PC bis ${comma(all.hostMax / 10)} ms, Ton ${comma(sound.leadUs / 1000, 0)} ms, ersetzt ${all.replaced}, leer ${all.dry}, Arbeit Bild ${comma(all.pictureUs / 1000 / all.n)} und Ton ${comma(all.soundUs / 1000 / all.n)} ms/s, verschlafen Bild ${comma(all.pictureLate / 1000)} und Ton ${comma(all.soundLate / 1000)} ms, Controller höchstens ${Math.round(this.stream.input.longest)} ms nicht gelesen`);
     this.stream.input.longest = 0;
     this.sums = { n: 0, minutes };
