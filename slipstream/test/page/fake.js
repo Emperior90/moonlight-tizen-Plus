@@ -73,13 +73,14 @@ window.Worker = class {
     sim.link = link; sim.say = m => this.say(m); let n = 0;
     this.every(() => { if (!sim.control.silent) Atomics.store(link, LINK.HEARD, ++n); Atomics.store(link, LINK.READ, Atomics.load(link, LINK.WRITTEN)); if (!sim.control.holds) Atomics.store(link, LINK.THERE, Atomics.load(link, LINK.READ)); if (Atomics.load(link, LINK.STOP) && !this.bye) this.bye = true, this.say({ kind: 'end', reason: 'app', code: 0 }); }, 20);
   }
-  core(names, step) {
+  core(names, step, rate = 0) {
     const w = new Int32Array(new SharedArrayBuffer(4096)), at = 100; const add = (n, v = 1) => { w[at + names.indexOf(n)] += v; }, set = (n, v) => { w[at + names.indexOf(n)] = v; };
-    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, light: 800 });
+    w[3] = Math.round(rate * 1e6);
+    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, tvRate: 12, light: 800 });
     this.every(() => { if (w[0] & 1 && !this.bye && sim.hangs !== this.file) this.bye = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = 0, Atomics.and(w, 0, ~2); if (!this.bye) step(add, set); }, 16);
   }
-  video({ session }) {
-    const p = player(), track = p.tracks.find(one => one.kind === 'v'); let first = true, shown = true, told = false;
+  video({ session, settings }) {
+    sim.settings = settings; const p = player(), track = p.tracks.find(one => one.kind === 'v'); let first = true, shown = true, told = false;
     const refuses = () => typeof sim.tv.refuse === 'string' && sim.tv.refuse !== 'full' ? p.mime.includes(sim.tv.refuse) : sim.tv.refuse;
     this.core(PICTURE, (add, set) => {
       if (sim.noVideo) return; add('packets', 100); if (sim.weak) {
@@ -95,7 +96,7 @@ window.Worker = class {
       if (p.isOpen && Atomics.load(session, 0) !== track.sessionId) { this.closed = 0; add('refused'); if (!told) told = true, this.say({ kind: 'refused', text: 'AppendIgnoredError: wrong session_id' }); return; }
       if (refuses() || !p.isOpen) { add(this.closed ? 'left' : 'refused'); this.closed = p.isOpen ? 0 : performance.now(); if (!p.isOpen) return; if (shown === true) shown = 1, this.say({ kind: 'refused', full: sim.tv.refuse === 'full', text: sim.tv.refuse === 'full' ? 'Error: buffer overflow' : sim.tv.words || 'AppendInvalidVideoParametersError: is unsupported' }); return; }
       this.closed = 0; add('frames'); add('kilobytes', 300); sim.takenAt = performance.now(); if (Play.now && Play.now.stream) set('gaveAt', (sim.takenAt - Play.now.stream.zero) * 100); if (!sim.tv.black) p.shown++; if (shown) shown = false, this.say({ kind: 'shown' });
-    });
+    }, settings.rate);
   }
   // the worker of the loudspeaker test: one loudspeaker after the other, half a second each. With `groups` it is the film of „Fernseher prüfen“,
   // and of the pictures that come at once this TV shows only the newest
@@ -103,7 +104,7 @@ window.Worker = class {
     if (sim.tv.stuck) return;  // the hand-over never comes back
     const p = player(), names = groups || (rear ? ['front', 'behind'] : { 6: ['FL', 'FC', 'FR', 'BR', 'BL', 'LFE'], 8: ['FL', 'FC', 'FR', 'SR', 'BR', 'BL', 'SL', 'LFE'] }[channels]); let i = 0;
     sim.tests = (sim.tests || 0) + 1;
-    this.every(() => { if (sim.tv.dead && !this.told) this.told = true, this.say({ kind: 'refused', what: 'sound', text: 'Ton InvalidStateError: closed' }); if (i < names.length) { this.say({ kind: 'speaker', name: names[i++] }); if (groups) { const n = groups[i - 1]; setTimeout(() => { p.shown += n > 1 ? 8 * n : 60; p.dropped = (p.dropped || 0) + (n > 1 ? 8 * n - 8 : 0); }, 200); } } else if (!this.bye) this.bye = true, this.say({ kind: 'end' }); }, 500);
+    this.every(() => { if (sim.tv.dead && !this.told) this.told = true, this.say({ kind: 'refused', what: 'sound', text: 'Ton InvalidStateError: closed' }); if (i < names.length) { this.say({ kind: 'speaker', name: names[i++] }); if (groups) { const n = groups[i - 1]; setTimeout(() => { p.shown += n > 1 ? 8 * n : 60; p.dropped = (p.dropped || 0) + (n > 1 ? 8 * n - 8 : 0); if (sim.film) sim.film(p, n); }, 200); } } else if (!this.bye) this.bye = true, this.say({ kind: 'end' }); }, 500);
   }
   audio({ session }) {
     const p = player(), track = p.tracks.find(one => one.kind === 'a'); let next = 0, told = false;

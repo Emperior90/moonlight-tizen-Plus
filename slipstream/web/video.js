@@ -55,7 +55,7 @@ serve(imports, async ({ exports, memory }, data) => {
   const result = exports.start();
   if (result < 0) throw new Error(`Kein Netzwerkanschluss für das Bild (${result}, ${numberAt(memory, exports.netError)})`);
   postMessage({ kind: 'running', buffer: memory.buffer, room: numberAt(memory, exports.room),
-    figures: exports.figures.value, command: exports.command.value, leftOutByTv: exports.leftOutByTv.value, tvTick: exports.tvTick.value, light: at + 32 });
+    figures: exports.figures.value, command: exports.command.value, leftOutByTv: exports.leftOutByTv.value, tvTick: exports.tvTick.value, tvRate: exports.tvRate.value, light: at + 32 });
   while (exports.run(8)) await breathe();
   postMessage({ kind: 'end' });
 });

@@ -5,7 +5,7 @@
 const PICTURE = ['frames', 'keys', 'skips', 'lost', 'left', 'refused', 'packets', 'missing', 'repaired', 'kilobytes', 'arriveUs', 'arriveBytes',
   'hostTenths', 'hostFrames', 'hostMax', 'holdUs', 'appendUs', 'repairUs', 'appendMaxUs', 'repairMaxUs', 'late', 'calls', 'sleeps', 'polls',
   'guardMoves', 'waitUs', 'spreadUs', 'lastFrame', 'asked', 'strange', 'skipped', 'again', 'overtaken', 'beats', 'beatTicks', 'answerUs', 'workUs', 'sleptMaxUs', 'where',
-  'gaveAt', 'gaveBytes', 'crowdedUs', 'place', 'hops', 'gap11', 'gap21', 'gap37', 'gapMore', 'drift'];
+  'gaveAt', 'gaveBytes', 'crowdedUs', 'place', 'hops', 'gap11', 'gap21', 'gap37', 'gapMore', 'rows', 'slowRows', 'drift'];
 const SOUND = ['packets', 'repaired', 'replaced', 'late', 'left', 'silent', 'dry', 'appends', 'refused', 'workUs', 'appendUs', 'appendMaxUs',
   'wakes', 'bent', 'leadUs', 'spareUs', 'strange', 'size', 'sleptMaxUs'];
 const PEAKS = ['hostMax', 'appendMaxUs', 'repairMaxUs', 'sleptMaxUs'], NOW = ['waitUs', 'spreadUs', 'leadUs', 'spareUs', 'lastFrame', 'answerUs', 'size', 'where', 'gaveAt', 'gaveBytes', 'place', 'drift'],
@@ -82,7 +82,7 @@ class Stream {
       this.tell('step', 'launch');
       const asked = performance.now(), { key, url } = await this.ask('launch', { pc, app, resume, order });
       pc.heldUntil = Date.now() + PC_HOLDS;
-      Log.say(`${resume ? 'Fortsetzen' : 'Start'} nach ${Math.round(performance.now() - asked)} ms angenommen: ${this.player.name}, ${order.width}x${order.height}@${order.fps}, ${order.bitrate / 1000} Mbit/s, HDR ${order.hdr ? 'gewünscht' : 'aus'}, Ton ${order.channels} in ${order.outputs}, Reserve ${order.lead} ms`);
+      Log.say(`${resume ? 'Fortsetzen' : 'Start'} nach ${Math.round(performance.now() - asked)} ms angenommen: ${this.player.name}, ${order.width}x${order.height}@${order.fps}, ${order.bitrate / 1000} Mbit/s, HDR ${order.hdr ? 'gewünscht' : 'aus'}, Ton ${order.channels} in ${order.outputs}, Reserve ${order.lead} ms, ${order.even ? 'flüssige Bewegung' : 'schnelle Reaktion'}`);
       if (this.over) return this.ended;
 
       this.tell('step', 'connect');
@@ -120,7 +120,7 @@ class Stream {
       if (name === 'video') this.refusal = m.text, this.full = m.full;
       this.player.note(name + ' refused: ' + m.text);
     } else if (m.kind === 'running') {
-      if (name === 'video') this.picture = { words: new Int32Array(m.buffer), at: m.figures / 4, command: m.command / 4, dropped: m.leftOutByTv / 4, tick: m.tvTick / 4, light: m.light, last: {}, sum: {}, names: PICTURE };
+      if (name === 'video') this.picture = { words: new Int32Array(m.buffer), at: m.figures / 4, command: m.command / 4, dropped: m.leftOutByTv / 4, tick: m.tvTick / 4, rate: m.tvRate / 4, light: m.light, last: {}, sum: {}, names: PICTURE };
       else this.sound = { words: new Int32Array(m.buffer), at: m.figures / 4, command: m.command / 4, last: {}, sum: {}, names: SOUND };
       if (m.room) Log.once(`Empfangspuffer: ${m.room} Byte`);
       if (this.hdr === false) this.lightUp();  // the PC was quicker with that word
@@ -203,6 +203,7 @@ class Stream {
   fromPlayer(what, text) {
     if (what === 'open') {
       this.shut = '';
+      this.base = null;
       if (/TrackState/.test(this.refusal)) this.refusal = '';  // it only came because the player wasn't open yet
       Log.keep();
       this.command(this.picture, 2);
@@ -271,6 +272,7 @@ class Stream {
     // picture are the reason
     if (!aside) this.leftOut += Math.max(0, dropped);
     Atomics.store(this.picture.words, this.picture.dropped, this.leftOut + 1);
+    if (App.rate) Atomics.compareExchange(this.picture.words, this.picture.rate, 0, App.rate * 1e6);  // it was measured only after the start
     // When does the TV change its picture? The hand-over can keep to that (core/pace.h)
     requestAnimationFrame(at => this.over || Atomics.store(this.picture.words, this.picture.tick, (at - this.zero) * 100 >>> 0));  // its memory soon belongs to the next stream
     // A game that draws too few pictures jerks, however evenly they arrive. 30 and fewer are a film, a menu or a limit that somebody has set
@@ -292,7 +294,8 @@ class Stream {
       const stood = why === 'V' ? Math.round(Math.max(p.appendMaxUs, p.sleptMaxUs) / 1000) : '';
       if (why) this.jerk = { at: t, why: JERKS[why] }, this.jerks = [...this.jerks.slice(-35), this.seconds + why + stood];
     }
-    this.tell('second', { picture: p, sound: s, time, shown: tv.shown - before.shown, dropped, hops, hdr: this.hdr });
+    if (over) this.base = null;
+    this.tell('second', { picture: p, sound: s, time, shown: tv.shown - before.shown, dropped, hops, hdr: this.hdr, behind: t - this.zero - tv.time * 1000 });
     this.explore(p, dropped, aside);
 
     // A short gap heals by itself, so at first only the page hears of it. After that the PC tells what became of the game
@@ -334,10 +337,21 @@ class Stream {
     if (this.seconds <= 10) return;
     const { video } = this.player, late = p.late || p.lost, spot = this.spots[late ? 9 : p.place];
     if (late ? !this.isAway() : !aside) spot[0]++, spot[1] += left;
-    if (this.seconds === 20 && video.requestVideoFrameCallback) video.requestVideoFrameCallback((t, m) => Log.say(`Der Fernseher meldet Bild ${m.presentedFrames}, zu sehen ${comma(m.expectedDisplayTime - t)} ms danach`));
+    const read = name => Atomics.load(this.picture.words, this.picture.at + PICTURE.indexOf(name));
+    // Besides its counters it may tell of each picture by itself. Once a minute: how many of ours were there since the menu or another app came in
+    // between? One that never answers isn't asked again
+    if (video.requestVideoFrameCallback && !this.asked && (!this.base || this.seconds % 60 === 57)) {
+      this.asked = true;
+      video.requestVideoFrameCallback((t, m) => {
+        if (this.over) return;
+        const given = read('frames'), seen = m.presentedFrames, { base } = this;
+        this.asked = false;
+        if (base && seen >= base.seen) this.report = `${seen - base.seen} von ${given - base.given}, zu sehen ${comma(m.expectedDisplayTime - t)} ms danach`;
+        else this.base = { given, seen };  // the first one, or its number went back
+      });
+    }
     setTimeout(() => {
       if (this.over) return;
-      const read = name => Atomics.load(this.picture.words, this.picture.at + PICTURE.indexOf(name));
       const n = read('frames'), age = this.sinceGiven(), bytes = read('gaveBytes'), tv = this.player.counters(), inside = n - tv.taken;
       if (tv.blind || n !== read('frames') || age >= 1000 / this.order.fps) return;  // the next one came in between, or it is late
       this.usual += (bytes - this.usual) / ++this.looks;
@@ -462,11 +476,11 @@ class Stream {
     if (!this.playing || !this.picture || !this.sound) return null;
     this.read(this.picture);
     this.read(this.sound);
-    const { width, height, fps, codec, tenBit, fullRange, channels, outputs, bitrate, lead } = this.order, tv = this.player.counters();
+    const { width, height, fps, codec, tenBit, fullRange, channels, outputs, bitrate, lead, even } = this.order, tv = this.player.counters();
     // The seconds are counted and not taken from the clock: it also runs while the TV has put the page to sleep. HDR is what most of them
     // had: the PC may switch its screen back before the stream ends
     return withMeans({
-      when: Date.now(), seconds: this.seconds, width, height, fps, codec, tenBit, hdr: 2 * this.bright + !!this.hdr > this.seconds, full: !!fullRange, tone: toneOf(channels, outputs), bitrate, lead,
+      when: Date.now(), seconds: this.seconds, width, height, fps, codec, tenBit, hdr: 2 * this.bright + !!this.hdr > this.seconds, full: !!fullRange, tone: toneOf(channels, outputs), bitrate, lead, even,
       format: this.player.name, shown: tv.shown, dropped: tv.dropped, early: this.early || 0, behind: this.spots[9][1], game: this.game, picture: this.picture.sum, sound: this.sound.sum,
     });
   }

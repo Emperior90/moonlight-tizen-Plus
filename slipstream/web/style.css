@@ -54,10 +54,11 @@ h3 { font-size: 34px; line-height: 1.2; font-weight: 700; font-stretch: 75%; }
 .shelf, .track { position: absolute; left: 0; top: 0; width: 1920px; height: 972px; transform: var(--lean); }
 /* Hardly any games yet: the grid is still empty */
 .shelf:not(:has(.tile + .tile)), .found:not(:has(.choice + .choice))::before { background: linear-gradient(90deg, transparent 744px, var(--tar) 0 1412px, #000 0 1424px, var(--tar) 0 1577px, #000 0 1589px, var(--tar) 0 1742px, #000 0 1754px, var(--tar) 0 1908px, #000 0 1920px, var(--tar) 0) 0 0 / 2100px 100%; width: 2100px; }
-/* The TV only has to move and to blend these: nothing in them changes while they do */
+/* The TV only has to move and to blend these: nothing in them changes while they do. Both has to stand in `will-change`: otherwise the
+   browser paints the whole cover anew when a game begins to fade and once more when it is there */
 .tile, .car { position: absolute; left: 0; top: 0; width: 682px; height: 972px; padding-right: 2px; background: #000 content-box; }  /* a clear edge: beside a leaning one without it the browser draws bright dots */
 .car { left: 744px; }
-.tile { will-change: transform; transition: transform .18s cubic-bezier(.2, .7, .3, 1); }
+.tile { will-change: transform, opacity; transition: transform .18s cubic-bezier(.2, .7, .3, 1); }
 .tile.jumps { transition: none; }
 @starting-style { .new .tile { transform: translate3d(1900px, 0, 0) !important; } }  /* they drive in from the right */
 .cover { position: absolute; left: 0; top: 0; width: 668px; height: 972px; background: var(--tar); overflow: hidden; overflow: clip; }

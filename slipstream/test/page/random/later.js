@@ -29,7 +29,7 @@ const one = async (at, seed, show) => {
       if (toast && toast !== toastSeen) { toastSeen = toast; if (/ist nicht ausgegangen/.test(toast.innerText) && (wentOff && !look.byHand || !p.up)) bad('toast "ist nicht ausgegangen", and it went off', [Math.round(since / 1000), 'off at', Math.round((wentOff - T0) / 1000), 'up', p.up]); }
       if (sim.kind() !== 'home' || sim.hidden || Play.now) return void (look.home = clock.t);
       if (clock.t - (look.home || 0) < 15000 || clock.t - (look.changed || 0) < 15000) return;
-      const { line } = sim.words(), says = /schläft/.test(line) ? 'asleep' : /geht gerade aus/.test(line) ? 'goes off' : /startet gerade neu/.test(line) ? 'restarts' : /Sunshine läuft dort nicht/.test(line) ? 'refused' : 'on';
+      const { line } = sim.words(), says = /schläft/.test(line) ? 'asleep' : /geht (vielleicht )?gerade aus/.test(line) ? 'goes off' : /startet (vielleicht )?gerade neu/.test(line) ? 'restarts' : /Sunshine läuft dort nicht/.test(line) ? 'refused' : 'on';
       if (says === 'asleep' && p.up) bad('line: asleep, and it is on', [line, Math.round(since / 1000)]);
       if (says === 'on' && !p.up) bad('line: on, and it is off', [line, Math.round(since / 1000)]);
       if (says === 'goes off' && (since > 135000 || wentOff && p.up && clock.t - look.upAt > 15000)) bad('line: goes off, and that is over', [line, Math.round(since / 1000), 'up', p.up, 'went off', Math.round((wentOff - T0) / 1000)]);

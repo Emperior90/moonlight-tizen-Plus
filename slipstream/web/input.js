@@ -101,10 +101,14 @@ Pads.pressed = { buttons: 0, at: 0 };
 // The browser lets go of the motors of a controller only if somebody listens
 addEventListener('gamepaddisconnected', () => {});
 
-// A TV can turn a controller into a remote as well: then every press arrives a second time, as a key
+// A TV can turn a controller into a remote as well: then every press arrives a second time, as a key, and the left stick as an arrow.
+// The menus don't need to know that: UI.hear takes a direction only once. `places`: the controllers of a game
 const TWINS = { 13: BUTTON.A, 27: BUTTON.B, 10009: BUTTON.B, 37: BUTTON.LEFT, 38: BUTTON.UP, 39: BUTTON.RIGHT, 40: BUTTON.DOWN };
-function isTwin({ keyCode }) {
-  const twin = !!(Pads.pressed.buttons & TWINS[keyCode]) && performance.now() - Pads.pressed.at < 150;
+const STICK = { 37: [0, -1], 38: [1, 1], 39: [0, 1], 40: [1, -1] };
+function isTwin({ keyCode }, places = []) {
+  const [axis, way] = STICK[keyCode] || [];
+  const twin = !!(Pads.pressed.buttons & TWINS[keyCode]) && performance.now() - Pads.pressed.at < 150
+    || places.some(place => place && place.real && way * place.sticks[axis] > 4000);
   if (twin) Log.once('Der Fernseher macht aus dem Controller auch eine Fernbedienung. Die doppelten Tasten zählen nicht.');
   return twin;
 }
@@ -468,7 +472,7 @@ class Input {
       const key = keyOf(e);
       if (this.paused || !key) return;
       e.preventDefault();
-      if (isTwin(e)) return;
+      if (isTwin(e, this.pads.places)) return;
       if (!e.code) Log.once('Die Tastatur nennt nur Nummern. Y und Z können vertauscht sein.');
       // The PC repeats a held key by itself, and the key that closed the menu may still be held
       if (e.repeat || this.keys.has(key)) return;

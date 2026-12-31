@@ -128,7 +128,7 @@ const DEFAULTS = {
   rumble: true,
   family: 0,          // what the PC takes the controller for: 0 = what it is, 1 Xbox, 2 PlayStation
   numbers: false,     // figures over the picture
-  even: true,         // hands the pictures to the TV at even intervals
+  even: true,         // the pictures wait as long as an even motion needs it. false = shorter: quicker, but with more jerks. Until 1.1.4 they didn't wait at all then
   reserve: 25,        // ms of sound in the player
   light: 0,           // what the TV hears about the brightness: 0 = nothing, else the brightest value (cd/m2)
   adapt: true,        // the PC may change the resolution of its screen

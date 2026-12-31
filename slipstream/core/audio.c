@@ -85,6 +85,7 @@ static double packetMs, nextPing, retryAt, judgeAt;
 static int missing, lateTimes, grow, cut, cutting;
 static u32 newest, lateRun, lateFirst, calmFirst;
 static double lateSince, calmSince, settledAt;
+static int loud;              // something could be heard in this second
 
 // While no program at the PC plays anything, Windows hands out nothing, and then Sunshine sends a packet of silence every
 // 100 ms, numbered on without a gap. That is no loss: from the second of them on there is plain silence here, and the sound
@@ -309,6 +310,7 @@ static double due(void) { return ends() - packetMs * next; }
 
 static void next_second(double t) {
   latest = -1e18;
+  loud = 0;
   judgeAt = t + 1000;
 }
 
@@ -454,6 +456,7 @@ static void sound(const u8* data, int length) {
   if (data) got = opus_multistream_decode_float(decoder, data, length, pcm, n, 0);
   if (got < 0 && missing <= FADING) got = opus_multistream_decode_float(decoder, 0, 0, pcm, n, 0);
   if (got != n) __builtin_memset(pcm, 0, (size_t)all * sizeof(float));
+  for (int i = 0; data && !loud && i < all; i++) loud = pcm[i] > 1e-5f || pcm[i] < -1e-5f;
   // Into the silence and out of it
   if (missing == FADING || (data && quiet))
     for (int i = 0; i < all; i++) pcm[i] *= data ? (float)i / (float)all : 1 - (float)i / (float)all;
@@ -542,8 +545,12 @@ static void judge(double t) {
   if (latest > -1e17) {
     const double calm = calmest();
     highs[seconds++ % SECONDS] = latest;
+    // Since 27 December 2026 Sunshine fills silence with a packet every 5 ms, more evenly than any sound comes. So that the first
+    // sound after it isn't too late, the lead stays as long as at the beginning while nothing can be heard
+    double need = settings.hold + RESERVE;
+    if (!loud && need < settings.lead) need = settings.lead;
     // How much earlier than needed the packets come: usually, and in this second
-    const double need = settings.hold + RESERVE, usual = due() - usual_latest() - need, now = due() - latest - need;
+    const double usual = due() - usual_latest() - need, now = due() - latest - need;
     figures.spareUs = (int)(usual * 1000);
     // Earlier than in the calmest second before: the way got shorter. After a second that only had no pause the lead is needed again.
     // The calmest one may be from before a busy time, so more than pauses ever ask for is cut out as well

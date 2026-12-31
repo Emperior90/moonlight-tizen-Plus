@@ -1,28 +1,29 @@
 // Test of core/audio.c with a PC on which no program plays anything: then one packet comes every 100 ms, numbered on without
-// a gap. Which packets of the first sound after it are played? Nothing of it may get lost, and nothing may count as an error.
+// a gap, and with a Sunshine since 27 December 2026 one every 5 ms after the first 30 ms. Which packets of the first sound after it
+// are played? Nothing of it may get lost, and with the older Sunshine nothing may count as an error.
 // usage: silence_test SEED
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../core/audio.c"
 
-static double T, quiet, held, shift;
-static int pairs, sent, first;
+static double T, held, shift;
+static int pairs, even, sent, first;
 enum { BEFORE = 2000, AFTER = 600 };  // packets of sound before and after
 static double uni(void) { return rand() % 10000 / 1e4; }
 
 // When the PC sends packet k. Windows hands out 10 ms at once or 5 ms
 static double made(int k) {
   if (k < BEFORE) return 1300 + ((pairs ? k | 1 : k) + 1) * 5;
-  const double end = 1300 + BEFORE * 5;
-  if (k < first) return end + (k - BEFORE + 1) * 100;
+  const double end = 1300 + BEFORE * 5, step = even ? 5 : 100, wait = even && first > BEFORE ? 25 : 0;
+  if (k < first) return end + wait + (k - BEFORE + 1) * step;
   const int j = k - first;
-  return end + (first - BEFORE) * 100 + shift + ((pairs ? j | 1 : j) + 1) * 5;
+  return end + wait + (first - BEFORE) * step + shift + ((pairs ? j | 1 : j) + 1) * 5;
 }
 static double comes(void) { return made(sent) + 4 + held; }
 
-static int played[BEFORE + 4000];
-static double endAt[BEFORE + 4000], cameAt[BEFORE + 4000];
+static int played[BEFORE + 9000];
+static double endAt[BEFORE + 9000], cameAt[BEFORE + 9000];
 double now_ms(void) { return T; }
 int net_create(int a, int b, int c) { return (void)a, (void)b, (void)c, 5; }
 int net_bind(int a, const void* b, int c) { return (void)a, (void)b, (void)c, 0; }
@@ -65,18 +66,15 @@ int opus_multistream_decoder_get_size(int a, int b) { return (void)a, (void)b, 1
 int opus_multistream_decoder_init(OpusMSDecoder* d, opus_int32 r, int c, int s, int k, const unsigned char* m) { return (void)d, (void)r, (void)c, (void)s, (void)k, (void)m, 0; }
 int opus_multistream_decode_float(OpusMSDecoder* st, const unsigned char* data, opus_int32 len, float* pcm, int n, int fec) {
   (void)st, (void)len, (void)fec;
-  if (data) {
-    int k;
-    memcpy(&k, data, 4);
-    played[k] = 1, endAt[k] = ends();
-  }
-  memset(pcm, 0, (size_t)n * 2 * sizeof(float));
+  int k = BEFORE;
+  if (data) memcpy(&k, data, 4), played[k] = 1, endAt[k] = ends();
+  for (int i = 0; i < n * 2; i++) pcm[i] = k < BEFORE || k >= first ? 0.1f : 0;
   return n;
 }
 
 static int test(double ms, int seed) {
   srand((unsigned)seed);
-  T = 1000, quiet = ms, sent = 0, held = 0, pairs = seed & 1, shift = uni() * 95, first = BEFORE + (int)(ms / 100);
+  T = 1000, sent = 0, held = 0, pairs = seed & 1, shift = uni() * (even ? 5 : 95), first = BEFORE + (int)(ms / (even ? 5 : 100));
   memset(played, 0, sizeof played);
   settings = (Settings){.pingLength = 20, .channels = 2, .streams = 1, .coupled = 1, .outputs = 2, .frame = 240, .lead = 25, .hold = 7, .zero = T - 3.7, .mapping = {0, 1}};
   command = 0;
@@ -95,18 +93,21 @@ static int test(double ms, int seed) {
   }
   old /= AFTER - 240;
   const u32 replaced = figures.replaced - before.replaced, late = figures.late - before.late, dry = figures.dry - before.dry;
-  // A pause of less than two such packets looks like a stall of the network at first, so a little of the sound after it is lost
-  const int brief = ms < 200, bad = never > (brief ? 8 : 0) || replaced > (brief ? 20 : 0) || late > (brief ? 9 : 1) || dry || old > 40;
-  if (bad) printf("BAD: silence of %.0f ms, seed %d: %d packets after it never played, %u counted as replaced, %u as late, %u times dry, sound %.1f ms after its arrival\n", ms, seed, never, replaced, late, dry, old);
+  // A pause of less than two such packets looks like a stall of the network at first, so a little of the sound after it is lost. The
+  // gap before the silence of a newer Sunshine is replaced as well, by silence
+  const int brief = !even && ms < 200, some = brief || even;
+  const int bad = never > (brief ? 8 : 0) || replaced > (some ? 20 : 0) || late > (some ? 9 : 1) || dry || old > 40;
+  if (bad) printf("BAD: %s, silence of %.0f ms, seed %d: %d packets after it never played, %u counted as replaced, %u as late, %u times dry, sound %.1f ms after its arrival\n", even ? "newer Sunshine" : "Sunshine of September 2026", ms, seed, never, replaced, late, dry, old);
   return bad;
 }
 
 int main(int c, char** v) {
   const int seed = c > 1 ? atoi(v[1]) : 1;
-  static const double silences[] = {0, 100, 200, 300, 400, 500, 1000, 2500, 10000};
+  static const double silences[] = {0, 100, 200, 300, 400, 500, 1000, 2500, 10000, 40000};
   int bad = 0, all = 0;
-  for (int i = 0; i < 9; i++)
-    for (int k = 0; k < 40; k++) bad += test(silences[i], seed * 1000 + k), all++;
+  for (even = 0; even < 2; even++)
+    for (int i = 0; i < 10; i++)
+      for (int k = 0; k < 40; k++) bad += test(silences[i], seed * 1000 + k), all++;
   printf("%d of %d fine\n", all - bad, all);
   return bad != 0;
 }

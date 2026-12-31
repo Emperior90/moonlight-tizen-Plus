@@ -186,10 +186,13 @@ typedef struct {
   double anew, stands;       // seconds until its player begins anew and counts from 0, and until it shows next to nothing for five seconds
 } Tv;
 
+static double worth, sawJerks, sawDelay;  // PACE_QUICK or 0 = the usual one; what the last one gave
+
 static void watch(const char* name, Tv tv, double most_jerks, uint32_t most_moves, double most_delay) {
   const double refresh = 1000 / 60.0, own = 1000 / tv.hz;
   Pace pace;
   pace_init(&pace, refresh);
+  if (worth) pace.worth = worth;
   double last = -1e9, second = f[0].at + 1000, before = 0, delay = 0;
   uint32_t dropped = 0;
   int jerks = 0;
@@ -214,9 +217,23 @@ static void watch(const char* name, Tv tv, double most_jerks, uint32_t most_move
     pace_dropped(&pace, tv.blind ? 0 : dropped, last);
   }
   const double tens = (f[n - 1].made - f[0].made) / 600000;
+  sawJerks = jerks / tens, sawDelay = delay / n;
   const int ok = jerks / tens <= most_jerks && pace.moves <= most_moves && delay / n <= most_delay;
   failed += !ok;
   printf("%-4s %-60s %5.1f jerks in 10 minutes, delay %4.1f ms, %u moves\n", ok ? "ok" : "BAD", name, jerks / tens, delay / n, pace.moves);
+}
+
+// The same evening twice: for somebody who wants to see soon what the controller does the pictures wait less. That costs jerks, but it stays
+// far from the 600 and more of pictures that don't wait at all
+static void quick(const char* name, Tv tv, double most_jerks, uint32_t most_moves, double most_delay, double sooner) {
+  const uint32_t from = seed;
+  char words[99];
+  watch(name, tv, 1e9, 99, 1e9);
+  const double delay = sawDelay;
+  seed = from, worth = PACE_QUICK;
+  sprintf(words, "%s: quick", name), watch(words, tv, most_jerks, most_moves, most_delay);
+  worth = 0;
+  if (delay - sawDelay < sooner) failed++, printf("BAD  only %.1f ms sooner\n", delay - sawDelay);
 }
 
 int main(void) {
@@ -333,6 +350,10 @@ int main(void) {
   for (int i = 1; i < 4; i++) {
     seed = (uint32_t)i, made(1080, F, 0), holes(1000, 3), arrive(2), turning(9);
     watch("after every hole all frames are up to 3 ms late", (Tv){.hz = 60 * (1 - 15e-6)}, 20, 2, 35);
+  }
+  for (int i = 1; i < 4; i++) {
+    seed = (uint32_t)i, made(1080, F, 0), arrive(4), pauses(1000, 10, 25);
+    quick("pauses of 10 to 25 ms every second", (Tv){.hz = 60 * (1 - 15e-6)}, 25, 3, 35, 2);
   }
   printf(failed ? "%d BAD\n" : "all ok\n", failed);
   return failed != 0;

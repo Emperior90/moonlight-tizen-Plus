@@ -1,15 +1,15 @@
 // A whole stream on the test stand: starts the game on the test PC, runs the workers of the app and shows their figures.
 // node stream.js [seconds] [codec: 0 H.264, 1 HEVC, 2 AV1] [width height fps] [bitrate in kbit/s] [channels]
 // RECORD=file keeps the data (.1 picture, .2 sound), NOTES=file the times of every hand-over, TEN=1 asks for 10 bit and HDR, FULL=1 for the full range,
-// OUTPUTS=2 hides the rear of 6 channels in stereo, RATE=60 is how often the TV changes its picture, QUIT=1 ends the game afterwards,
-// TIMES=n plays n streams after each other in the same memory
+// OUTPUTS=2 hides the rear of 6 channels in stereo, RATE=60 is how often the TV changes its picture, EVEN=0 is the quick reaction, QUIT=1 ends
+// the game afterwards, TIMES=n plays n streams after each other in the same memory
 'use strict';
 const fs = require('fs');
 const stand = require('./stand'), { host, paired } = require('./pair');
 const FIGURES = ['frames', 'keys', 'skips', 'lost', 'left', 'refused', 'packets', 'missing', 'repaired', 'kilobytes', 'arriveUs',
   'arriveBytes', 'hostTenths', 'hostFrames', 'hostMax', 'holdUs', 'appendUs', 'repairUs', 'appendMaxUs', 'repairMaxUs', 'late', 'calls',
   'sleeps', 'polls', 'guardMoves', 'waitUs', 'spreadUs', 'lastFrame', 'asked', 'strange', 'skipped', 'again', 'overtaken', 'beats',
-  'beatTicks', 'answerUs', 'workUs', 'sleptMaxUs', 'where', 'gaveAt', 'gaveBytes', 'crowdedUs', 'place', 'hops', 'gap11', 'gap21', 'gap37', 'gapMore', 'drift'];
+  'beatTicks', 'answerUs', 'workUs', 'sleptMaxUs', 'where', 'gaveAt', 'gaveBytes', 'crowdedUs', 'place', 'hops', 'gap11', 'gap21', 'gap37', 'gapMore', 'rows', 'slowRows', 'drift'];
 const SOUND = ['packets', 'repaired', 'replaced', 'late', 'left', 'silent', 'dry', 'appends', 'refused', 'workUs', 'appendUs', 'appendMaxUs', 'wakes', 'bent', 'leadUs', 'spareUs', 'strange', 'size', 'sleptMaxUs'];
 const [seconds = 5, codec = 0, width = 1280, height = 720, fps = 60, bitrate = 20000, channels = 2] = process.argv.slice(2).map(Number);
 const since = performance.now(), at = () => ((performance.now() - since) / 1000).toFixed(3);
@@ -58,7 +58,7 @@ const say = (...what) => console.log(at(), ...what);
       if (m.kind === 'arranged') {
         video.postMessage({
           session, link, zero: zero(), trackId: 1,
-          settings: { ip: pc.ip, port: m.video.port, payload: order.packetSize - 16, codec, fps, canSkip: 0, even: 1, rate: +process.env.RATE || 0, ping: Buffer.from(m.video.ping, 'latin1') },
+          settings: { ip: pc.ip, port: m.video.port, payload: order.packetSize - 16, codec, fps, canSkip: 0, even: +(process.env.EVEN || 1), rate: +process.env.RATE || 0, ping: Buffer.from(m.video.ping, 'latin1') },
         });
         audio.postMessage({
           session, zero: zero(), trackId: 2,

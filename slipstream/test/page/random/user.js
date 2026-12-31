@@ -138,11 +138,12 @@ function judge(text, p, where) {
   if ((m = /^Sunshine hat (.*) beendet\.$/.exec(text)) && gameName(p) === m[1]) wrong('it still runs');
   // What ended behind another app is told on the return, and by then somebody can have started it again
   const last = words => Math.max(-1, ...sim.log.filter(([, x]) => x === words).map(([t]) => t)), away = clock.t - last('SHOWN') < 1000 ? clock.t - last('HIDDEN') : 0;
-  if (/wurde am PC beendet|läuft am PC nicht mehr/.test(text) && (m = /^(.*?) (?:wurde am PC beendet|läuft am PC nicht mehr)/.exec(text)) && gameName(p) === m[1] && ago('idle', p) > 200 + p.infoMs + away) wrong('it still runs');
+  if (/wurde am PC beendet|läuft am PC nicht mehr/.test(text) && (m = /^(.*?) (?:wurde am PC beendet|läuft am PC nicht mehr)/.exec(text)) && gameName(p) === m[1] && ago('idle', p) > 200 + p.infoMs + away
+    && clock.t - last(`${p.name} game ends ${p.game}`) > 1000 + away) wrong('it still runs');  // it can also have ended for another one, and be back
   const stopped = Math.max(0, ...sim.pressed.filter(one => one.text === 'Trotzdem starten').map(one => one.t));  // so somebody said
   const goes = orders.some(c => c.t > stopped && clock.t - c.t < 120000);  // so long the app counts. An older order is over, and words about a new one mean that
   if (/Der PC bleibt an/.test(text) && goes) wrong('it got the command');
-  if (/geht in 1,5 Minuten aus|startet in 1,5 Minuten neu/.test(text) && !orders.length && p.up && sim.net) wrong(sim.commands.some(c => c.kind === 'shutdown') ? 'the command is long ago' : 'it never got the command');
+  if (/1,5 Minuten sollte er/.test(text) && !orders.length && p.up && sim.net) wrong(sim.commands.some(c => c.kind === 'shutdown') ? 'the command is long ago' : 'it never got the command');
   if (/Der PC wurde nicht (aus|neu)/.test(text) && goes) wrong('it got the command');
   if (/Am PC läuft das Spiel weiter/.test(text) && ago('idle', p) < clock.t && !p.game && ago('plays ' + (Play.now ? Play.now.app.name : ''), p) > 20000) wrong('no game runs');
   if (/^Der PC antwortet nicht/.test(text) && !/ Nochmal Zurück$/.test(text)  /* while pairing, and that can be another PC than the chosen one */ && !Log.lines.some(l => /launch: broken/.test(l[1])) && clock.t - (sim.frozenAt || -1e9) > 60000 && !sim.log.some(([, x]) => /worker hangs/.test(x)) && ago('away', p) > 200000 && ago('slow', p) > 15000 && p.infoMs < 2000 && !(p.launchOdd || []).length && !sim.commands.some(c => c.kind === 'launch' && clock.t - c.t < 200000 && (!c.answered || c.answered > c.t + 2000)) && !sim.commands.some(c => c.kind === 'quit' && clock.t - c.t < 60000)) wrong('it was always there');
@@ -357,7 +358,7 @@ sim.finish = async () => {
       const said = sim.words(), there = sim.net && sim.pcs.find(p => p.ip === pc.ip);
       running = pc.apps && pc.apps.find(a => a.id === world.game);
       const should = !there || !there.up ? 'asleep' : there.refuses || there.device ? 'refused' : there !== world ? 'other' : !world.knows ? 'unknown' : world.game ? 'running' : 'ready';
-      const says = /schläft|antwortet nicht|aus oder nicht|keine Netzwerk/.test(said.line) ? 'asleep' : /Sunshine läuft dort nicht/.test(said.line) ? 'refused' : /anderer PC/.test(said.line) ? 'other' : /kennt diesen Fernseher nicht|noch nicht gekoppelt/.test(said.line) ? 'unknown' : /geht gerade aus|startet gerade neu/.test(said.line) ? 'off soon' : /beenden/.test(said.actions) ? 'running' : 'ready';
+      const says = /schläft|antwortet nicht|aus oder nicht|keine Netzwerk/.test(said.line) ? 'asleep' : /Sunshine läuft dort nicht/.test(said.line) ? 'refused' : /anderer PC/.test(said.line) ? 'other' : /kennt diesen Fernseher nicht|noch nicht gekoppelt/.test(said.line) ? 'unknown' : /(geht|startet) (vielleicht )?gerade (aus|neu)/.test(said.line) ? 'off soon' : /beenden/.test(said.actions) ? 'running' : 'ready';
       wrong = should !== says && says !== 'off soon' ? [`the start screen says "${says}" and the PC is "${should}"`, [said, there && there.name, world.up, world.game]] : should === 'running' && running && says === 'running' && !document.querySelector('.tile .runs') ? ['nothing says which game runs', said] : '';
       if (wrong) await sim.run(2000);
     } while (wrong && clock.t - since < 150000);

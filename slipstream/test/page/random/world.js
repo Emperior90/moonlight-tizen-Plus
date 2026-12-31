@@ -348,8 +348,8 @@ window.Worker = class {
   core(names, step) {
     const w = new Int32Array(new SharedArrayBuffer(4096)), from = 100, add = (name, v = 1) => { w[from + names.indexOf(name)] += v; }, set = (name, v) => { w[from + names.indexOf(name)] = v; };
     const go = () => this.every(() => { if (w[0] & 1 && !this.over) this.over = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = 0, Atomics.and(w, 0, ~2); if (!this.over) step(add, set); }, 16);
-    if (CONF.stream && CONF.stream.lateWorkers) return void later(CONF.stream.lateWorkers, () => this.dead || (this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, light: 800 }), go()));
-    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, light: 800 });
+    if (CONF.stream && CONF.stream.lateWorkers) return void later(CONF.stream.lateWorkers, () => this.dead || (this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, tvRate: 12, light: 800 }), go()));
+    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, tvRate: 12, light: 800 });
     go();
   }
   get flows() { const pc = pcs.find(one => one.session && !one.session.dead); return pc && pc.up && sim.net && pc.display ? pc : null; }

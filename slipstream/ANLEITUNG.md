@@ -11,7 +11,7 @@ werden muss. Er steht unten in Abschnitt 7.
 1. Ist Moonlight Plus schon auf dem Fernseher, ist der Entwicklermodus an. Sonst: Apps → App-Einstellungen öffnen, auf der
    Fernbedienung 1 2 3 4 5 drücken (die Zahlen zeigt die Taste 123), den Entwicklermodus einschalten und die Adresse deines PCs
    eintragen. Danach die Einschalttaste halten, bis der Fernseher neu startet. Kurz drücken reicht nicht.
-2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.4.wgt` wählen und installieren. Der Knopf heißt „Eine Datei installieren…“, auf
+2. Am PC in Apps2Samsung die Datei `Slipstream-1.1.5.wgt` wählen und installieren. Der Knopf heißt „Eine Datei installieren…“, auf
    Englisch „Install a file…“ und in älteren Fassungen „Custom WGT File“.
 3. Hast du die App schon unter ihrem ersten Namen „Mondschein“ installiert, lösche diese am Fernseher. Für ihn sind das zwei
    verschiedene Apps. Kopple den PC in Slipstream neu.
@@ -58,6 +58,9 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
 - **H.264** kann kein HDR und keine 10 Bit, und bei 60 Bildern geht es nur bis 1440p. Es ist die Notlösung.
 - **Schwaches WLAN:** Stelle zuerst die Datenmenge kleiner, von 200 bis 5 Mbit/s ist alles da. Wird das Bild dabei unsauber, nimm
   dazu eine kleinere Auflösung: 1800p, 1440p, 1080p, 720p oder 480p.
+- **Ein Netzwerkkabel am Fernseher** macht es meist schlechter, auch vom Repeater aus: Der Anschluss schafft nur 100 Mbit/s, gutes
+  WLAN mit 5 GHz mehr. Willst du es trotzdem versuchen, fang mit 20 Mbit/s an, und geh in kleinen Schritten höher: An einem älteren
+  Samsung blieb das Bild mit Kabel schon ab 30 Mbit/s schwarz.
 - **Den PC entlastet** eine kleinere Auflösung hier kaum. Dafür muss das Spiel selbst kleiner rechnen, zum Beispiel mit DLSS
   „Performance“. Begrenze es außerdem auf 60 Bilder pro Sekunde, im Spiel selbst oder in seinem NVIDIA-Profil („Maximale
   Bildfrequenz“). Mehr Bilder schickt der PC nicht, sie kosten nur Strom.
@@ -74,9 +77,10 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
     es oft vor, hilft mir ein Foto vom Protokoll (Abschnitt 7).
   - **Gegenprobe:** Starte den Desktop und öffne am PC im Browser `testufo.com` im Vollbild. Gleitet die Figur dort eine Minute lang
     gleichmäßig, liegt es am Spiel und nicht am Stream.
-- **Reagiert ein Spiel träge?** Damit es nicht ruckelt, hält die App jedes Bild kurz zurück, meist 10 bis 20 Tausendstel Sekunden.
-  Stört dich das, schalte unter Einstellungen → Erweitert „Bilder in gleichem Abstand ausgeben“ aus. Auf manchen Fernsehern
-  ruckelt es dann ständig. In dem Fall schaltest du es gleich wieder ein.
+- **Reagiert ein Spiel träge?** Damit es nicht ruckelt, hält die App jedes Bild kurz zurück, meist 10 bis 30 Tausendstel Sekunden.
+  Stört dich das, stelle unter Einstellungen → Erweitert die „Priorität beim Spielen“ auf „Schnelle Reaktion“. Die Bilder warten
+  dann ein paar Tausendstel Sekunden kürzer. Dafür ruckelt es in Schwenks öfter kurz. Fühlt sich das schlechter an, stelle sie
+  zurück auf „Flüssige Bewegung“.
 - **90 oder 120 Bilder:** Vermutlich zeigt der Fernseher aus einer App nur 60 verschiedene Bilder pro Sekunde, sicher ist das
   nicht. Zum Ausprobieren muss auch der Bildschirm am PC auf 120 Hz stehen. Danach steht unter Einstellungen → „Letztes Spiel“, wie
   viele Bilder der Fernseher ausgelassen hat. Ist es etwa die Hälfte, bleib bei 60, das spart dem PC Arbeit. Bei 90 ruckelt es immer
@@ -182,10 +186,11 @@ Seite der Knopf **Diagnose** dorthin. Installieren, Koppeln und Schritt 1 gehen 
 
 1. **Einstellungen → Diagnose → „Fernseher prüfen“.** Drück vorher eine Taste am Controller. Warte, bis „Fertig“ dasteht, und
    fotografiere das Ergebnis.
-2. **Fünf Minuten spielen.** Stell dabei nichts um, und öffne kein Menü, auch keins vom Fernseher: Es würde die Zahlen verfälschen.
-   Stimmen Bild, Controller und Vibration? Kommt der Ton gleichzeitig mit dem Bild? Fotografiere danach **Einstellungen → Letztes
-   Spiel** und das Protokoll, auch wenn alles klappt. **Schick mir diese Fotos am besten gleich.** War etwas nicht gut, warte kurz auf
-   Antwort: Manches behebt eine Einstellung noch am selben Abend. War alles gut, spiel einfach weiter.
+2. **Fünf Minuten spielen.** Stell dabei nichts um, auch nicht die Lautstärke, und öffne kein Menü, auch keins vom Fernseher: Es
+   würde die Zahlen verfälschen. Stimmen Bild, Controller und Vibration? Kommt der Ton gleichzeitig mit dem Bild? Fotografiere
+   danach **Einstellungen → Letztes Spiel** und das Protokoll, auch wenn alles klappt. **Schick mir diese Fotos am besten gleich.**
+   War etwas nicht gut, warte kurz auf Antwort: Manches behebt eine Einstellung noch am selben Abend. War alles gut, spiel einfach
+   weiter.
 3. **Spielemodus und HDR:** Geh zurück ins Spiel und öffne jetzt die Bildeinstellungen des Fernsehers. Ist der Spielemodus an? Zeigt
    der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus? Stell dich dann im Spiel vor eine helle
    Lampe, öffne Menü → „Bild und Ton“ und drücke dreimal auf „Helligkeitsdaten für den Fernseher“. Ändert sich die Lampe, nimm den
@@ -193,11 +198,17 @@ Seite der Knopf **Diagnose** dorthin. Installieren, Koppeln und Schritt 1 gehen 
 4. **Home-Taste:** Drück sie im Spiel und öffne die App nach fünf Sekunden wieder. Dann noch einmal, aber erst nach einer Minute. Bist
    du beide Male zurück im Spiel?
 5. **Eine halbe Stunde spielen**, ohne dabei die Einstellungen des Fernsehers zu öffnen. Ruckelt es, öffne gleich das Menü und lies oben,
-   woher es kam. Danach wieder „Letztes Spiel“ und das Protokoll fotografieren. Beides zusammen verrät, ob und warum der Fernseher
-   Bilder auslässt.
+   woher es kam. Ganz zum Schluss drück in einem langsamen Schwenk dreimal die Lautstärke: Ruckelt es genau dann? Danach wieder
+   „Letztes Spiel“ und das Protokoll fotografieren. Beides zusammen verrät, ob und warum der Fernseher Bilder auslässt.
 6. **Ausschalten und wecken:** Schalte den PC über das Menü aus, einmal aus The Witcher 3 und einmal aus Cyberpunk heraus. Sieh nach
    zwei Minuten nach, ob er wirklich aus ist. Drücke danach in der App auf ein Spiel: Wacht er auf, und startet es von selbst?
-7. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen.
+7. **Lautsprecher-Test:** Einstellungen → Ton → 5.1 wählen. Lass danach die Startseite zehn Minuten stehen: Kommt der
+   Bildschirmschoner des Fernsehers?
+8. **Nur wenn du magst, vergleiche die Priorität:** Lade einen Spielstand mit Laternen oder Hauskanten. Schwenke eine halbe Minute
+   langsam daran entlang, und ziele dann zehnmal schnell zwischen zwei Punkten hin und her. Verlass den Stream, stelle unter
+   Einstellungen → Erweitert „Schnelle Reaktion“ ein, und mach mit demselben Spielstand noch einmal dasselbe. Am sichersten
+   vergleichst du danach noch einmal andersherum. Nimm, was sich besser anfühlt. Merkst du keinen Unterschied, stelle zurück auf
+   „Flüssige Bewegung“.
 
 Drück „Zurück“ auf der Fernbedienung immer nur kurz: Ein langer Druck beendet jede App.
 
@@ -214,6 +225,9 @@ fotografieren.
   Apps2Samsung unter Einstellungen → „Sicherung und Diagnose“ → „Zertifikat importieren…“ (englisch „Backup and diagnostics“ und
   „Import certificate…“). Nimm die neueste Datei, und kopple den PC danach einmal neu. Favoriten und Spielzeiten kommen von selbst
   mit. Ohne dieses Zertifikat müsstest du Slipstream beim nächsten Update am Fernseher löschen, und dann ist alles weg.
+- **Der Controller reagiert mitten im Spiel nicht mehr, die Fernbedienung aber schon:** Schalte ihn aus und wieder ein. Halte dafür
+  die PS- oder Xbox-Taste etwa zehn Sekunden, und drück sie danach kurz. Hilft das nicht, halte die Einschalttaste der Fernbedienung,
+  bis der Fernseher neu startet. Das Spiel läuft am PC weiter.
 - **Der Controller geht in der App, aber in keinem Spiel:** Dem PC fehlt der Treiber für virtuelle Controller, ViGEmBus. Er ist
   kostenlos. Neue Fassungen von Sunshine bringen ihn nicht mehr mit, nennen ihn aber auf ihrer Startseite. Der andere Treiber dort
   kostet Geld, und du brauchst ihn nicht.

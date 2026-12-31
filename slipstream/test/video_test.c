@@ -162,9 +162,10 @@ static int cases(void) {
   harm = 200, rows(272, 312); if (harm > 175 || harm < 155) bad = 1, printf("BAD  20 good hand-overs in the middle: %d of 200 left\n", harm);
   harm = 1024, waits = 1, crowd = 0; for (double until = T + 1000000; T < until;) run(20); rows(312, 322); if (crowd) bad = 1, printf("BAD  they tried it again too early\n");
   for (double until = T + 60000; T < until;) run(20); crowd = 0, rows(322, 332); if (!crowd || harm < 0) bad = 1, printf("BAD  a quarter of an hour later the pictures still wait, or there is credit for later losses: %d\n", harm);
-  // A new stream begins with a clean slate. And without the pacer the left-out ones count only once as well
+  // A new stream begins with a clean slate. And when the pictures wait less, the left-out ones count only once as well
   harm = 1100, waits = 1, rushed = 9, usual = 1, fresh(0); if (harm || waits || rushed || usual) bad = 1, printf("BAD  the losses of the last stream count in the next one\n");
-  settings.pace = 0, leftOutByTv = 6, start(), harm = 1100, waits = 1; for (int i = 0; i < 9; i++) run(50), T += 1000; if (!waits) bad = 1, printf("BAD  without the pacer %u pictures that the TV left out count again each second\n", leftOutByTv - 1);
+  settings.pace = 0, leftOutByTv = 6, start(), harm = 1100, waits = 1; for (int i = 0; i < 9; i++) run(50), T += 1000; if (!waits) bad = 1, printf("BAD  in the quick mode %u pictures that the TV left out count again each second\n", leftOutByTv - 1);
+  if (pace.worth != PACE_QUICK) bad = 1, printf("BAD  the wish for a quick reaction gets lost\n"); fresh(0); if (pace.worth != PACE_WORTH) bad = 1, printf("BAD  the quick mode goes on in the next stream\n");
   leftOutByTv = 0;
   // A full player that takes its time for each refusal: in between the thread looks for packets
   fresh(0); whole(1, 2); run(1); T += 17; answers[2] = 8 * 10 + FULL, vain = 1.5; whole(2, 1); stall = 0; run(40); vain = 0;
@@ -222,6 +223,20 @@ static int cases(void) {
   // Without its first packet nobody knows what a frame was. Then its number counts
   fresh(0); whole(1, 2); run(1); T += 17; torn(2, 1, 1); torn(3, 0, 1); const u32 early = figures.asked; torn(4, 0, 2); const u32 late = figures.asked; whole(5, 2); run(8);
   bad |= judge("… also when only its number tells that it was the answer", 2, (u32[]){1, 5}) || early != 1 && printf("BAD  %u requests too early\n", early - 1) || late != 2 && printf("BAD  %u requests in all\n", late);
+  // Rows of 16 packets tell whether the TV takes them slowly. How long a hand-over in the middle takes has no part in that
+  for (int slow = 0; slow < 2; slow++) {
+    fresh(0); whole(1, 2); run(1); T += 17; keyAsked = lostAsked = 0; call = slow ? 0.06 : 0.05, work = 2, longest = 200, crowd = 0; rows(2, 42);
+    if (!crowd || figures.rows[0] < 150 || figures.rows[1] != slow * figures.rows[0]) bad = 1, printf("BAD  %.2f ms for a packet, with hand-overs in between: %u of %u rows were slow\n", call, figures.rows[1], figures.rows[0]);
+  }
+  call = 0.002, work = 0, longest = 3;
+  // The TV says nothing of its refreshes: then our own clock counts them, if the rate from the menu fits 60 pictures per second, or a multiple of them
+  const double rates[] = {59.94, 60, 60.2, 119.88, 120, 240, 50, 48, 59.5, 72, 100, 144, 0};
+  for (int i = 0; i < 13; i++) {
+    fresh(0); tvRate = (u32)(rates[i] * 1e6); for (at = 1; at < 2400; at++) { whole(at, at == 1 ? 2 : 1); run(1); T += 1000 / 60.0; }
+    const int own = figures.where > 3, fits = i < 6; const double beat = own ? pace.beat * rates[i] / 1000 : 0;  // so many refreshes
+    if (own != fits || own && fabs(beat - floor(rates[i] / 60 + 0.5)) > 0.001 || pace_beats(&pace) != fits) bad = 1, printf("BAD  %.2f refreshes: %s, %.3f of them are a beat\n", rates[i], own ? "counted" : "not counted", beat);
+  }
+  tvRate = 0;
   return bad;
 }
 int append(const void* data, int n, int key, double pts, double dur) {

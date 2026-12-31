@@ -216,11 +216,21 @@ EXPORT void control_flush(void) {
   if (host) enet_host_flush(host);
 }
 
-// Time to the PC and back, its variation (ms), lost messages (of 65536), when it last confirmed something, and how many messages
-// it hasn't confirmed yet
+// So many messages of this list come from keys, mouse or controllers. The others are for Sunshine itself, on the channels 0 and 1, or for ENet
+static int from_hands(ENetList* list) {
+  int n = 0;
+  for (ENetListIterator at = enet_list_begin(list); at != enet_list_end(list); at = enet_list_next(at)) {
+    const ENetOutgoingCommand* one = (const ENetOutgoingCommand*)at;
+    n += one->packet && one->command.header.channelID > 1;
+  }
+  return n;
+}
+
+// Time to the PC and back, its variation (ms), lost messages (of 65536), when it last confirmed something, and how many keys and the like
+// it hasn't confirmed yet. Our pings don't count: on a long way one of them is always under way
 EXPORT int control_time(int what) {
   if (!peer || peer->state != ENET_PEER_STATE_CONNECTED) return -1;
-  if (what == 4) return (int)(enet_list_size(&peer->outgoingSendReliableCommands) + enet_list_size(&peer->outgoingCommands) + enet_list_size(&peer->sentReliableCommands));
+  if (what == 4) return from_hands(&peer->outgoingSendReliableCommands) + from_hands(&peer->outgoingCommands) + from_hands(&peer->sentReliableCommands);
   return (int)(what == 0 ? peer->roundTripTime : what == 1 ? peer->roundTripTimeVariance : what == 2 ? peer->packetLoss : peer->lastReceiveTime);
 }
 

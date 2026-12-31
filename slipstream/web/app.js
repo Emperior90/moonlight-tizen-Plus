@@ -1,7 +1,7 @@
 // The app itself: what it knows of the TV and the PC, and its screens outside a stream.
 'use strict';
 
-const VERSION = '1.1.4';
+const VERSION = '1.1.5';
 
 const App = {
   modules: {},
@@ -269,7 +269,7 @@ function home() {
     if (like.star !== liked(chosen)) like.firstChild.replaceWith(icon((like.star = liked(chosen)) ? 'starred' : 'star'));
     line.textContent = !state.asked && !runs ? (played ? past(played) : '')
       : state.trouble === 'refused' ? 'Der PC ist an, aber Sunshine läuft dort nicht.'
-        : off ? (pc.offKind === '/r' ? 'Der PC startet gerade neu.' : 'Der PC geht gerade aus. Danach weckt OK ihn wieder.')
+        : off ? `Der PC ${pc.offKind === '/r' ? 'startet' : 'geht'} ${pc.unsure ? 'vielleicht ' : ''}gerade ${pc.offKind === '/r' ? 'neu' : 'aus. Danach weckt OK ihn wieder'}.`
         : away ? (!App.online() ? 'Der Fernseher hat gerade keine Netzwerkverbindung.' : pc.mac ? 'Der PC ist aus oder schläft.' : 'Der PC antwortet nicht. Ist er an?')
           : state.trouble === 'other-pc' ? `Unter der Adresse von ${pc.name || 'deinem PC'} antwortet ein anderer PC.`
             : state.trouble ? 'Der PC kennt diesen Fernseher nicht\u00a0mehr.'
@@ -627,7 +627,7 @@ function settings(section = 'picture') {
     ]],
     control: ['Steuerung', () => [
       pick('Vibration', '', YES_NO, s.rumble, set('rumble')),
-      pick('Controller am PC', 'Davon hängt ab, welche Tasten ein Spiel anzeigt', [[0, 'Automatisch'], [1, 'Xbox-Controller'], [2, 'PlayStation-Controller']], s.family, set('family')),
+      pick('Controller am PC', 'Welche Tasten ein Spiel anzeigt. Gilt erst ab dem nächsten Start des Spiels', [[0, 'Automatisch'], [1, 'Xbox-Controller'], [2, 'PlayStation-Controller']], s.family, set('family')),
       make('h3', null, 'Am Fernseher'), ...padRows(),
       make('h3', null, 'Während des Spiels'),
       make('div', { class: 'hint' }, 'SELECT und START zusammen eine Sekunde halten oder „Zurück“ auf der Fernbedienung öffnet das Menü. SELECT + START + L1 + R1 verlässt den Stream. SELECT + L1 + R1 + X (PlayStation: Quadrat) zeigt die Zahlen.'),
@@ -648,7 +648,7 @@ function settings(section = 'picture') {
       button('PC hinzufügen', welcome),
     ]],
     more: ['Erweitert', () => [
-      pick('Bilder in gleichem Abstand ausgeben', 'Gleicht das Zittern des WLANs aus. Aus: jedes Bild so früh wie möglich', YES_NO, s.even, set('even')),
+      choose('even'),
       pick('Reserve beim Ton', 'Mehr hilft gegen Knacken, weniger lässt den Ton früher kommen', [[15, '15 ms'], [25, '25 ms'], [40, '40 ms'], [60, '60 ms'], [100, '100 ms']], s.reserve, set('reserve')),
       pick('PC darf die Auflösung anpassen', 'Nur, wenn Sunshine dafür eingestellt ist', YES_NO, s.adapt, set('adapt')),
       pick(CHOICES.light[0], CHOICES.light[2], CHOICES.light[1], s.light, set('light')),
@@ -754,7 +754,7 @@ function lastGame() {
     ['Pakete', `${n(p.packets + gone(p))}, davon ${n(gone(p))} verloren und ${n(p.repaired)} repariert`],
     ['Zeit am PC je Bild', g.hostMs ? `${comma(g.hostMs)} ms, höchstens ${comma(g.hostMaxMs)} ms` : 'nicht gemessen'],
     pcRate && ['Bildwechsel', `PC ${comma(pcRate, 2)}-mal pro Sekunde` + (tvRate ? `, Fernseher ${comma(tvRate, 2)}-mal` : '') + (apart > 0.02 ? `. Darum kann es ${apart > 1 ? 'dauernd' : `etwa alle ${Math.round(1 / apart)} s kurz`} ruckeln` : ''), apart > 0.02 ? 'warn' : ''],
-    ['Ankunft eines Bildes', `${g.speed ? comma(g.arriveMs) + ' ms' : 'nicht gemessen'}, danach ${comma(g.holdMs)} ms gehalten`],
+    ['Ankunft eines Bildes', `${g.speed ? comma(g.arriveMs) + ' ms' : 'nicht gemessen'}, danach ${comma(g.holdMs)} ms gehalten${g.even === false ? ' (Schnelle Reaktion)' : ''}`],
     ['Übergabe an den Fernseher', `${comma(g.appendMs, 2)} ms, höchstens ${comma(g.appendMaxMs, 1)} ms`],
     ['Ton', `Reserve ${g.lead} ms, ${n(s.packets)} Pakete, ${n(s.repaired)} repariert, ${n(s.replaced)} ersetzt, ${n(s.dry)}-mal leer`],
     ['Arbeit des Fernsehers', `${comma(p.workUs / 10000 / (g.seconds || 1))} % der Zeit für das Bild, ${comma((s.workUs + s.appendUs) / 10000 / (g.seconds || 1))} % für den Ton`],
@@ -887,10 +887,11 @@ function selfTest() {
 
 // How often the TV changes its picture, exactly: a line through all times of five seconds. One wrong by a millisecond hardly moves it, while
 // the first and the last one alone would be off by up to 0.02 %, a whole refresh in a minute and a half. Steps that a busy page left out count
-// as well. 0 = the app was hidden, or the times are nonsense
+// as well. 0 = the app was hidden, the page got no turn any more, or the times are nonsense
 function pictureRate() {
   return new Promise(done => {
     const times = [];
+    setTimeout(done, 6500, 0);
     const step = t => {
       if (document.hidden || t - times[times.length - 1] > 500) return done(0);  // back again, nobody knows how many it missed
       times.push(t);
@@ -906,12 +907,12 @@ function pictureRate() {
 }
 
 // Plays black pictures without a sound, as a stream does it, but without a PC: 60 one after the other, then eight times three and eight times
-// eight at once. What the TV counts of them, and how often it says that a new one is to be seen, tells whether its player works at all and how
-// many pictures it lets wait for their turn
+// eight at once. What the TV counts of them, how many it reports, and in how many calls, tells whether its player works at all and how many
+// pictures it lets wait for their turn. One call can stand for several pictures, and a browser may also report those that nobody sees
 async function playFilm(holder) {
   const session = new Int32Array(new SharedArrayBuffer(8)), player = new Player(document.body, session, () => {}), { video } = player, counts = [], groups = [1, 3, 8];
-  let worker = null, watch = 0, refused = '', seen = 0;
-  const each = () => (seen++, video.requestVideoFrameCallback(each));
+  let worker = null, watch = 0, refused = '', calls = 0, told = 0;
+  const each = (t, { presentedFrames }) => (calls++, told = presentedFrames || 0, video.requestVideoFrameCallback(each));
   // Behind the page a browser counts every picture as left out. So it is in sight, but small, and in a corner that is black itself
   video.style.cssText = 'top: auto; bottom: 0; width: 160px; height: 90px';
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(each);
@@ -923,7 +924,7 @@ async function playFilm(holder) {
       worker.onerror = e => broken(new Error(e.message));
       worker.onmessage = ({ data }) => {
         if (data.kind === 'refused') return void (refused = refused || ', abgelehnt: ' + data.text);  // a whole group can be too much for it
-        counts.push(Object.assign({ seen }, player.counters()));
+        counts.push(Object.assign({ calls, told }, player.counters()));
         if (data.kind === 'end') done();
       };
       worker.postMessage({ session, picture: player.picture.trackId, sound: player.sound.trackId, channels: 2, groups });
@@ -940,8 +941,11 @@ async function playFilm(holder) {
   });
   try {
     await Promise.race([show(), guard]);
-    const part = i => ['taken', 'dropped', 'seen'].map(name => counts[i + 1][name] - counts[i][name]).join('/');
-    return [`60 einzeln: ${part(0)}, 8-mal 3 auf einmal: ${part(1)}, 8-mal 8: ${part(2)} (gezählt/ausgelassen/gesehen)${refused}`, counts[3].taken && !refused ? 'good' : 'warn'];
+    const parts = [60, 24, 64].map((n, i) => ['taken', 'dropped', 'told', 'calls'].map(name => counts[i + 1][name] - counts[i][name]).concat(n));
+    // With each call the TV reports at least one more, and never more than it got. A number that is missing, stands or goes back says nothing
+    const sure = parts.every(([taken, , told, calls, n]) => told >= calls && told <= Math.max(taken, n));
+    const [one, three, eight] = parts.map(([taken, dropped, told, calls]) => [taken, dropped, sure ? told : '?', calls].join('/')), [taken, dropped, , called] = parts[0];
+    return [`60 einzeln: ${one}, 8-mal 3 auf einmal: ${three}, 8-mal 8: ${eight} (gezählt/ausgelassen/gemeldet/Aufrufe)${refused}`, Math.max(taken - dropped, called) >= 30 && !refused ? 'good' : 'warn'];
   } finally {
     clearInterval(watch);
     if (worker) worker.terminate();

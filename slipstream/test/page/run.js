@@ -6,6 +6,8 @@ const web = process.env.APP || path.join(__dirname, '../../web');
 exports.main = async (scenarios, only) => {
   const unknown = only.filter(name => !scenarios[name]);
   if (unknown.length) return console.log(`BAD no such case: ${unknown.join(' ')}`), process.exit(1);
+  const names = fs.readFileSync(require.main.filename, 'utf8').match(/^  async \w+(?=\()/gm) || [], twice = names.filter((name, i) => names.indexOf(name) !== i);
+  if (twice.length) return console.log(`BAD two cases with the same name, and only the last one would run: ${twice.join(' ')}`), process.exit(1);
   const server = http.createServer((q, r) => {
     const [name] = q.url.slice(1).split('?'), f = path.join(web, name || 'index.html');
     if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) return r.writeHead(404), r.end();

@@ -332,6 +332,14 @@ const tests = {
     key('keydown', 'Enter', 13);  // a real one
     key('keyup', 'Enter', 13);
     assert.deepEqual(w.take().map(m => m.kind), [3, 4]);
+    // The left stick becomes an arrow for it. The other directions still come from the remote itself
+    const typed = (code, keyCode) => (key('keydown', code, keyCode), key('keyup', code, keyCode), w.take().filter(m => m.kind < 5).map(m => m.kind).join(' '));
+    w.pads[0].axes = [0, -0.6, 0, 0];
+    w.pass(300);
+    assert.deepEqual([typed('ArrowUp', 38), typed('ArrowDown', 40), typed('ArrowLeft', 37)], ['', '3 4', '3 4']);
+    w.pads[0].axes = [0.02, 0.02, 0, 0];
+    w.pass(8);
+    assert.equal(typed('ArrowUp', 38), '3 4');
     // The colours and Return have places of a keyboard, and the pause button of the remote has a number of one
     key('keydown', 'F2', 404, 'ColorF1Green');
     key('keydown', 'Escape', 10009, 'XF86Back');

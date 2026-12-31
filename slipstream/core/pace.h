@@ -32,6 +32,7 @@
 #define PACE_MEMORY 60000.0    // ms after which a frame counts only 37 % in the long memory
 #define PACE_MOST 25.0         // ms: longer than that no frame waits because of the network. So the usual pauses of a Wi-Fi don't show
 #define PACE_WORTH 2.0         // ms: so much more delay is worth one jerk per minute less
+#define PACE_QUICK 0.3         // the same for somebody who would rather see soon what the controller does
 #define PACE_LINE 600.0        // s that tell how the clocks of PC and TV drift apart
 
 typedef struct {
@@ -46,6 +47,7 @@ typedef struct {
   int own, lasts;               // 0 = the grid counts, 1 = the capture times count; looks in a row that spoke for the other one
   double usual, uneven;         // usual arrival, and how much later than that most frames can be
 
+  double worth;                 // PACE_WORTH or PACE_QUICK
   double wait;                  // hand-over time minus place (clock of the TV minus clock of the PC)
   double waitSince;             // when it changed last
   double faster;                // how much faster than that of the PC the clock of the TV runs, as far as we know
@@ -72,7 +74,7 @@ typedef struct {
 } Pace;
 
 static void pace_init(Pace* p, double frameMs) {
-  *p = (Pace){.frame = frameMs, .weight = 1, .held = -1e18, .waitSince = -1e9, .movedAt = -1e9};
+  *p = (Pace){.frame = frameMs, .worth = PACE_WORTH, .weight = 1, .held = -1e18, .waitSince = -1e9, .movedAt = -1e9};
 }
 
 static double pace_limit(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -198,7 +200,7 @@ static void pace_choose(Pace* p, double now, int late) {
 
   // A frame that is late by a tenth of a refresh misses it with a chance of one tenth, and then one picture stands twice and another
   // one is left out: two jerks
-  const double share = PACE_WORTH * 2 * PACE_STEP / p->frame * 60000 / p->frame / p->all;
+  const double share = p->worth * 2 * PACE_STEP / p->frame * 60000 / p->frame / p->all;
   const int most = middle + (int)(PACE_MOST / PACE_STEP);
   double later = 0, jerks = 0, best = 1e18, choice = 0, mine = 1e18;
   for (int i = PACE_BINS - 1; i >= middle; i--) {

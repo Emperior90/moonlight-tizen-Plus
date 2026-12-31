@@ -72,25 +72,30 @@ once. The PC sends that one besides the next frame. If it gets lost as well (its
 again at once, with the other kind of request: that makes the next frame a complete picture, so nothing has to fit into the router
 twice. Otherwise it asks again only after a time that fits to how long the PC took for the last one.
 
-The moment of a frame is its place on an even grid, made from the capture times of the PC, plus a wait that covers how late frames
-come. The last minute tells how long that has to be, not the last second: while the camera turns, frames are bigger and need
-milliseconds longer through the Wi-Fi. A longer wait has to save one jerk per minute for every two milliseconds that it costs, and
-is never longer than 25 ms: that hides the usual pauses of a Wi-Fi. Those that no wait can hide don't count. When a frame comes
-late, the wait is weighed at once, and only with such a frame it ever gets longer: at any other moment that would bring a jerk of
-its own. The clocks of PC and TV drift apart by up to some milliseconds per minute. After five minutes without a jump of the way
-the line through all arrivals shows how much, and the grid runs at the speed of the TV. Three things must not be learned. The
-clock of the PC can stand anywhere when a stream begins, because Sunshine counts from the start of the oldest session that it
-still keeps: so the first 16 frames only tell what is usual. One that comes late then says nothing about the network. And a
-capture time that jumps is no other rate of the PC's screen: Sunshine takes the pictures by a timer of its own and starts it anew
-after every hole, so from then on all of them are off by the same time until the next one. The grid stays where it is, and only
-goes along when that distance creeps on and on, like with a screen of 59.94 Hz.
+The moment of a frame is its place on an even grid, made from the capture times of the PC, plus a wait that covers how late
+frames come. The last minute tells how long that has to be, not the last second: while the camera turns, frames are bigger and
+need milliseconds longer through the Wi-Fi. A longer wait has to save one jerk per minute for every two milliseconds that it
+costs, and is never longer than 25 ms: that hides the usual pauses of a Wi-Fi. Whoever chooses „Schnelle Reaktion“ gets the same
+rule with another price: one jerk per minute for every 0.3 ms (`PACE_QUICK`). In made-up evenings that is about 3 ms less, on a
+restless Wi-Fi up to 7, for up to two and a half times as many jerks. Until 1.1.4 this setting made the pictures not wait at
+all. On a TV that shows only the newest one that jerked four times per second, so a stored „Aus“ now means the quick reaction.
+Pauses that no wait can hide don't count. When a frame comes late, the wait is weighed at once, and only with such a frame it
+ever gets longer: at any other moment that would bring a jerk of its own. The clocks of PC and TV drift apart by up to some
+milliseconds per minute. After five minutes without a jump of the way the line through all arrivals shows how much, and the grid
+runs at the speed of the TV. Three things must not be learned. The clock of the PC can stand anywhere when a stream begins,
+because Sunshine counts from the start of the oldest session that it still keeps: so the first 16 frames only tell what is
+usual. One that comes late then says nothing about the network. And a capture time that jumps is no other rate of the PC's
+screen: Sunshine takes the pictures by a timer of its own and starts it anew after every hole, so from then on all of them are
+off by the same time until the next one. The grid stays where it is, and only goes along when that distance creeps on and on,
+like with a screen of 59.94 Hz.
 
 The TV counts the pictures that it leaves out. When they show that the hand-over falls on the moment at which the TV changes
 its picture, it keeps to the beat of the TV from then on, away from that moment; the page tells the module once per second when
 the last refresh was (some milliseconds of error do no harm). If the TV has told nothing yet, or tells nonsense, for twelve
-seconds, our own clock counts the beat, at the rate that the page has measured in the menu, until the reports make sense again:
-only the distance has to be right, the place in it is found by trying. If it falls silent later on, the beat that it has told
-goes on. Nonsense are times that scatter. If they all miss the beat by the same, the TV has only changed its rate, and then
+seconds, our own clock counts the beat, at the rate that the page has measured in the menu, until the reports make sense again.
+That rate has to fit the stream or be a multiple of it, for looked at once per second, 50 refreshes seem to be 60. With this clock
+only the distance has to be right, the place in it is found by trying. If the TV falls silent later on, the beat that it has
+told goes on. Nonsense are times that scatter. If they all miss the beat by the same, the TV has only changed its rate, and then
 nobody knows better than its reports. The page lays a line through the refreshes of five seconds (`pictureRate()`), which is
 right to about 20 millionths. With 60 there would be more than twice as many jerks (simulated). All that costs up to one
 refresh more. Pictures that the TV had to leave out because frames came too late and close together don't count for that. Those
@@ -102,11 +107,16 @@ clocks that drift in both directions: one evening alone can mislead.
 The log of the app has the figures that can prove it, after every game: how many pictures are inside the TV on average, for each
 millisecond since the last hand-over (their mean times the length of a frame is the time that a picture needs in there), and in which
 eighth between two refreshes the hand-over fell when the TV left pictures out. With the idea above, all of them are in one eighth.
+Once in a minute it also has the rate of the TV's refreshes, how far the clock of its player is behind, how many pictures it reported
+since then of those that it was given, how long the picture thread works on a packet, and how many rows of 16 packets it took slowly.
 „Fernseher prüfen“ needs no PC for a first answer: it plays 60 black pictures one after the other, then eight times three and eight
-times eight at once, and says how many of them the TV counted, left out and showed. So one photo tells whether its player works at
-all, and how many pictures it lets wait for their turn: of the 24 that come in threes, one that shows only the newest shows 8 to 14,
-one that lets one wait about 16, one that lets two wait all of them. If the eights say something else, the decoder is slow, and
-neither counts.
+times eight at once. For each part it says how many of them the TV counted, left out and reported to the page (`presentedFrames`), and
+in how many calls. So one photo tells whether its player works at all, and how many pictures it lets wait for their turn. The browser
+calls at most once per refresh: with the 24 that come in threes, one that shows only the newest calls 8 to 14 times, one that lets one
+wait about 16 times, one that lets two wait 24 times. If the eights say something else, the decoder is slow, and neither counts. The
+number of reported pictures alone proves nothing: Chrome on a PC also reports those that nobody could see. If it is missing, stands or
+goes back, a „?“ is there, and only the calls count. Green means that at least half of the 60 were shown or had a call of their own. The
+film is H.264 in 720p: it proves nothing about AV1 in 4K with HDR.
 
 Not every jerk comes from the stream. The capture times also tell how many pictures the game made per second, and how often the PC had
 no new one when its screen changed (`hops`: a game without V-Sync has a clock of its own). The words after a game name the cause, and the
@@ -125,7 +135,8 @@ with short pauses gets more lead. It is only cut out at once when the way got sh
 More lead than usual raises this mark, because it is meant for the moments in which this thread or the player is slow. But if the whole
 network is late, the extra lead is used up before anything is replaced, and it never makes a gap longer. After a gap the sound goes on
 in time with the picture. While no program at the PC plays anything, Sunshine sends one packet every 100 ms: that is silence and no
-loss.
+loss. Since 27 December 2026 it sends one every 5 ms instead, more evenly than any sound comes. The lead is not shortened to fit those,
+or the beginning of the next sound would come too late.
 
 ### What watches over the stream (`web/stream.js`)
 
@@ -155,8 +166,13 @@ the combinations and the controller as a mouse always see the buttons as they ar
 combination that leaves the stream or shows the figures belong to the app from the moment it is complete until they are let go. The game
 doesn't hear of them then. Pressed one after the other, it still gets for a moment what came before the last one.
 
+Some TVs also make arrow keys of a controller's D-pad or left stick. They don't count as long as the controller itself says the same
+(`isTwin()`).
+
 The connection also notes how much of it the PC has confirmed (`THERE` in `link.js`). The command to switch off waits for that at every
-step: otherwise it could get lost with the network, and the PC would stay on all night.
+step, for up to 20 seconds: otherwise it could get lost with the network, and the PC would stay on all night. Without the confirmation the
+app doesn't claim that it worked (`unsure` at the PC, until the next start), doesn't end the game and doesn't send the keys again while the
+connection stands. With it, the keys are at the PC. Whether Windows goes off after that, only the PC can tell: it doesn't answer any more.
 
 ### The search for the PC, and its name (`web/pc.js`)
 
@@ -270,6 +286,9 @@ gcc -O2 -DNATIVE -w -I../opus/include -o /tmp/silence_test test/silence_test.c -
 gcc -O2 -o /tmp/pace_test test/pace_test.c -lm && /tmp/pace_test   # how even the motion is
 gcc -O2 -DNATIVE -w -o /tmp/evening_test test/evening_test.c -lm && /tmp/evening_test   # the same through the whole picture module
 gcc -O2 -DNATIVE -w -ffunction-sections -Wl,--gc-sections -o /tmp/net_test test/net_test.c && /tmp/net_test   # how a connection begins
+E=../moonlight-common-c/enet; gcc -O2 -DNATIVE -w -ffunction-sections -Wl,--gc-sections -DMBEDTLS_CONFIG_FILE='"control.h"' -Icore/config \
+  -I$E/include -Ilib/mbedtls/include -Ilib/mbedtls/library -o /tmp/control_test test/control_test.c \
+  $E/{callbacks,host,list,packet,peer,protocol}.c -lm && /tmp/control_test   # when the page hears that the PC has got a command
 node test/input_test.js
 export NODE_PATH=../tests/node_modules CHROME=/path/to/chrome   # from Chromium 85 on, best one of the age of the TV's
 node test/page/cases.js                  # the page with a made-up TV and PC

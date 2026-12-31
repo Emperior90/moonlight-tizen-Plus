@@ -252,6 +252,7 @@ const Keys = {
   drawn: 0,
   seen: new Set(),
   listen() {
+    window.addEventListener('focusin', e => (e.target.was = e.target.value));
     window.addEventListener('keydown', e => {
       // For the log: which keys this remote sends. Nothing of what somebody types
       if (ofRemote(e) && !this.seen.has(e.keyCode)) this.seen.add(e.keyCode), Log.say(`Taste ${e.keyCode}: ${e.key} an der Stelle ${e.code || '?'}`);
@@ -260,6 +261,9 @@ const Keys = {
         // While somebody types, only these keys mean something else
         const name = { [KEYBOARD_DONE]: 'ok', [KEYBOARD_CANCEL]: 'back', 13: 'ok', 10009: 'back', 27: 'back', 38: 'up', 40: 'down' }[e.keyCode];
         if (!name) return;
+        if (e.keyCode === 13 && e.repeat) return e.preventDefault();  // still the press that has opened the field
+        // Nothing has been typed: the keyboard of the TV may have stayed shut, and then its own answer to OK opens it. A real keyboard says it twice
+        if (e.keyCode === 13 && field.value === field.was) return void (field.was = null);
         e.preventDefault();
         if (name === 'ok' && field.done) return field.done();
         field.blur();

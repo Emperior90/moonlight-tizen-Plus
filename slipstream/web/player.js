@@ -147,14 +147,15 @@ class Player {
 
   // The stream asks every second. Should the TV refuse to count, the old figures have to do, or nobody would watch over it any more. They
   // are `blind` then: they stand, and what the picture does nobody knows. Should it begin anew, what it has counted before stays. A
-  // total that is only a little lower than the last one is no new beginning
+  // total that is only a little lower than the last one is no new beginning. Nor is a zero: whether one follows, the next picture shows
   counters() {
     try {
       const quality = this.video.getVideoPlaybackQuality ? this.video.getVideoPlaybackQuality() : {};
       let taken = quality.totalVideoFrames || 0, dropped = quality.droppedVideoFrames || 0;  // the first contains the second
-      if (taken < this.told / 2) this.earlier = this.counted;
+      if (!taken && this.told) taken = this.told, dropped = this.missed;
+      else if (taken < this.told / 2) this.earlier = this.counted;
       else taken = Math.max(taken, this.told || 0);
-      this.told = taken;
+      this.told = taken, this.missed = dropped;
       if (this.earlier) taken += this.earlier.taken, dropped += this.earlier.dropped;
       this.counted = { taken, dropped, shown: Math.max(0, taken - dropped), time: this.video.currentTime };
     } catch (e) {

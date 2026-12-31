@@ -64,7 +64,7 @@ enum { FREE, FILLING, WAITING };
 // Settings, written by the script before start()
 typedef struct {
   u32 ip;
-  int port, payload, codec, fps, canSkip, pace, pingLength, hdr;
+  int port, payload, codec, fps, canSkip, pace, pingLength, hdr;  // pace: 1 = as even as possible, 0 = quick (pace.h)
   u8 ping[20];
   // HDR data of the PC (as in the HDR message of Sunshine): primaries R G B and white point x y (1/50000),
   // peak (cd/m2), darkest (1/10000 cd/m2), brightest pixel and frame average of the content (cd/m2)
@@ -100,6 +100,7 @@ typedef struct {
   u32 place;                             // of the hand-over between two refreshes of the TV, in eighths. 8 = nobody knows
   u32 hops;                              // times that the PC had no new picture when its screen changed
   u32 gaps[4];                           // holes in the row of packets: of up to 11, 21, 37 and more. So many fill 5, 10 and 20 % of repair data at 150 Mbit/s
+  u32 rows[2];                           // times that 16 packets were taken one after the other, and how many of them took longer than SLOW_ROW
   int drift;                             // now: how much faster than that of the PC the clock of the TV runs, in ten millionths. 0 = not known yet
 } Figures;
 EXPORT Figures figures;
@@ -107,7 +108,7 @@ EXPORT int room;  // bytes that the TV keeps for us while this thread is busy, a
 // Written by the page once per second: frames that the TV left out so far, plus 1 (0 = unknown), and when it changed its picture last,
 // in 1/100 ms since settings.zero
 EXPORT u32 leftOutByTv, tvTick;
-EXPORT u32 tvRate;  // the page, before the start: how often the TV changes its picture in a million seconds, as measured in the menu. 0 = unknown
+EXPORT u32 tvRate;  // the page, before the start or as soon as it knows: how often the TV changes its picture in a million seconds. 0 = unknown
 
 static Slot slots[SLOTS];
 static Slot* filling;
@@ -426,7 +427,6 @@ static void complete(Slot* s, double t) {
   }
   if (!again || next) beatFrame = s->frame;
   s->due = again ? t : pace_frame(&pace, host_ms, t);
-  if (!settings.pace) s->due = t;
   if (!started) {
     started = 1;
     event(EV_FIRST, (int)s->frame, 0);
@@ -641,6 +641,7 @@ static u8* next_place(void) {
 // and after about five in a short time the pictures wait again until no packet is left. But on a TV that shows only the newest picture, waiting
 // costs some as well: each one that it leaves out beyond the usual takes 128 off, and at 0 they no longer wait. So either way goes on until it
 // has cost about as much as the other one
+#define SLOW_ROW 0.9  // ms for 16 packets: a TV that needs longer takes 17,800 in a second at most, and 150 Mbit/s bring 14,000
 static int drain(int most) {
   int n = 0;
   double t = now_ms();
@@ -657,7 +658,9 @@ static int drain(int most) {
     }
     take(at, r, t);
     if (++n & 15) continue;
+    const double before = t;
     t = now_ms();
+    figures.rows[0]++, figures.rows[1] += t - before > SLOW_ROW;
     // Usually the pictures wait until no packet is left, but not for long. First comes what piled up while this thread stood still, and a fast TV
     // is through with a whole picture before that
     if (t - begun >= 4 && !waits && waitingCount && waiting[0]->due + 2 <= t) {
@@ -699,6 +702,7 @@ EXPORT int start(void) {
   stampHigh = lastTick = uncounted = 0;
   hole = 1;  // the first frame counts from the very beginning: what came before our first packet got lost
   pace_init(&pace, 1000.0 / settings.fps);
+  if (!settings.pace) pace.worth = PACE_QUICK;
   pace_init(&told, 1000.0 / settings.fps);
   return 0;
 }
@@ -720,15 +724,14 @@ static void every_second(double t) {
   }
   // For twelve seconds the TV hasn't said when it changes its picture, or it talks nonsense: then our clock counts the beat, until the
   // reports make sense again. Only the distance has to be right, the place in it is found by trying. If the TV falls silent later on, the
-  // beat that it has told goes on: with a second clock in turns the place would have to be found anew each time
+  // beat that it has told goes on: with a second clock in turns the place would have to be found anew each time. Of 120 refreshes every
+  // second one counts for 60 pictures. A rate that doesn't fit the stream counts for nothing: looked at once per second, 50 are like 60
+  const u32 rate = __atomic_load_n(&tvRate, __ATOMIC_RELAXED);
+  const double beat = rate ? __builtin_floor(pace.frame * rate / 1e9 + 0.5) * 1e9 / rate : 0;
   if (!toldAt || pace_beats(&told) && told.vague < told.beat / 6) toldAt = t, own = 0;
-  else if (tvRate && t - toldAt > 12000) own = 1;
-  if (own) {
-    const double beat = 1e9 / tvRate;
-    pace_tick(&pace, settings.zero + __builtin_floor((t - settings.zero) / beat) * beat);
-  }
-  if (leftOutByTv && settings.pace && pace_dropped(&pace, leftOut, t)) figures.guardMoves++;
-  pace.drops = leftOut;  // also if the pacer is off
+  else if (__builtin_fabs(beat / pace.frame - 1) < 0.005 && t - toldAt > 12000) own = 1;
+  if (own) pace_tick(&pace, settings.zero + __builtin_floor((t - settings.zero) / beat) * beat);
+  if (leftOutByTv && pace_dropped(&pace, leftOut, t)) figures.guardMoves++;
   figures.where = (u32)(pace.where + 4 * own);
   figures.drift = (int)(pace.faster * 1e7);
   figures.place = 8;
