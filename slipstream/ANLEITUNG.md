@@ -1,7 +1,8 @@
 # Slipstream: Kurzanleitung
 
 Slipstream holt deine PC-Spiele auf den Fernseher. Die App steht neben Moonlight Plus und teilt nichts mit ihr. Du kannst also
-jederzeit zurück.
+jederzeit zurück. Nur ein laufendes Spiel nimm nicht mit hinüber: Beende es in der einen App, und starte es in der anderen neu. Sonst
+bleibt am PC der Controller der ersten App angemeldet, und manche Spiele hören nur auf ihn.
 
 **Bisher lief sie nur auf einem Prüfstand und noch auf keinem Fernseher.** Der erste Test bei dir zeigt, was noch angepasst
 werden muss. Er steht unten in Abschnitt 7.
@@ -25,7 +26,7 @@ Schritt 1 wieder ein, und installiere die App noch einmal darüber.
 | Meldung | Was hilft |
 |---|---|
 | `[118, -12]`, `[118, -11]`, `[118012]` | Die App ist mit einem anderen Zertifikat installiert: am Fernseher löschen, neu installieren |
-| dasselbe mit „not valid yet“ oder „expired“ | Uhr des Fernsehers prüfen, sonst ein neues Zertifikat erstellen |
+| dasselbe mit „Invalid format“, „not valid yet“ oder „expired“ | Der Fernseher braucht dabei Internet und die richtige Uhrzeit. Stimmt beides, erstelle ein neues Zertifikat |
 | `[118, -22]` | Rest einer alten Installation: die App am Fernseher löschen |
 | `[116]` | Kein Platz: andere Apps löschen |
 | andere Meldung | fotografieren und mir schicken |
@@ -87,8 +88,9 @@ HDR stehen. Schalte am Fernseher den Spielemodus ein, wenn er es nicht von selbs
   leicht.
 - **Voller Farbbereich:** bringt etwas feinere Abstufungen, wenn der Fernseher ihn versteht. Ob deiner das tut, zeigt erst der
   Versuch, und bei 10 Bit sieht man den Unterschied kaum. Werden dunkle Stellen schwarz oder das Bild blass, schalte ihn wieder aus.
-- Das alles kannst du auch im Spiel ändern: Menü → „Bild und Ton“, am Ende „Übernehmen“. Das Bild ist dabei kurz weg, das Spiel
-  läuft weiter. Spielst du danach noch mindestens eine Minute, zeigt „Letztes Spiel“ nur die Zahlen seit dem Umstellen.
+- Bis auf die „Priorität beim Spielen“ kannst du das alles auch im Spiel ändern: Menü → „Bild und Ton“, am Ende „Übernehmen“. Das
+  Bild ist dabei kurz weg, das Spiel läuft weiter. Spielst du danach noch mindestens eine Minute, zeigt „Letztes Spiel“ nur die Zahlen
+  seit dem Umstellen.
 
 **Bildeinstellungen am Fernseher:** Stelle sie ein, während ein HDR-Spiel läuft (Einstellungen → Alle Einstellungen → Bild →
 Experteneinstellungen). Hast du das für Moonlight Plus schon getan, schau nur kurz nach. Was der Spielemodus sperrt, lass so. Die
@@ -192,9 +194,10 @@ Seite der Knopf **Diagnose** dorthin. Installieren, Koppeln und Schritt 1 gehen 
    War etwas nicht gut, warte kurz auf Antwort: Manches behebt eine Einstellung noch am selben Abend. War alles gut, spiel einfach
    weiter.
 3. **Spielemodus und HDR:** Geh zurück ins Spiel und öffne jetzt die Bildeinstellungen des Fernsehers. Ist der Spielemodus an? Zeigt
-   der Fernseher HDR an, und sehen dunkle und helle Stellen so aus wie bei Moonlight Plus? Stell dich dann im Spiel vor eine helle
-   Lampe, öffne Menü → „Bild und Ton“ und drücke dreimal auf „Helligkeitsdaten für den Fernseher“. Ändert sich die Lampe, nimm den
-   Wert, der dir am besten gefällt, und sag mir, welcher es ist. Sonst lass es bei „Keine“.
+   der Fernseher HDR an, und sehen dunkle und helle Stellen so aus, wie du sie von Moonlight Plus kennst? Willst du direkt
+   vergleichen, beende das Spiel hier und starte es dort neu. Stell dich dann in Slipstream im Spiel vor eine helle Lampe, öffne
+   Menü → „Bild und Ton“ und drücke dreimal auf „Helligkeitsdaten für den Fernseher“. Ändert sich die Lampe, nimm den Wert, der dir
+   am besten gefällt, und sag mir, welcher es ist. Sonst lass es bei „Keine“.
 4. **Home-Taste:** Drück sie im Spiel und öffne die App nach fünf Sekunden wieder. Dann noch einmal, aber erst nach einer Minute. Bist
    du beide Male zurück im Spiel?
 5. **Eine halbe Stunde spielen**, ohne dabei die Einstellungen des Fernsehers zu öffnen. Ruckelt es, öffne gleich das Menü und lies oben,
@@ -228,6 +231,8 @@ fotografieren.
 - **Der Controller reagiert mitten im Spiel nicht mehr, die Fernbedienung aber schon:** Schalte ihn aus und wieder ein. Halte dafür
   die PS- oder Xbox-Taste etwa zehn Sekunden, und drück sie danach kurz. Hilft das nicht, halte die Einschalttaste der Fernbedienung,
   bis der Fernseher neu startet. Das Spiel läuft am PC weiter.
+- **Der Controller geht in der App, aber in einem laufenden Spiel nicht:** Hast du es vorher in Moonlight Plus gespielt und nicht
+  beendet? Dann beende es, und starte es in Slipstream neu.
 - **Der Controller geht in der App, aber in keinem Spiel:** Dem PC fehlt der Treiber für virtuelle Controller, ViGEmBus. Er ist
   kostenlos. Neue Fassungen von Sunshine bringen ihn nicht mehr mit, nennen ihn aber auf ihrer Startseite. Der andere Treiber dort
   kostet Geld, und du brauchst ihn nicht.

@@ -169,6 +169,10 @@ doesn't hear of them then. Pressed one after the other, it still gets for a mome
 Some TVs also make arrow keys of a controller's D-pad or left stick. They don't count as long as the controller itself says the same
 (`isTwin()`).
 
+Sunshine plugs in a controller of its own for every paired app and keeps it until the game ends. Whoever goes on with a running game in
+another app has two of them at the PC, and some games hear only the first. No app can unplug the one of another app, so the guide says to
+end the game first.
+
 The connection also notes how much of it the PC has confirmed (`THERE` in `link.js`). The command to switch off waits for that at every
 step, for up to 20 seconds: otherwise it could get lost with the network, and the PC would stay on all night. Without the confirmation the
 app doesn't claim that it worked (`unsure` at the PC, until the next start), doesn't end the game and doesn't send the keys again while the
