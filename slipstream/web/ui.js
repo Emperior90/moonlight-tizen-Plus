@@ -228,14 +228,18 @@ const UI = {
   act(name, repeated) {
     const layer = this.top, across = name === 'right' ? 1 : name === 'left' ? -1 : 0, down = name === 'down' ? 1 : name === 'up' ? -1 : 0;
     if (!layer) return;
-    if (across || down) layer.since = 0;
+    if ((across || down) && !layer.calm) layer.since = 0;  // in a calm layer not: whoever hammers in a game mostly moves a stick as well
     if (layer.key && layer.key(name, repeated)) return;
     const element = layer.focus;
     if (across || down) this.move(across, down, undefined, layer.ring && !repeated);  // a key that is held stops at the end
     else if (repeated) return;
-    // The second half of a double press belongs to the screen before
-    else if (name === 'ok') performance.now() - layer.since > 300 && element && element.press && element.press();
-    else if (name === 'back' && layer.back) layer.back();
+    else if (name === 'ok') {
+      // The second half of a double press belongs to the screen before. In a `calm` layer OK even needs a short rest before it: somebody
+      // whose game has just crashed may still hammer on that button
+      const t = performance.now(), early = t - layer.since <= (layer.calm ? 500 : 300);
+      if (!early) element && element.press && element.press();
+      else if (layer.calm) layer.since = t;
+    } else if (name === 'back' && layer.back) layer.back();
   },
 };
 

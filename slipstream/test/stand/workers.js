@@ -13,7 +13,8 @@ async function rate() {
   for (const { module: from, name, kind } of WebAssembly.Module.imports(module)) (wants[from] = wants[from] || {})[name] = kind === 'memory' ? memory : () => 0;
   const at = new WebAssembly.Instance(module, wants).exports.tvRate.value / 4, now = Date.now(), video = stand.start('video.js', null, __filename); await video.ready;
   video.postMessage({ session: new Int32Array(new SharedArrayBuffer(16)).fill(1), link: link(), zero: { moment: now, sent: now }, trackId: 1, settings: { ip: '127.0.0.1', port: 47998, payload: 1376, codec: 0, fps: 60, canSkip: 0, even: 1, rate: 59.94, ping: [1, 2, 3, 4] } });
-  const { buffer } = await video.until('running', 'error'), told = buffer && new Uint32Array(buffer)[at]; expect('the picture module knows the rate that the page has measured', told === 59940000, told); await video.terminate();
+  const { buffer, even } = await video.until('running', 'error'), told = buffer && new Uint32Array(buffer)[at]; expect('the picture module knows the rate that the page has measured', told === 59940000, told);
+  expect('the page writes „Priorität beim Spielen“ where the module looks for it', buffer && new Int32Array(buffer)[even / 4] === 1, even); await video.terminate();
 }
 
 async function formats() {

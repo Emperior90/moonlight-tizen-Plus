@@ -182,7 +182,7 @@ const tasks = {
         if (p.up) c.answered = Math.round(clock.t);
         if (odd && odd.fails) return new Failure(odd.fails, odd.text);
         if (!p.up) return 'lost';
-        if (!resume) { p.game = app; p.gameSince = clock.t; }
+        if (!resume) { p.game = app; p.gameSince = clock.t; p.away = p.byHand = p.ghost = false; }
         if (!(p.pending && p.pending.until > clock.t)) p.pending = { token, until: clock.t + 10000 };
         note('the PC holds', p.pending.token, 'answers', token);
         if (odd && odd.lost) return 'lost';
@@ -208,10 +208,10 @@ const tasks = {
   },
 };
 // The game is over at the PC, whoever ended it
-sim.endGame = (p, code = 0x80030023) => { if (p.game) note(p.name, 'game ends', p.game); p.game = 0; if (p.session) p.session.bye('pc', code); };
+sim.endGame = (p, code = 0x80030023) => { if (p.game) note(p.name, 'game ends', p.game); p.game = 0; p.away = p.byHand = false; p.ghost = !(p.session && p.session.connected); if (p.session) p.session.bye('pc', code); };
 // Windows puts the PC to sleep: the game stays, the connection is gone
 sim.sleeps = p => { p.up = false; p.pending = null; p.session = null; note(p.name, 'falls asleep'); };
-sim.goesDown = p => { p.up = false; p.game = 0; p.pending = null; p.session = null; note(p.name, 'is off'); };
+sim.goesDown = p => { p.up = false; p.game = 0; p.away = p.byHand = false; p.pending = null; p.session = null; if (p.held) p.held.keys.clear(); note(p.name, 'is off'); };
 
 window.fetch = (address, { mode, signal } = {}) => new Promise((done, broken) => {
   const url = String(address), stopped = () => broken(new DOMException('aborted', 'AbortError'));
@@ -244,7 +244,7 @@ Object.defineProperty(document, 'pointerLockElement', { get: () => locked });
 Element.prototype.requestPointerLock = function () { later(5, () => { if (this.isConnected) locked = this, document.dispatchEvent(new Event('pointerlockchange')); }); };
 document.exitPointerLock = () => { locked = null; document.dispatchEvent(new Event('pointerlockchange')); };
 window.webapis = {
-  network: { getIp: () => (CONF.tv.own || (() => { throw new Error('no address'); })()), getSubnetMask: () => '255.255.255.0', getActiveConnectionType: () => (sim.net || !CONF.tv.knowsNet ? 1 : 0) },
+  network: { getIp: () => (CONF.tv.own || (() => { throw new Error('no address'); })()), getSubnetMask: () => '255.255.255.0', getWiFiFrequency: () => [2437, 5500, 5180, 0][seed % 4], getWiFiSignalStrengthLevel: () => seed % 6, getActiveConnectionType: () => (sim.net || !CONF.tv.knowsNet ? 1 : 0) },
   productinfo: { getFirmware: () => 'T-X-1', getModel: () => 'M' }, appcommon: { AppCommonScreenSaverState: { SCREEN_SAVER_ON: 1, SCREEN_SAVER_OFF: 0 }, setScreenSaver: how => { sim.saver = how; } },
 };
 window.tizen = { systeminfo: { getCapability: () => '9.0' }, tvinputdevice: { registerKey() {} }, tvaudiocontrol: { getOutputMode: () => 'PCM' }, application: { getCurrentApplication: () => ({ exit() { sim.exits++; note('EXIT'); } }) } };
@@ -331,25 +331,25 @@ window.Worker = class {
       let n = 0, silent = 0; const kept = [];  // what the PC hasn't got yet: it arrives as soon as there is a network again
       this.every(() => {
         const stop = Atomics.load(link, LINK.STOP);
-        if (stop && !this.over) return this.over = true, pc.session === this && (pc.session = null), this.say({ kind: 'end', reason: 'app', code: 0 }, S.slowEnd || 5);
-        if (this.over || !this.connected) return;
+        if (this.over || !this.connected && !stop) return;
         for (let i = Atomics.load(link, LINK.READ), end = Atomics.load(link, LINK.WRITTEN); i < end; i++) {
           const from = LINK.INPUT + i % LINK.SLOTS * LINK.WORDS, head = link[from];
           kept.push([new Uint8Array(link.buffer.slice(4 * from + 4, 4 * from + 4 + (head & 255))), head >> 8 & 255]);
           Atomics.store(link, LINK.READ, i + 1);
         }
         if (alive()) { for (const one of kept.splice(0)) sim.hear(pc, ...one); Atomics.store(link, LINK.THERE, Atomics.load(link, LINK.READ)); }
+        if (stop) return this.over = true, pc.session === this && (pc.session = null), this.say({ kind: 'end', reason: 'app', code: 0 }, S.slowEnd || 5);
         if (alive()) Atomics.store(link, LINK.HEARD, ++n), Atomics.store(link, LINK.TRIP, 3), silent = clock.t;
         else if (clock.t - silent > 10000 && !this.over) this.over = true, this.say({ kind: 'end', reason: 'gone', code: 0 });
       }, 20);
     });
   }
-  bye(reason, code) { if (this.over || !this.connected) return; this.over = true; this.pc.session = null; this.say({ kind: 'end', reason, code }, 5); }
+  bye(reason, code) { if (this.over || !this.connected) return; this.over = true; this.pc.session = null; if (this.pc.held) this.pc.held.keys.clear(); this.say({ kind: 'end', reason, code }, 5); }
   core(names, step) {
     const w = new Int32Array(new SharedArrayBuffer(4096)), from = 100, add = (name, v = 1) => { w[from + names.indexOf(name)] += v; }, set = (name, v) => { w[from + names.indexOf(name)] = v; };
     const go = () => this.every(() => { if (w[0] & 1 && !this.over) this.over = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = 0, Atomics.and(w, 0, ~2); if (!this.over) step(add, set); }, 16);
-    if (CONF.stream && CONF.stream.lateWorkers) return void later(CONF.stream.lateWorkers, () => this.dead || (this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, tvRate: 12, light: 800 }), go()));
-    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, tvRate: 12, light: 800 });
+    if (CONF.stream && CONF.stream.lateWorkers) return void later(CONF.stream.lateWorkers, () => this.dead || (this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, tvRate: 12, even: 16, light: 800 }), go()));
+    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, tvRate: 12, even: 16, light: 800 });
     go();
   }
   get flows() { const pc = pcs.find(one => one.session && !one.session.dead); return pc && pc.up && sim.net && pc.display ? pc : null; }
@@ -385,11 +385,20 @@ window.Worker = class {
 Source.prototype.isOpenVideo = function () { return !this.dead && this.readyState === 'open' && this.tracks.some(t => t.kind === 'v' && t.isOpen); };
 
 // ---- what the PC hears of the controllers, the mouse and the keyboard ----
+sim.winDs = [];
+sim.winD = pc => {
+  const byHand = clock.t - (sim.handAt === undefined ? -1e9 : sim.handAt) < 1500, name = pc.game ? nameOf(pc, pc.game) : '';
+  pc.away = !pc.away; sim.winDs.push({ t: clock.t, pc: pc.id, game: pc.game, away: pc.away, byHand }); if (byHand) pc.byHand = true;
+  note(pc.name, 'gets Win + D:', pc.away ? 'the game is minimized' : 'the game is in front', byHand ? '(by hand)' : '');
+  if (byHand) return;
+  if (!pc.game && !pc.ghost && !pc.refuses) fault('Win + D though no game runs', [pc.name]); else if (name === 'Desktop' && PLAY_() && PLAY_().app.id === pc.game) fault('Win + D for the desktop', [pc.name]);
+  if (PLAY_() && PLAY_().power) fault('Win + D while the PC is switched off', [pc.name]);
+};
 sim.hear = (pc, bytes, channel) => {
   const view = new DataView(bytes.buffer), kind = view.getUint32(4, true);
   const held = pc.held = pc.held || { pads: {}, keys: new Set(), mouse: new Set() };
   if (kind === 0x0c) { const u16 = i => view.getUint16(8 + 2 * i, true); const pad = { buttons: u16(4) | u16(11) << 16, triggers: u16(5), sticks: [6, 7, 8, 9].map(i => view.getInt16(8 + 2 * i, true)), present: u16(2) }; held.pads[u16(1)] = pad; pc.received.push([Math.round(clock.t), 'pad', u16(1), pad.buttons, pad.triggers, pad.sticks.join(), pad.present]); }
-  else if (kind === 3 || kind === 4) { const code = view.getUint16(9, true) & 0xff; kind === 3 ? held.keys.add(code) : held.keys.delete(code); if (kind === 3 && code === 0x0d && pc.typed) command('shutdown', pc, { text: pc.typed }), pc.typed = ''; if (kind === 3 && code === 0x1b) pc.typed = '', pc.run = false; if (kind === 3 && code === 0x52 && held.keys.has(0x5b)) pc.run = true; pc.received.push([Math.round(clock.t), kind === 3 ? 'keydown' : 'keyup', code]); }
+  else if (kind === 3 || kind === 4) { const code = view.getUint16(9, true) & 0xff; kind === 3 ? held.keys.add(code) : held.keys.delete(code); if (kind === 3 && code === 0x44 && held.keys.has(0x5b)) sim.winD(pc); if (kind === 3 && code === 0x0d && pc.typed) command('shutdown', pc, { text: pc.typed }), pc.typed = ''; if (kind === 3 && code === 0x1b) pc.typed = '', pc.run = false; if (kind === 3 && code === 0x52 && held.keys.has(0x5b)) pc.run = true; pc.received.push([Math.round(clock.t), kind === 3 ? 'keydown' : 'keyup', code]); }
   else if (kind === 8 || kind === 9) { kind === 8 ? held.mouse.add(bytes[8]) : held.mouse.delete(bytes[8]); pc.received.push([Math.round(clock.t), kind === 8 ? 'mousedown' : 'mouseup', bytes[8]]); }
   else if (kind === 0x17) { const text = new TextDecoder().decode(bytes.slice(8)); pc.received.push([Math.round(clock.t), 'text', text]); if (/shutdown/.test(text)) pc.typed = pc.run ? text : '', pc.run || fault('the command is typed without the window for it', text); }
   else pc.received.push([Math.round(clock.t), 'kind' + kind.toString(16)]);
@@ -397,7 +406,7 @@ sim.hear = (pc, bytes, channel) => {
 };
 
 // ---- the watch ----
-Object.defineProperty(HTMLElement.prototype, 'press', { configurable: true, get() { return this.press_; }, set(how) { this.press_ = how && (() => { const text = (this.innerText || this.className).trim().replace(/\s*\n\s*/g, ' | ').slice(0, 80), layer = UI.top && UI.top.root.className; const box = UI.top && UI.top.root.querySelector('h2, h1'); sim.pressed.push({ t: Math.round(clock.t), text, layer, title: box ? box.innerText.replace(/\s+/g, ' ') : '', tile: this.matches('.tile') ? this.querySelector('.name').innerText : '', games: pcs.map(p => p.game) }); note('PRESS', text, '@', layer);
+Object.defineProperty(HTMLElement.prototype, 'press', { configurable: true, get() { return this.press_; }, set(how) { this.press_ = how && (() => { const text = (this.innerText || this.className).trim().replace(/\s*\n\s*/g, ' | ').slice(0, 80), layer = UI.top && UI.top.root.className; const box = UI.top && UI.top.root.querySelector('h2, h1'); if (/^Win \+ D$/.test(text)) sim.handAt = clock.t; sim.pressed.push({ t: Math.round(clock.t), okBefore: sim.okBefore, byKey: sim.inAct, text, layer, title: box ? box.innerText.replace(/\s+/g, ' ') : '', tile: this.matches('.tile') ? this.querySelector('.name').innerText : '', games: pcs.map(p => p.game) }); note('PRESS', text, '@', layer);
   const n = sim.starts; if (/^(Nochmal versuchen|Zum Desktop|Trotzdem starten)$/.test(text)) later(1000, () => sim.starts === n && fault('an answer does nothing', text));
   return how(); }); } });
 const listeners = sim.listeners = {};

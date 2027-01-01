@@ -4,7 +4,8 @@
 // node fuzz.js show SEED [STEPS] [STYLE]      one run, with everything that happened
 // node fuzz.js cut SEED [STEPS] [STYLE] WORDS the shortest list of steps that still gives a fault with these words
 // STYLE: first = not paired yet, again = the TV kills the app in the middle and somebody starts it again, game = mostly during a game,
-// flow = one way through the app with trouble at any moment. TIME=ms ends early, WIDE=n runs side by side, LAST=n lines of `show`,
+// flow = one way through the app with trouble at any moment, rest = evenings with a game that rests, hammer = somebody goes on hammering on
+// OK when a game is over. TIME=ms ends early, WIDE=n runs side by side, LAST=n lines of `show`,
 // COVER=file writes down which parts of the app none of the runs reached
 const { chromium } = require('playwright-core'), http = require('http'), fs = require('fs'), path = require('path'), { plan } = require('./plan.js');
 const web = process.env.APP || path.join(__dirname, '../../../web');

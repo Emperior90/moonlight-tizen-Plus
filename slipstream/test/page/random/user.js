@@ -71,7 +71,7 @@ sim.check = (where = '') => {
   if (!streaming && !MenuPads.timer) fault('nobody reads the controllers for the menus', k);
   if (streaming && !MenuPads.timer && (UI.layers.length > 1 || Play.now.sending)) fault('nobody reads the controllers for the menu over the game', k);
   if (streaming && UI.layers.length === 1 && !Play.now.sending && MenuPads.timer) fault('the menus read the controllers during a game', k);
-  if (streaming && pads && !sim.hidden && UI.layers.length === 1 && !Play.now.sending && pads.paused) fault('the game gets no buttons though no menu is open', k);
+  if (streaming && pads && !sim.hidden && UI.layers.length === 1 && !Play.now.sending && !Play.now.gone && pads.paused) fault('the game gets no buttons though no menu is open', k);
   if (streaming && pads && UI.layers.length > 1 && !pads.paused) fault('a menu is open, and the game gets the buttons', k);
   if (k === 'home' && !document.querySelector('.tile.wide') && document.querySelector('.tile')) fault('no game stands wide', where);
   if (k === 'home') {
@@ -82,6 +82,22 @@ sim.check = (where = '') => {
   }
 };
 
+// ---- a game that rests ----
+const actOf = UI.act;
+UI.act = function (name, repeated) {
+  if (name === 'ok' && !repeated) sim.okBefore = sim.okAt, sim.okAt = clock.t;
+  sim.inAct = true; try { return actOf.call(this, name, repeated); } finally { sim.inAct = false; }
+};
+sim.rule = () => {
+  const now = Play.now, t = clock.t, stream = now && now.stream, p = now && sim.pcs.find(one => one.id === now.pc.id);
+  // Whoever plays sees the game. Left out: somebody pressed Win + D in the menu, and what was decided: a PC that confirmed too late
+  const plays = p && !now.power && !now.gone && !sim.hidden && stream && stream.playing && !stream.over && t - stream.playing > 1500 && p.up && sim.net && p.session && p.game === now.app.id && !p.byHand;
+  if (plays && p.away) { const said = Log.lines.filter(l => /Das Spiel (ist minimiert|kommt wieder)/.test(l[1])).slice(-1)[0], last = sim.winDs.filter(one => one.pc === p.id).slice(-2); fault(said && /kommt wieder/.test(said[1]) ? 'the return has hidden the game' : 'the game stays minimized after the return (the PC confirmed too late)', [p.name, last, said]); }
+  if (!now) for (const one of sim.pcs) if (one.up && one.held && one.held.keys.size) fault('a key stays pressed at the PC', [one.name, [...one.held.keys]]);
+  // What the start screen claims
+  const pc = Pcs.active, world = pc && sim.pcs.find(one => one.id === pc.id), line = (document.querySelector('.about .state') || {}).innerText || '';
+  const claims = !now && world && /noch offen, aber minimiert/.test(line) && world.game && !world.away && !world.byHand && world.up && sim.net; if (!claims) sim.claimedSince = 0; else if (!sim.claimedSince) sim.claimedSince = t; else if (t - sim.claimedSince > 13000) fault('the start screen says that the game is minimized, and it is not', [line, world.game, pc.rests]);
+};
 // How often a game was started (see 'press' in world.js)
 const { start } = Play;
 sim.starts = 0;
@@ -105,6 +121,7 @@ const gameName = p => { const app = p && p.game && p.apps.find(a => a.id === p.g
 const lately = {}; sim.lately = lately;  // when something was so for the last time
 sim.glance = () => {
   const t = clock.t, p = nowPc();
+  sim.rule();
   if (p) { const reachable = sim.net && p.up && !p.refuses && p.ip === (Play.now ? Play.now.pc : Pcs.active).ip; lately[p.id + (reachable ? ' there' : ' away')] = t; if (!p.up) lately[p.id + ' off'] = t; if (p.refuses) lately[p.id + ' refuses'] = t; if (p.game) lately[p.id + ' plays ' + gameName(p)] = lately[p.id + ' plays'] = t; else lately[p.id + ' idle'] = t; if (!p.knows) lately[p.id + ' unknown'] = t; }
   if (Play.now && Play.now.gone && !Play.now.goneAt) Play.now.goneAt = t;
   // Whoever comes back into a game had the PC awake: nothing switches it on again unless somebody says so. Nor does anything wake it to switch it off
@@ -146,7 +163,7 @@ function judge(text, p, where) {
   if (/1,5 Minuten sollte er/.test(text) && !orders.length && p.up && sim.net) wrong(sim.commands.some(c => c.kind === 'shutdown') ? 'the command is long ago' : 'it never got the command');
   if (/Der PC wurde nicht (aus|neu)/.test(text) && goes) wrong('it got the command');
   if (/Am PC läuft das Spiel weiter/.test(text) && ago('idle', p) < clock.t && !p.game && ago('plays ' + (Play.now ? Play.now.app.name : ''), p) > 20000) wrong('no game runs');
-  if (/^Der PC antwortet nicht/.test(text) && !/ Nochmal Zurück$/.test(text)  /* while pairing, and that can be another PC than the chosen one */ && !Log.lines.some(l => /launch: broken/.test(l[1])) && clock.t - (sim.frozenAt || -1e9) > 60000 && !sim.log.some(([, x]) => /worker hangs/.test(x)) && ago('away', p) > 200000 && ago('slow', p) > 15000 && p.infoMs < 2000 && !(p.launchOdd || []).length && !sim.commands.some(c => c.kind === 'launch' && clock.t - c.t < 200000 && (!c.answered || c.answered > c.t + 2000)) && !sim.commands.some(c => c.kind === 'quit' && clock.t - c.t < 60000)) wrong('it was always there');
+  if (/^Der PC antwortet nicht/.test(text) && clock.t - last('SHOWN') > 1000  /* after a long time behind another app it hasn't asked yet */ && !/ Nochmal Zurück$/.test(text)  /* while pairing, and that can be another PC than the chosen one */ && !Log.lines.some(l => /launch: broken/.test(l[1])) && clock.t - (sim.frozenAt || -1e9) > 60000 && !sim.log.some(([, x]) => /worker hangs/.test(x)) && ago('away', p) > 200000 && ago('slow', p) > 15000 && p.infoMs < 2000 && !(p.launchOdd || []).length && !sim.commands.some(c => c.kind === 'launch' && clock.t - c.t < 200000 && (!c.answered || c.answered > c.t + 2000)) && !sim.commands.some(c => c.kind === 'quit' && clock.t - c.t < 60000)) wrong('it was always there');
   if (/^Das Spiel ließ sich am PC nicht starten.*Zum Desktop/s.test(text) && where === 'dialog') { const last = sim.commands.filter(c => c.kind === 'launch').pop(); if (last && last.pc === p.id && sim.nameOf(p, last.app) === 'Desktop' && Pcs.desktop(Pcs.active) && Pcs.desktop(Pcs.active).id === last.app) wrong('it was the desktop, and the way there would lead in a circle'); }
   if (/niemand angemeldet/.test(text) && p.signedAt && clock.t - p.signedAt > -9000 && clock.t - p.signedAt < 9000 && !(p.launchOdd || []).length && performance.now() - (App.awoke || -1e9) < 30000) wrong('a moment later somebody is');  // only if the app could see that it has just woken up
   if (/^Sunshine läuft am PC nicht/.test(text) && ago('refuses', p) > 30000 && !p.device && !(clock.t - sim.pairsAt < 1000)) wrong('it runs');  // somebody can also pair another PC than this one
@@ -183,7 +200,7 @@ async function act(r) {
     if (what === 'forget') pc.knows = false;
     if (what === 'refuse') pc.refuses = true, pc.session && pc.session.bye('gone', 0), pc.game = 0;
     if (what === 'back') pc.refuses = false, pc.knows = true;
-    if (what === 'starts' && pc.up && pc.apps.length && !pc.game) pc.game = pick(pc.apps, r[5]).id;
+    if (what === 'starts' && pc.up && pc.apps.length && !pc.game) pc.game = pick(pc.apps, r[5]).id, pc.away = pc.byHand = false;
     if (what === 'display') { pc.display = false; setTimeout(() => (pc.display = true), 500 + r[5] * 30000); }
     if (what === 'slow') lately[pc.id + ' slow'] = clock.t, pc.infoMs = pick([5, 300, 1500, 3000], r[5]), pc.launchMs = pick([50, 2000, 9000, 30000], r[3]);
     sim.nameOf(pc);
@@ -281,6 +298,41 @@ const FLOWS = {
   // Sometimes the stream is over by then, and somebody starts another game at the PC
   away: async () => { const other = CONF.flow.game % 3 === 0; await FLOWS.play(); sim.hide(true); if (other) await sim.run(11000), EVENTS.other(); await sim.run(CONF.flow.away); sim.hide(false); await sim.run(other ? 20000 : 9000); await flowKey(BACK); await hit(/^Stream verlassen/); },
 };
+// Several rounds: into a game, out of it in some way, and back in some way. Near each of these moments something else can happen
+FLOWS.rests = async () => {
+  const { rounds, near } = CONF.flow, happens = (round, at) => { for (const one of near) if (one.round === round && one.at === at) setTimeout(() => { note('~', one.kind, one.ms); EVENTS[one.kind](one.ms); }, Math.max(0, one.late)); };
+  await sim.run(CONF.tv.firstKeyAfter); await until(() => kind() === 'home' && document.querySelector('.tile'), 3000);
+  const plays = () => until(() => kind() === 'stream' || kind() === 'question', 40000), menu = async words => { if (kind() !== 'stream') return; await flowKey(BACK); await hit(words); };
+  for (let n = 0; n < rounds.length; n++) {
+    const { long, leave, then, wait, away } = rounds[n]; happens(n, 'back');
+    if (!Play.now) { await calmHome(); const all = [...document.querySelectorAll('.tile')], games = all.filter(one => !/Desktop/.test(one.innerText)), running = all.find(one => one.querySelector('.runs')); if (!all.length) return; UI.select(then === 'other' && n ? games[1] || games[0] : running || games[0] || all[0]); await sim.run(350); if (kind() === 'home') await flowKey(OK, 50); }
+    await plays(); for (let i = 0; i < 2 && kind() === 'question'; i++) await hit(/Beenden und|weiterspielen|Trotzdem|Nochmal/), await plays();
+    happens(n, 'play'); await sim.run(long); happens(n, 'leave');
+    if (leave === 'menu') await menu(/^Stream verlassen/);
+    if (leave === 'twice') { await menu(/^Stream verlassen/); await sim.run(120 + 90 * (n % 4)); if (Play.now) await key(OK, 50); }
+    if (leave === 'chord') EVENTS.chord();
+    if (leave === 'home') sim.hide(true), await sim.run(away), sim.hide(false);
+    if (leave === 'short') sim.hide(true), await sim.run(away % 9000), sim.hide(false);
+    if (leave === 'quit') { await menu(/^(Spiel|Desktop) beenden/); await hit(/^Beenden$/); }
+    if (leave === 'ends') EVENTS.ends();
+    if (then === 'oks') { await sim.run(wait % 700); for (let i = 0; i < 25; i++) await key(OK, 30), await sim.run(60 + 20 * (n % 4)); }
+    if (leave !== 'home' && leave !== 'short') await until(() => !Play.now && kind() !== 'stream', 30000);
+    await sim.run(wait);
+    if (then === 'sleeps') sim.pcs.forEach(p => sim.sleeps(p)), await sim.run(3000), sim.pcs.forEach(p => { if (!p.wakes) p.up = true; });
+    if (then === 'calm' || then === 'off') { await calmHome(); await hit(/^PC ausschalten/); await sim.run(700); await hit(/^Ausschalten/); await until(() => kind() === 'home' && !Play.now, 40000); await sim.run(3000); return; }
+  }
+  await until(() => kind() === 'stream', 3000); await sim.run(2500);
+};
+FLOWS.hammers = async () => {
+  const { long, how, gap, lasts, ahead, stick } = CONF.flow; await sim.run(CONF.tv.firstKeyAfter); await until(() => kind() === 'home' && document.querySelector('.tile'), 3000); await calmHome();
+  await flowKey(OK, 50); await until(() => kind() === 'stream', 40000); if (kind() !== 'stream') return; await sim.run(long);
+  if (how === 'quit') { await flowKey(BACK); await hit(/^(Spiel|Desktop) beenden/); await hit(/^Beenden$/); } else setTimeout(() => EVENTS.ends(), ahead);
+  // Mostly with a stick that moves, as in a game: it chooses something else all the time
+  const moving = stick && setInterval(() => { const a = clock.t / 130; sim.pad(0, Object.assign({}, pads[0], { axes: stick === 'held' ? [-1, 0, 0, 0] : [Math.sin(a), stick === 'around' ? Math.cos(a) : 0, 0, 0] })); }, 16);
+  for (const end = clock.t + lasts; clock.t < end;) await key(OK, 30), await sim.run(gap - 30);
+  clearInterval(moving); if (stick) sim.pad(0, pads[0]);
+  await sim.run(30000);
+};
 const EVENTS = {
   back: () => (note('* back'), keyEvent('keydown', BACK), setTimeout(() => keyEvent('keyup', BACK), 50)),
   ok: () => (note('* ok'), keyEvent('keydown', OK), setTimeout(() => keyEvent('keyup', OK), 50)),
@@ -294,15 +346,15 @@ const EVENTS = {
   gone: () => { note('* connection gone'); const p = sim.pcs.find(one => one.session); if (p) p.session.bye('gone', 0); },
   ends: () => { note('* game ends'); sim.pcs.forEach(p => sim.endGame(p)); },
   off: ms => { sim.pcs.forEach(p => { sim.goesDown(p); if (ms) setTimeout(() => (p.up = true), ms); }); },
-  sunshine: ms => { note('* Sunshine starts anew'); sim.pcs.forEach(p => { p.refuses = true; if (p.session) p.session.bye('gone', 0); p.game = 0; p.pending = null; setTimeout(() => (p.refuses = false), ms); }); },
+  sunshine: ms => { note('* Sunshine starts anew'); sim.pcs.forEach(p => { p.refuses = true; if (p.game) p.ghost = true; if (p.session) p.session.bye('gone', 0); p.game = 0; p.pending = null; setTimeout(() => (p.refuses = false), ms); }); },
   player: ms => sim.breakPlayer(['error', 'closed', 'detached', 'black', 'reopen', 'quiet', 'number'][ms % 7]),
   crash: ms => sim.crash(['control.js', 'video.js', 'audio.js', 'host.js'][ms % 4]),
   hangs: () => { note('* the PC worker hangs'); sim.hangs = 1; },
   slow: ms => { note('* the PC gets slow'); sim.pcs.forEach(p => { p.infoMs = 2600; setTimeout(() => (p.infoMs = 8), ms); }); },
   display: ms => { note('* no display'); sim.pcs.forEach(p => { p.display = false; setTimeout(() => (p.display = true), ms); }); },
-  other: () => { const p = sim.pcs[0]; if (!p || !p.up) return; const next = p.apps.filter(one => one.id !== p.game).pop(); sim.endGame(p); if (next) p.game = next.id, note('* another game starts at the PC'); },
+  other: () => { const p = sim.pcs[0]; if (!p || !p.up) return; const next = p.apps.filter(one => one.id !== p.game).pop(); sim.endGame(p); if (next) p.game = next.id, p.away = p.byHand = false, note('* another game starts at the PC'); },
   // Somebody saves the list in Sunshine. The games get new numbers, and it knows nothing more of the one that runs
-  list: () => { note('* the list changes'); sim.pcs.forEach(p => { sim.nameOf(p); p.apps = p.apps.map(a => Object.assign({}, a, { id: a.id + 5000 })); p.game = 0; }); },
+  list: () => { note('* the list changes'); sim.pcs.forEach(p => { sim.nameOf(p); p.apps = p.apps.map(a => Object.assign({}, a, { id: a.id + 5000 })); if (p.game) p.ghost = true; p.game = 0; }); },
   mute: () => { for (const at of [0, 11000, 22000]) setTimeout(() => { note('* the TV takes no sound'); sim.mute = true; }, at), setTimeout(() => (sim.mute = false), at + 7000); },
   unplug: ms => { note('* controller away'); sim.unplug(0); setTimeout(() => sim.pad(0, pads[0]), ms); },
 };
@@ -460,6 +512,7 @@ sim.audit = () => {
       // One command for each press. Only when the connection breaks before the PC has confirmed it, the app gives it once more
       const again = sim.log.some(([t, x]) => t >= lastPower - 100 && t < lastPower + 2500 && /^(TROUBLE|player breaks)/.test(x));
       if (!before(c.t, p => /^(Ausschalten|Neu starten)/.test(p.text), again ? -1 : lastPower)) fault('the PC goes off though nobody wanted it', c);
+      const wish = before(c.t, p => /^(Ausschalten|Neu starten)/.test(p.text)); if (wish && /PC ausschalten\?/.test(wish.title) && wish.byKey && wish.okBefore !== undefined && wish.t - wish.okBefore <= 500) fault('the PC goes off because somebody hammers on OK', [wish]);
       lastPower = c.t;
     }
   }

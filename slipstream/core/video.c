@@ -709,6 +709,9 @@ EXPORT int start(void) {
 
 static void every_second(double t) {
   lastSecond = t;
+  // Somebody may change this wish in the middle of the game. What is known about the way stays, only the price of a jerk is another one
+  const double worth = __atomic_load_n(&settings.pace, __ATOMIC_RELAXED) ? PACE_WORTH : PACE_QUICK;
+  if (worth != pace.worth) pace.worth = worth, pace.waitSince = -1e9;
   // The account of drain(). A TV that leaves out nearly all of them, or begins to count anew, says nothing about it
   const u32 leftOut = leftOutByTv ? leftOutByTv - 1 : 0, fresh = leftOut - pace.drops;
   const double more = (fresh * pace.frame < 667 ? fresh : 0) - usual;
@@ -779,11 +782,13 @@ EXPORT int run(int steps) {
     if (closed == 1 && t - closedAt > 1000) closed = 2, ask(t, 1);
 
     const int n = drain(512);
-    t = give_due(now_ms());
+    const double asked = now_ms();
+    t = give_due(asked);
     figures.workUs += (u32)((t - woke) * 1000);
     // Neither a picture that skips the lost ones nor a keyframe came in time
     if (need && newest && t - askedAt > patience()) need = 2, ask(t, 1);
-    if (n == 512) continue;
+    // What came in during a long hand-over goes first. If this thread slept now, the buffer of the TV could run over
+    if (n == 512 || t - asked > 0.5) continue;
     // Now and then the script gets a turn (see breathe() in tv.js). It can take a few milliseconds: best while no frame arrives or only its
     // end is missing, and never when a picture soon has to go out
     const int turn = steps && --left < 0 && !(waitingCount && waiting[0]->due - t < 5);

@@ -26,7 +26,7 @@ const lightOf = peak => (peak ? [34000, 16000, 13250, 34500, 7500, 3000, 15635, 
 
 class Stream {
   // `modules`: the compiled modules; `ask(task, more)`: the PC worker; `tell(what, more)` hears 'step', 'playing', 'second',
-  // 'gap', 'hidden', 'menu', 'numbers', 'leave' and 'mouse'; `family` is what the PC shall take the controllers for (0 = what they are), `pads` what somebody changed at them,
+  // 'gap', 'hidden', 'away' (the stream ends when that is done), 'menu', 'numbers', 'leave' and 'mouse'; `family` is what the PC shall take the controllers for (0 = what they are), `pads` what somebody changed at them,
   // `mended`: a new player was already there because of the sound
   constructor({ modules, ask, parent, tell, rumble, family = 0, pads = {}, mended = false }) {
     Object.assign(this, { modules, ask, parent, tell, rumble, family, pads, mended });
@@ -82,7 +82,7 @@ class Stream {
       this.tell('step', 'launch');
       const asked = performance.now(), { key, url } = await this.ask('launch', { pc, app, resume, order });
       pc.heldUntil = Date.now() + PC_HOLDS;
-      Log.say(`${resume ? 'Fortsetzen' : 'Start'} nach ${Math.round(performance.now() - asked)} ms angenommen: ${this.player.name}, ${order.width}x${order.height}@${order.fps}, ${order.bitrate / 1000} Mbit/s, HDR ${order.hdr ? 'gewünscht' : 'aus'}, Ton ${order.channels} in ${order.outputs}, Reserve ${order.lead} ms, ${order.even ? 'flüssige Bewegung' : 'schnelle Reaktion'}`);
+      Log.say(`${resume ? 'Fortsetzen' : 'Start'} nach ${Math.round(performance.now() - asked)} ms angenommen: ${this.player.name}, ${order.width}x${order.height}@${order.fps}, ${order.bitrate / 1000} Mbit/s, HDR ${order.hdr ? 'gewünscht' : 'aus'}${order.hdr && order.light ? ` mit ${order.light} Nits` : ''}, Ton ${order.channels} in ${order.outputs}, Reserve ${order.lead} ms, ${order.even ? 'flüssige Bewegung' : 'schnelle Reaktion'}`);
       if (this.over) return this.ended;
 
       this.tell('step', 'connect');
@@ -120,7 +120,7 @@ class Stream {
       if (name === 'video') this.refusal = m.text, this.full = m.full;
       this.player.note(name + ' refused: ' + m.text);
     } else if (m.kind === 'running') {
-      if (name === 'video') this.picture = { words: new Int32Array(m.buffer), at: m.figures / 4, command: m.command / 4, dropped: m.leftOutByTv / 4, tick: m.tvTick / 4, rate: m.tvRate / 4, light: m.light, last: {}, sum: {}, names: PICTURE };
+      if (name === 'video') this.picture = { words: new Int32Array(m.buffer), at: m.figures / 4, command: m.command / 4, dropped: m.leftOutByTv / 4, tick: m.tvTick / 4, rate: m.tvRate / 4, even: m.even / 4, light: m.light, last: {}, sum: {}, names: PICTURE };
       else this.sound = { words: new Int32Array(m.buffer), at: m.figures / 4, command: m.command / 4, last: {}, sum: {}, names: SOUND };
       if (m.room) Log.once(`Empfangspuffer: ${m.room} Byte`);
       if (this.hdr === false) this.lightUp();  // the PC was quicker with that word
@@ -173,6 +173,7 @@ class Stream {
   ready() {
     if (!this.shown || !this.input || this.playing) return;
     this.playing = performance.now();
+    this.mute = 0;  // what the sound did before the first picture says nothing
     this.tell('playing');
   }
 
@@ -198,6 +199,13 @@ class Stream {
     lightOf(now).forEach((value, i) => view.setUint16(at + 24 + 2 * i, value, true));
     Atomics.store(words, at / 4, now ? 1 : 0);
     askForKey(this.link);
+  }
+
+  // The module looks at it once per second. What it has learned about the way stays
+  prefer(even) {
+    Log.say(`Priorität beim Spielen: ${even ? 'Flüssige Bewegung' : 'Schnelle Reaktion'}`);
+    Object.assign(this.order, { even, mixed: true });
+    if (this.picture) Atomics.store(this.picture.words, this.picture.even, even ? 1 : 0);
   }
 
   fromPlayer(what, text) {
@@ -401,7 +409,14 @@ class Stream {
     Log.say('Die App ist verdeckt');
     if (this.input) this.input.pause(true);
     this.tell('hidden');
-    this.away = setTimeout(() => this.end('hidden', 'for too long'), HIDDEN_FOR);
+    this.away = setTimeout(async () => {
+      try {
+        // If the TV let the app sleep meanwhile, the PC has given us up long ago and hears nothing any more
+        if (Date.now() - this.hiddenAt < HIDDEN_FOR + 1000) await this.tell('away');
+      } finally {
+        this.end('hidden', 'for too long');
+      }
+    }, HIDDEN_FOR);
   }
 
   show() {
@@ -466,7 +481,7 @@ class Stream {
     const [p, s] = [this.picture, this.sound].map(core => core ? (this.read(core), core.sum) : {}), tv = this.player.counters(), n = value => value || 0;
     Log.say(`Bilanz: Pakete für das Bild ${n(p.packets)}, für den Ton ${n(s.packets)}; Bilder übergeben ${n(p.frames)}, abgelehnt ${n(p.refused)}, verloren ${n(p.lost)}; ` +
       `der Fernseher zeigte ${tv.shown} und ließ ${tv.dropped} aus, seine Uhr steht bei ${comma(tv.time)} s; Ton übergeben ${n(s.appends)}-mal, abgelehnt ${n(s.refused)}`);
-    if (this.jerks.length) Log.say(`Letzte Ruckler, Sekunde und Grund (V unterwegs verloren und wie viele ms der Empfang dabei mindestens stand, P am PC, S zu spät, F Fernseher): ${this.jerks.join(' ')}`);
+    if (this.jerks.length) Log.say(`Letzte Ruckler, Sekunde und Grund (V unterwegs verloren und wie viele ms der Empfang dabei mindestens stand, P am PC, S zu spät, F Fernseher, der letzte zuerst): ${[...this.jerks].reverse().join(' ')}`);
     if (!this.looks) return;
     this.held.forEach((ages, big) => Log.say(`Im Fernseher, ${big ? 'große' : 'kleine'} Bilder, je ms nach der Übergabe (mal 100): ${Array.from(ages, at => (at ? Math.round(100 * at[1] / at[0]) : '-')).join(' ')}`));
     Log.say(`Ausgelassen je Achtel des Bildwechsels, Sekunden/Bilder: ${this.spots.slice(0, 8).map(spot => spot.join('/')).join(' ')}, unbekannt ${this.spots[8].join('/')}, nach späten ${this.spots[9].join('/')}`);
@@ -476,11 +491,11 @@ class Stream {
     if (!this.playing || !this.picture || !this.sound) return null;
     this.read(this.picture);
     this.read(this.sound);
-    const { width, height, fps, codec, tenBit, fullRange, channels, outputs, bitrate, lead, even } = this.order, tv = this.player.counters();
+    const { width, height, fps, codec, tenBit, fullRange, channels, outputs, bitrate, lead, even, mixed } = this.order, tv = this.player.counters();
     // The seconds are counted and not taken from the clock: it also runs while the TV has put the page to sleep. HDR is what most of them
     // had: the PC may switch its screen back before the stream ends
     return withMeans({
-      when: Date.now(), seconds: this.seconds, width, height, fps, codec, tenBit, hdr: 2 * this.bright + !!this.hdr > this.seconds, full: !!fullRange, tone: toneOf(channels, outputs), bitrate, lead, even,
+      when: Date.now(), seconds: this.seconds, width, height, fps, codec, tenBit, hdr: 2 * this.bright + !!this.hdr > this.seconds, full: !!fullRange, tone: toneOf(channels, outputs), bitrate, lead, even: mixed ? null : even,
       format: this.player.name, shown: tv.shown, dropped: tv.dropped, early: this.early || 0, behind: this.spots[9][1], game: this.game, picture: this.picture.sum, sound: this.sound.sum,
     });
   }
@@ -510,7 +525,7 @@ function addUp(before, now) {
     return all;
   };
   return withMeans(Object.assign(now, {
-    played, part: played - before.seconds - now.seconds < 60 ? '' : 'seit', seconds: before.seconds + now.seconds, shown: before.shown + now.shown, dropped: before.dropped + now.dropped, early: (before.early || 0) + now.early, behind: (before.behind || 0) + now.behind,
+    played, part: played - before.seconds - now.seconds < 60 ? '' : 'seit', even: before.even === now.even ? now.even : null, seconds: before.seconds + now.seconds, shown: before.shown + now.shown, dropped: before.dropped + now.dropped, early: (before.early || 0) + now.early, behind: (before.behind || 0) + now.behind,
     game: before.game ? now.game.map((value, i) => value + before.game[i]) : now.game,
     picture: sum(before.picture, now.picture), sound: sum(before.sound, now.sound),
   }));

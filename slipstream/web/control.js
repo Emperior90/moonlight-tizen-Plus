@@ -152,8 +152,7 @@ async function carry(module, memory, link) {
   };
 
   for (;;) {
-    const seen = Atomics.load(link, LINK.WAKE), now = performance.now();
-    if (Atomics.load(link, LINK.STOP)) return { reason: 'app', code: 0 };
+    const seen = Atomics.load(link, LINK.WAKE), now = performance.now(), stop = Atomics.load(link, LINK.STOP);
 
     // Input first: everything the page has written since the last round
     for (let n = Atomics.load(link, LINK.READ), end = Atomics.load(link, LINK.WRITTEN); n < end; n++) {
@@ -163,6 +162,7 @@ async function carry(module, memory, link) {
       if (module.control_send(MESSAGE.INPUT, length, head >> 8 & 255, head >> 16) < 0) return { reason: 'gone', code };
       Atomics.store(link, LINK.READ, n + 1);
     }
+    if (stop) return { reason: 'app', code: 0 };  // what was pressed before the end still goes out
 
     const lostNow = Atomics.load(link, LINK.LOST);
     if (lostNow !== lost && !(lostNow & 1)) {

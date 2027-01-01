@@ -1,7 +1,7 @@
 // The app itself: what it knows of the TV and the PC, and its screens outside a stream.
 'use strict';
 
-const VERSION = '1.1.5';
+const VERSION = '1.1.6';
 
 const App = {
   modules: {},
@@ -94,6 +94,13 @@ const App = {
 
   // Has the TV itself a network? Only a clear "no" counts
   online: () => tv('Netzart', () => webapis.network.getActiveConnectionType()) !== 0,
+  // In which Wi-Fi the TV is and how well it hears it. Only before a stream: nobody knows how long the question takes
+  wifi() {
+    if (tv('Netzart', () => webapis.network.getActiveConnectionType()) !== 1) return {};
+    const mhz = tv('WLAN-Frequenz', () => webapis.network.getWiFiFrequency()), level = tv('WLAN-Stärke', () => webapis.network.getWiFiSignalStrengthLevel());
+    if (mhz) Log.say(`WLAN: ${mhz} MHz, Empfang ${level} von 5`);
+    return { mhz, level };
+  },
   ownAddress: () => tv('Adresse', () => webapis.network.getIp(), '') || '',
 
   // What the PC says about itself is worth keeping
@@ -105,6 +112,7 @@ const App = {
     const twin = news.mac && !pc.mac && Pcs.all.find(one => one !== pc && one.mac === news.mac && one.http === pc.http);
     if (twin) Object.assign(pc, { marks: { ...twin.marks, ...pc.marks }, played: { ...twin.played, ...pc.played }, wakes: pc.wakes || twin.wakes });
     if (Object.keys(news).some(key => pc[key] !== news[key])) Object.assign(pc, news), Pcs.save();
+    if (info.paired && pc.rests && pc.rests !== info.game) delete pc.rests, Pcs.save();  // it has ended
     if (pc === Pcs.active && (this.slept || this.state.asked && !this.state.here)) this.awoke = performance.now();  // it slept, or it was off
     if (pc === Pcs.active) this.slept = false, this.signalAt = NaN, Object.assign(this.state, { asked: true, here: true, game: info.paired ? info.game : 0, trouble: info.paired ? '' : info.trouble || 'unknown-here' });
   },
@@ -217,7 +225,8 @@ const sheet = (kind, title, words, slices, ...answers) => make('div', { class: '
 
 const WIDE = 680, WORDS = 744;  // px: a whole cover, and the place for words beside it
 
-function home() {
+// `over`: a game has just ended. Then the way to switch the PC off is chosen, and the games are one step up
+function home(over) {
   const pc = Pcs.active;
   if (!pc) return welcome();
   const { state } = App;
@@ -264,16 +273,16 @@ function home() {
       line.textContent = state.trouble === 'refused' ? 'Der PC ist an, aber Sunshine läuft dort nicht.' : state.trouble ? 'Dieser Fernseher ist noch nicht gekoppelt.' : away ? 'Der PC ist aus oder nicht im Netz.' : pc.apps ? 'In Sunshine ist am PC noch kein Spiel eingetragen.' : 'Ich hole die Spiele vom PC …';
       return;
     }
-    const played = pc.played && pc.played[chosen.name], runs = chosen.id === state.game, off = state.asked && goesOff(pc);
+    const played = pc.played && pc.played[chosen.name], runs = chosen.id === state.game, off = goesOff(pc);
     headline(chosen.name, title);
     if (like.star !== liked(chosen)) like.firstChild.replaceWith(icon((like.star = liked(chosen)) ? 'starred' : 'star'));
-    line.textContent = !state.asked && !runs ? (played ? past(played) : '')
-      : state.trouble === 'refused' ? 'Der PC ist an, aber Sunshine läuft dort nicht.'
-        : off ? `Der PC ${pc.offKind === '/r' ? 'startet' : 'geht'} ${pc.unsure ? 'vielleicht ' : ''}gerade ${pc.offKind === '/r' ? 'neu' : 'aus. Danach weckt OK ihn wieder'}.`
+    line.textContent = off ? `Der PC ${pc.offKind === '/r' ? 'startet' : 'geht'} ${pc.unsure ? 'vielleicht ' : ''}gerade ${pc.offKind === '/r' ? 'neu' : 'aus. Danach weckt OK ihn wieder'}.`
+      : !state.asked && !runs ? (played ? past(played) : '')
+        : state.trouble === 'refused' ? 'Der PC ist an, aber Sunshine läuft dort nicht.'
         : away ? (!App.online() ? 'Der Fernseher hat gerade keine Netzwerkverbindung.' : pc.mac ? 'Der PC ist aus oder schläft.' : 'Der PC antwortet nicht. Ist er an?')
           : state.trouble === 'other-pc' ? `Unter der Adresse von ${pc.name || 'deinem PC'} antwortet ein anderer PC.`
             : state.trouble ? 'Der PC kennt diesen Fernseher nicht\u00a0mehr.'
-              : runs ? 'Läuft gerade am PC.' : played ? past(played) : '';
+              : runs ? pc.rests === chosen.id ? 'Ist am PC noch offen, aber minimiert.' : 'Läuft gerade am PC.' : played ? past(played) : '';
     if (runs) line.prepend(make('i', { class: 'runs' }));
     // What OK does. Nothing stands there while OK can't start a game
     go.textContent = lost() || (state.trouble || off || away && !App.online() ? '' : away && pc.mac ? 'Wecken und starten' : runs ? 'Weiterspielen' : 'Starten');
@@ -284,14 +293,18 @@ function home() {
   const lost = () => (!state.here ? '' : state.trouble === 'other-pc' ? 'PC suchen' : state.trouble ? 'Neu koppeln' : '');
   const mend = () => (state.trouble === 'other-pc' ? welcome() : pairing(pc));
   const buttons = () => {
-    const running = (pc.apps || []).find(app => app.id === state.game), wanted = !chosen && lost() || state.game && 'quit ' + (running ? running.id : '') || '';
-    if (actions.dataset.shows === wanted) return;
+    const running = (pc.apps || []).find(app => app.id === state.game), wanted = !chosen && lost() || state.game && 'quit ' + (running ? running.id : '') || '', { shows } = actions.dataset;
+    if (shows === wanted) return;
     actions.dataset.shows = wanted;
     const had = UI.top && actions.contains(UI.top.focus);
     actions.replaceChildren(...(!wanted ? [] : [wanted === lost() ? button(wanted, mend)
       : button(running ? Pcs.isDesktop(pc, running) ? 'Desktop beenden' : 'Spiel beenden' : 'Laufendes Programm beenden', () => quitGame(pc, running), { image: 'stop' })]));
-    if (had || wanted && wanted === lost() && UI.top && UI.top.focus === setup) UI.select(chosen && tiles.get(chosen.id));  // without games it is the first thing to do
+    if (had && /^quit/.test(shows) && !wanted && state.here && !state.trouble && !pc.offUntil) offNext();
+    else if (had || wanted && wanted === lost() && UI.top && UI.top.focus === setup) UI.select(chosen && tiles.get(chosen.id));  // without games it is the first thing to do
   };
+  // A game is over, and mostly the evening as well. It may have crashed under somebody who still hammers on that button: so `calm`.
+  // `own`: since when the app itself has chosen that, until a person goes somewhere
+  const offNext = () => (UI.select(power), Object.assign(UI.top, { calm: true, since: performance.now(), own: Date.now() }));
   const paint = url => {
     if (url === painted) return;
     painted = url;
@@ -337,11 +350,11 @@ function home() {
       await App.loading;
       if (Play.now || !UI.top.root.querySelector('.shelf') || Pcs.active !== pc) return;  // OK was pressed twice meanwhile, or somebody has gone on to another page
     }
-    const { trouble, total, message, played, order } = await Play.start(pc, app, power).catch(e => ({ trouble: troubleOf.other(e.message) }));
+    const { trouble, total, message, played, order, before } = await Play.start(pc, app, power).catch(e => ({ trouble: troubleOf.other(e.message) }));
     App.state.asked = false;
     if (trouble) App.state.game = 0;  // who knows
     if (played && !power) app = played, App.chosen = app.id;  // can be another one, if that still ran
-    home();
+    home(!trouble && total && (before || total.seconds > 60) && App.state.here && !App.state.game && !pc.offUntil);  // not after a short try
     await visible();
     const said = pc.offUntil && !goesOff(pc) ? '' : message;  // the next evening nobody wants to hear that the PC goes off in a moment
     if (trouble) {
@@ -381,7 +394,9 @@ function home() {
     const free = !App.chosen, first = tiles.get(App.chosen) || shelf.firstElementChild;
     if (!chosen && list.length && !open) UI.layers[0].focus = first;  // behind a question
     else if (list.length && (!chosen || free && now && shelf.contains(now))) UI.select(first);
-    else if (now) UI.select(now.isConnected ? now : chosen && tiles.get(chosen.id));
+    // „PC ausschalten“ was for the end of that evening. If the PC sleeps by now, or after long behind another app, somebody wants to play.
+    // Right after the game the PC may also just keep silent for a moment
+    else if (now) UI.select(now.isConnected && !(now === power && UI.top.own && !state.here && Date.now() - UI.top.own > 60000) ? now : chosen && tiles.get(chosen.id));
     if (free) App.chosen = 0;
     buttons();
     say();
@@ -400,12 +415,15 @@ function home() {
   UI.show(screen, { first: chosen ? tiles.get(chosen.id) : setup, back: askToLeave, closed: () => clearInterval(watch), key: name => {
     // The slices overlap, so their order counts and not their place. Up from the ways below always leads back to the chosen one
     const at = UI.top.focus, inside = shelf.contains(at), next = name === 'left' ? at.previousElementSibling : name === 'right' ? at.nextElementSibling : null;
+    if (name !== 'ok') UI.top.own = 0;
     if (inside && (name === 'left' || name === 'right')) return next && UI.select(next), true;
     if (inside || name !== 'up' || !chosen) return false;
+    Object.assign(UI.top, { calm: false, since: 0 });  // whoever goes up to the games wants to play
     UI.select(tiles.get(chosen.id));
     return true;
   } });
   App.changed();
+  if (over) offNext();
 
   // Asks the PC now and again how it is
   let busy = false, misses = 0;
@@ -430,7 +448,7 @@ function home() {
     if (pc.offUntil && Date.now() > pc.offUntil + 30000) {
       Log.say('Nach dem Ausschalten ist der PC ' + (state.here ? 'an' : 'aus'));
       // Later than that somebody may have switched it on again
-      if (state.here && pc.offKind === '/s' && Date.now() < pc.offUntil + 120000) toast(`${pc.name || 'Der PC'} ist nicht ausgegangen. Vielleicht wartet dort eine Frage von Windows.`, 'bad');
+      if (state.here && pc.offKind === '/s' && Date.now() < pc.offUntil + 120000) toast(`${pc.name || 'Der PC'} ist nicht ausgegangen. Vielleicht wartet dort eine Frage von Windows, oder es ist niemand angemeldet.`, 'bad');
       delete pc.offUntil;
       delete pc.offKind;
       Pcs.save();
@@ -456,7 +474,7 @@ const WENT_OFF = 'Der PC antwortet nicht mehr. Vielleicht ist er schon aus.';  /
 
 async function askToLeave() {
   const pc = Pcs.active, on = pc && App.state.here && !App.state.trouble && !goesOff(pc), app = on && (pc.apps || []).find(one => one.id === App.state.game);  // of a PC that sleeps nobody knows
-  const answer = await question('Slipstream beenden?', app && !Pcs.isDesktop(pc, app) ? `${app.name} läuft am PC mit voller Last weiter.` : on ? 'Der PC ist noch an.' : '', [['Beenden', true], ...(on ? [['PC ausschalten', 'off']] : []), ['Bleiben', false]]);
+  const answer = await question('Slipstream beenden?', app && !Pcs.isDesktop(pc, app) ? `${app.name} ${pc.rests === app.id ? 'ist am PC noch offen, aber minimiert' : 'läuft am PC mit voller Last weiter'}.` : on ? 'Der PC ist noch an.' : '', [['Beenden', true], ...(on ? [['PC ausschalten', 'off']] : []), ['Bleiben', false]]);
   if (answer === 'off') App.state.here ? powerQuestion(pc, home.begin) : toast(WENT_OFF);
   else if (answer) App.leave();
 }
@@ -491,11 +509,13 @@ async function powerQuestion(pc, begin) {
   }
   const app = apps.find(one => one.id === state.game) || Pcs.desktop(pc);
   if (!app) return toast('Dafür braucht Sunshine am PC den Eintrag „Desktop“.');
-  const answer = await question('PC ausschalten?', [
-    `Die App verbindet sich kurz und gibt dem PC den Befehl. Lass den Fernseher an, bis die Startseite wieder da ist. Nach ${comma(SHUTDOWN_AFTER / 60)} Minuten geht der PC aus.`,
+  const asked = question('PC ausschalten?', [
+    `Lass den Fernseher an, bis die Startseite wieder da ist. ${comma(SHUTDOWN_AFTER / 60)}\u00a0Minuten danach geht der PC aus.`,
     state.game ? `${app.id !== state.game ? 'Das laufende Programm' : Pcs.isDesktop(pc, app) ? 'Was am PC offen ist,' : app.name} wird dabei beendet. Nicht gespeicherter Fortschritt geht verloren.`
-      : state.asked ? 'Dafür muss jemand am PC angemeldet sein.' : 'Ein Spiel, das dort noch läuft, wird dabei beendet.',  // somebody was quicker than the answer of the PC
-  ], [...(state.game ? [['Abbrechen']] : []), ['Ausschalten', 'shutdown'], ['Neu starten', 'restart'], ...(state.game ? [] : [['Abbrechen']])]);
+      : !state.asked && 'Ein Spiel, das dort noch läuft, wird dabei beendet.',  // somebody was quicker than the answer of the PC
+  ].filter(Boolean), [...(state.game ? [['Abbrechen']] : []), ['Ausschalten', 'shutdown'], ['Neu starten', 'restart'], ...(state.game ? [] : [['Abbrechen']])]);
+  UI.top.calm = true;
+  const answer = await asked;
   if (answer) state.here ? begin(app, answer) : toast(WENT_OFF);
 }
 
@@ -630,7 +650,7 @@ function settings(section = 'picture') {
       pick('Controller am PC', 'Welche Tasten ein Spiel anzeigt. Gilt erst ab dem nächsten Start des Spiels', [[0, 'Automatisch'], [1, 'Xbox-Controller'], [2, 'PlayStation-Controller']], s.family, set('family')),
       make('h3', null, 'Am Fernseher'), ...padRows(),
       make('h3', null, 'Während des Spiels'),
-      make('div', { class: 'hint' }, 'SELECT und START zusammen eine Sekunde halten oder „Zurück“ auf der Fernbedienung öffnet das Menü. SELECT + START + L1 + R1 verlässt den Stream. SELECT + L1 + R1 + X (PlayStation: Quadrat) zeigt die Zahlen.'),
+      make('div', { class: 'hint' }, 'SELECT und START zusammen eine Sekunde halten oder „Zurück“ auf der Fernbedienung öffnet das Menü. SELECT + START + L1 + R1 verlässt den Stream. SELECT + L1 + R1 + X (PlayStation: Quadrat) zeigt zehn Sekunden lang die Zahlen.'),
     ]],
     games: ['Spiele', () => {
       const pc = Pcs.active, apps = (pc && pc.apps || []).slice().sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })), marks = pc && pc.marks || {};
@@ -650,6 +670,7 @@ function settings(section = 'picture') {
     more: ['Erweitert', () => [
       choose('even'),
       pick('Reserve beim Ton', 'Mehr hilft gegen Knacken, weniger lässt den Ton früher kommen', [[15, '15 ms'], [25, '25 ms'], [40, '40 ms'], [60, '60 ms'], [100, '100 ms']], s.reserve, set('reserve')),
+      pick('Spiel beim Verlassen minimieren', 'Entlastet den PC, solange du nur den Stream verlassen hast. Kommt ein Spiel danach nicht richtig zurück, wähle „Aus“', YES_NO, s.rest, set('rest')),
       pick('PC darf die Auflösung anpassen', 'Nur, wenn Sunshine dafür eingestellt ist', YES_NO, s.adapt, set('adapt')),
       pick(CHOICES.light[0], CHOICES.light[2], CHOICES.light[1], s.light, set('light')),
       button('Alles auf Anfang', async () => {
@@ -754,7 +775,7 @@ function lastGame() {
     ['Pakete', `${n(p.packets + gone(p))}, davon ${n(gone(p))} verloren und ${n(p.repaired)} repariert`],
     ['Zeit am PC je Bild', g.hostMs ? `${comma(g.hostMs)} ms, höchstens ${comma(g.hostMaxMs)} ms` : 'nicht gemessen'],
     pcRate && ['Bildwechsel', `PC ${comma(pcRate, 2)}-mal pro Sekunde` + (tvRate ? `, Fernseher ${comma(tvRate, 2)}-mal` : '') + (apart > 0.02 ? `. Darum kann es ${apart > 1 ? 'dauernd' : `etwa alle ${Math.round(1 / apart)} s kurz`} ruckeln` : ''), apart > 0.02 ? 'warn' : ''],
-    ['Ankunft eines Bildes', `${g.speed ? comma(g.arriveMs) + ' ms' : 'nicht gemessen'}, danach ${comma(g.holdMs)} ms gehalten${g.even === false ? ' (Schnelle Reaktion)' : ''}`],
+    ['Ankunft eines Bildes', `${g.speed ? comma(g.arriveMs) + ' ms' : 'nicht gemessen'}, danach ${comma(g.holdMs)} ms gehalten${g.even === false ? ' (Schnelle Reaktion)' : g.even === null ? ' (Priorität gewechselt)' : ''}`],
     ['Übergabe an den Fernseher', `${comma(g.appendMs, 2)} ms, höchstens ${comma(g.appendMaxMs, 1)} ms`],
     ['Ton', `Reserve ${g.lead} ms, ${n(s.packets)} Pakete, ${n(s.repaired)} repariert, ${n(s.replaced)} ersetzt, ${n(s.dry)}-mal leer`],
     ['Arbeit des Fernsehers', `${comma(p.workUs / 10000 / (g.seconds || 1))} % der Zeit für das Bild, ${comma((s.workUs + s.appendUs) / 10000 / (g.seconds || 1))} % für den Ton`],
@@ -770,6 +791,7 @@ const slowly = ({ game: [all, few, pictures] = [0, 0, 0] }) => (few < 60 || few 
 function verdict(g) {
   // A TV that counts none, or calls all of them left out, also those that it shows, says nothing about single ones
   const p = g.picture, all = (p.frames || 1) + p.lost, early = g.early || 0, out = g.dropped - early, blind = p.frames >= 300 && (!g.shown || out > 0.9 * Math.max(1, p.frames - early)), left = blind ? 0 : out, time = 1000 / g.fps, less = Math.max(40, Math.round(g.bitrate * 0.8 / 10000) * 10);
+  const slow = g.mhz > 2400 && g.mhz < 2500, air = slow ? 'Der Fernseher ist im langsamen WLAN mit 2,4 GHz. Verbinde ihn mit dem 5-GHz-Netz.' : 'Meist liegt das am WLAN.';
   // Once in ten seconds or more often is worth words, now and then is normal
   const often = (n, seconds) => { const every = Math.round(seconds / n); return n >= 10 && every < 10 && (every > 1 ? `etwa alle ${every} s` : 'jede Sekunde'); };
   // After a film the TV can stay at 50 pictures per second, and none of ours fits that
@@ -777,13 +799,13 @@ function verdict(g) {
   if (tvRate > 45 && tvRate < 53) return ['Der Fernseher lief nur mit 50 Bildern pro Sekunde, darum ruckelte es dauernd. Schalte kurz auf ein eingeschaltetes HDMI-Gerät um und wieder zurück.', 'warn'];
   // Its screen changes 120 times per second, but it seems to show an app only 60 different pictures
   if (g.fps > 60 && left / all > 0.2) return ['Dein Fernseher zeigt hier wohl nur 60 Bilder pro Sekunde. Mit 60 hat der PC weniger Arbeit.', 'warn'];
-  if (p.lost >= 10 && p.lost / all >= 0.005) return ['Unterwegs gingen viele Bilder verloren. Meist liegt das am WLAN.', 'warn', less];
+  if (p.lost >= 10 && p.lost / all >= 0.005) return ['Unterwegs gingen viele Bilder verloren. ' + air, 'warn', !slow && less];
   if (p.refused >= 10 && p.refused / all >= 0.005) return ['Der Fernseher kam mit dem Bild nicht mit.', 'warn', less];
   if (g.hostMs > 0.75 * time) return [`Der PC war ${g.hostMs > time ? 'zu langsam' : 'fast am Limit'}: ${comma(g.hostMs)} von ${comma(time)} ms für jedes Bild. Weniger Last im Spiel hilft, zum Beispiel DLSS „Performance“.`, 'warn'];
   const behind = g.behind > left / 2;  // the TV skipped them because they came so late that the next one was already there
   if (left >= 10 && left / all >= 0.01) {
     // Less data only helps where the Wi-Fi hardly carries it. A fast one that pauses makes them late whatever their size
-    if (behind) return ['Viele Bilder kamen zu spät an, dann ruckelt es. Meist liegt das am WLAN.', 'warn', g.speed < 1.7 * g.bitrate / 1000 && less];
+    if (behind) return ['Viele Bilder kamen zu spät an, dann ruckelt es. ' + air, 'warn', !slow && g.speed < 1.7 * g.bitrate / 1000 && less];
     const sound = (g.sound.workUs + g.sound.appendUs) / 1e6 / (g.seconds || 1);  // the share of one core
     return ['Der Fernseher hat viele Bilder ausgelassen, die ankamen.' + (sound > 0.3 && g.tone !== 'Stereo' ? ' Der Ton kostet ihn viel Zeit. Mit Stereo wird das besser.' : ''), 'warn'];
   }
@@ -796,8 +818,8 @@ function verdict(g) {
   // After a lost picture everything stands three times as long as when one came late or the TV left one out
   if (few + late >= 60 && missing > 0.01 * g.fps * played) return [`Am PC fehlten ${comma(100 * missing / g.fps / played)} % der Bilder${few ? ', manchmal viele hintereinander' : ''}. Dann ruckelt es. ${cure}`, 'warn'];
   if (times[0] && !(times[1] && 3 * p.lost > late)) return [`Am PC kam ${times[0]} ein Bild zu spät, das ruckelt kurz. ${cure}`, 'warn'];
-  if (times[1]) return [`Unterwegs gingen ${p.lost.toLocaleString('de-DE')} Bilder verloren, dann ruckelt es. Meist liegt das am WLAN.`, 'warn'];
-  if (times[2]) return [behind ? `Es kam ${times[2]} ein Bild zu spät an, das ruckelt kurz. Meist liegt das am WLAN.` : `Der Fernseher hat ${times[2]} ein Bild ausgelassen. In ruhigen Schwenks kann das kurz ruckeln.`, 'warn'];
+  if (times[1]) return [`Unterwegs gingen ${p.lost.toLocaleString('de-DE')} Bilder verloren, dann ruckelt es. ${air}`, 'warn'];
+  if (times[2]) return [behind ? `Es kam ${times[2]} ein Bild zu spät an, das ruckelt kurz. ${air}` : `Der Fernseher hat ${times[2]} ein Bild ausgelassen. In ruhigen Schwenks kann das kurz ruckeln.`, 'warn'];
   // Now and then is normal and needs no advice. But whoever read of a jerk in the menu shall not hear afterwards that nothing was missing.
   // One or two that the TV left out can come from the menu itself
   const skipped = left + (p.refused || 0), most = Math.max(p.lost, missing, skipped);
@@ -809,7 +831,13 @@ function verdict(g) {
 // What the app noted, for a photo of the screen, with the seconds since its start. "v" stands for the run before this one. Up
 // and down turn the pages
 function logScreen() {
-  const rows = (Log.before && Log.before.lines || []).slice(-60).map(([at, text]) => ['v ' + comma(at / 1000), text]).concat(Log.lines.map(([at, text]) => [comma(at / 1000), text]));
+  hushToast();  // the words about the game would cover the newest lines in the photo, and the last row says the same
+  const rows = (Log.before && Log.before.lines || []).map(([at, text]) => ['v ' + comma(at / 1000), text]).concat(Log.lines.map(([at, text]) => [comma(at / 1000), text]));
+  const g = Store.read('last', null);
+  if (g) tv('Letztes Spiel', () => {  // in one row, so that one photo is enough. And whatever is stored there, this page opens
+    const [all, few, , missing = 0, late = 0] = g.game;
+    rows.push(['Spiel', `${g.app}, ${day(g.when)}, ${lasted(g)}: ${verdict(g)[0]} PC ${comma(g.hostMs)} ms je Bild, zu langsam ${few} von ${all} s, dort fehlten ${missing}, zu spät ${late}; beim Start oder im Menü ausgelassen ${g.early || 0}; repariert Bild ${g.picture.repaired}, Ton ${g.sound.repaired}`]);
+  });
   const box = make('div', { class: 'log' }, ...rows.map(([at, text]) => make('div', null, make('b', null, at), text)));
   UI.show(make('div', { class: 'screen' }, box), { back: () => settings('test'), key: name => {
     if (name !== 'up' && name !== 'down') return false;
@@ -835,7 +863,8 @@ function selfTest() {
       const helper = new Helper('host', App.modules.host, () => {}, (reason, text) => done({ text }));
       helper.ready = report => (helper.stop(true), done({ report }));
     }));
-    tell('Zugang zum Netz', [kind, net.report ? net.report.join(', ') : net.text].filter(Boolean).join(' · '), net.report && kind !== 'keins' ? 'good' : 'bad');
+    const { mhz, level } = App.wifi();
+    tell('Zugang zum Netz', [kind, mhz && `${mhz} MHz`, level && `Empfang ${level} von 5`, net.report ? net.report.join(', ') : net.text].filter(Boolean).join(' · '), net.report && kind !== 'keins' ? 'good' : 'bad');
     const parts = playerParts();
     parts.forEach(({ name, can }) => Log.say(`${name}: ${can.join(' ')}`));
     tell('Videoplayer', parts.map(({ name, levels }) => `${name} ${levels.join('/')}`).join(', ') || 'nicht vorhanden', parts.length ? 'good' : 'bad');

@@ -13,7 +13,7 @@ slow processor for all of it.
 | Picture | AV1 or HEVC with 10 bit and HDR10, H.264 with 8 bit; 480p to 4K, 30/60/90/120 pictures per second, 5 to 200 Mbit/s; limited or full range |
 | Sound | stereo, 5.1, 7.1, and 5.1 with the channels behind hidden in stereo; test of the loudspeakers |
 | Input | controllers at the TV with rumble, other meanings for their buttons, sticks set to what they really reach; mouse, keyboard, text, controller as a mouse |
-| PC | search in the home network, by address or by name, pairing with a PIN, start, resume, quit, wake, switch off |
+| PC | search in the home network, by address or by name, pairing with a PIN, start, resume, quit, wake, switch off; a game that somebody only leaves is minimized |
 | Games | with pictures, favourites, hidden ones, three orders |
 
 **Nothing here was tested on a TV yet.** Everything ran in a browser of the same age as the one of the TV, against the real
@@ -61,8 +61,9 @@ instructions. A complete frame waits for its moment, and the player gets it stra
 thread wakes about once per millisecond instead of once per packet. It hands over what is due once no packet is left. If that doesn't
 happen in time, because the TV takes the packets too slowly, a frame that is 2 ms late goes out in the middle of the row, but only
 after 4 ms of taking packets: what piled up while the thread stood still has to come first, or the buffer of the TV runs over, and a
-fast TV is through with a whole picture before that. During such a hand-over nobody takes the packets, so the thread keeps an account
-of what that costs. After about five lost frames in a short time it waits for the end of the row again. That has its price as well on
+fast TV is through with a whole picture before that. For the same reason the thread looks for packets before it sleeps, if a hand-over
+took longer than half a millisecond. During a hand-over in the middle nobody takes the packets, so the thread keeps an account of what
+that costs. After about five lost frames in a short time it waits for the end of the row again. That has its price as well on
 a TV that shows only the newest picture, for it leaves out more of them then. After about ten beyond the usual, or a quarter of an
 hour without any, the thread has another try. How fast the packets come in is measured from the moment on at which none was left.
 Those before say how fast the TV takes them, and not how fast the network is.
@@ -79,6 +80,9 @@ costs, and is never longer than 25 ms: that hides the usual pauses of a Wi-Fi. W
 rule with another price: one jerk per minute for every 0.3 ms (`PACE_QUICK`). In made-up evenings that is about 3 ms less, on a
 restless Wi-Fi up to 7, for up to two and a half times as many jerks. Until 1.1.4 this setting made the pictures not wait at
 all. On a TV that shows only the newest one that jerked four times per second, so a stored „Aus“ now means the quick reaction.
+This wish can be changed in the middle of the game. The module looks at it once per second and forgets nothing of what it knows about
+the way. A new stream would have to learn that again, and in its first quarter of a minute it jerks far more often (simulated): nobody
+could compare anything then.
 Pauses that no wait can hide don't count. When a frame comes late, the wait is weighed at once, and only with such a frame it
 ever gets longer: at any other moment that would bring a jerk of its own. The clocks of PC and TV drift apart by up to some
 milliseconds per minute. After five minutes without a jump of the way the line through all arrivals shows how much, and the grid
@@ -178,6 +182,22 @@ step, for up to 20 seconds: otherwise it could get lost with the network, and th
 app doesn't claim that it worked (`unsure` at the PC, until the next start), doesn't end the game and doesn't send the keys again while the
 connection stands. With it, the keys are at the PC. Whether Windows goes off after that, only the PC can tell: it doesn't answer any more.
 
+### A game that rests, and the way off (`web/play.js`)
+
+Most games draw little or nothing while they are minimized. So whoever only leaves the stream gives the PC a rest: the app presses
+Win + D there like a person, and once more when the first picture of the return is there. These keys are a switch, and nobody tells
+the app how it stands. So it only presses them at the return if the PC has confirmed them at the end (`rests` at the PC has the number
+of the game), and it forgets that when the game has ended. It waits for that for one second at most; if the connection breaks in this
+second or nothing comes, the game counts as one that is still in front. After ten seconds behind another app the stream ends the same
+way. Nothing is pressed if the game is to end, if the PC is to go off, for the entry of the desktop, without a picture or after a
+broken connection. If somebody opens a window at the PC meanwhile, the desktop may stay after the return; the menu has the keys for
+that. And one switch in the settings turns all of it off, for a game that doesn't like it.
+
+After a game that is really over, the start screen has „PC ausschalten“ chosen, also if somebody ends it there. After a first try of
+less than a minute it is the game, and so it is as soon as the PC sleeps or the TV was off for a while. The game may have crashed under
+somebody who still hammers on that button: on this screen and in the question behind it OK only counts after half a second of rest,
+and a stick that moves meanwhile doesn't shorten that (`calm` in `ui.js`).
+
 ### The search for the PC, and its name (`web/pc.js`)
 
 The page asks all addresses of the home network itself. Sunshine doesn't say that a page may read what it answers. If a TV insists on
@@ -247,7 +267,8 @@ Each of these cost somebody a long search, here or in another client.
 5. **An interruption never ends the game, and coming back never switches the PC on.** `/cancel` only when somebody wants to quit, and a
    signal to wake up only after a press, but not after one that is to switch the PC off (`reach()` in `play.js`).
 6. After every opening of the player, a new session number or a refused picture, **the next picture must be a complete one**.
-7. **Nothing lies over the picture** during a stream, or the TV has to mix it in for every frame. Menus are taken out completely.
+7. **Nothing lies over the picture** during a stream, or the TV has to mix it in for every frame. Menus are taken out completely, and
+   the figures go by themselves after ten seconds.
 8. The TV only shows a new picture when the page has nothing else to do: nothing on the page may take longer than about 2 ms
    during a stream.
 9. **`Gamepad.timestamp` means nothing on the TV**, and it can list controllers that don't exist. Only one that moved counts.

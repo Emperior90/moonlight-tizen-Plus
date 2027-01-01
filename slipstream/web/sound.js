@@ -66,7 +66,7 @@ const Speakers = {
   // Plays it in the same way as a stream, with a black picture beside the sound. Resolves with 'end', 'refused', 'left' or an error
   play(outputs, rear) {
     return new Promise(done => {
-      const session = new Int32Array(new SharedArrayBuffer(8)), boxes = {};
+      const session = new Int32Array(new SharedArrayBuffer(8)), boxes = {}, begun = Date.now();
       const room = make('div', { class: 'room' }, Object.entries(PLACES).map(([place, text]) => boxes[place] = make('div', { class: 'place ' + place }, text)));
       if (outputs < 8) boxes.SL.className = boxes.SR.className = 'nothing';
       if (rear) boxes.FL.className = boxes.FR.className = boxes.LFE.className = 'nothing';
@@ -78,7 +78,7 @@ const Speakers = {
         if (worker) worker.terminate();
         if (player) player.close();
         settings('sound');
-        done(result);
+        done(App.hiddenAt > begun ? 'left' : result);  // behind another app the player breaks, and nobody hears the test
       };
       UI.show(sheet('speakers', (rear ? TONES.rear.name : toneOf(outputs, outputs)) + ' prüfen', [make('p', null, rear ? 'Es rauscht zweimal: erst vorn in der Mitte, dann hinten.' : 'Ein Lautsprecher nach dem anderen rauscht. Hier leuchtet, von wo es kommen soll.')],
         room, button('Abbrechen', () => end('left'))), { back: () => end('left') });

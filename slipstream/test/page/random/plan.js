@@ -24,9 +24,11 @@ exports.plan = (seed, count = 60, style = '') => {
     stored.push({ id, name, ip, mac: often(0.12) ? undefined : mac, http: 47989, https: 47984, certificate: 'c' + id, identity: { certificate: 'c', key: 'k' }, apps: old, played: often(0.5) && old ? Object.fromEntries(old.filter(() => next() < 0.5).map(a => [a.name, { when: now - between(0, 20) * 86400000, seconds: int(10, 90000) }])) : undefined,
       marks: often(0.3) && old ? Object.fromEntries(old.filter(() => next() < 0.4).map(a => [a.name, one(['first', 'hidden'])])) : undefined, host: often(0.1) ? name : undefined, offUntil: often(0.05) ? now + int(-60000, 90000) : undefined, offKind: often(0.05) ? one(['/s', '/r']) : undefined, typing: often(0.03) || undefined });
   }
+  const extra = rand(seed * 104729 + 5), some = share => extra() < share;
+  for (const pc of pcs) if (some(0.3)) { const mine = stored.find(one => one.id === pc.id), real = pc.game && (pc.apps.find(a => a.id === pc.game) || {}).name !== 'Desktop'; if (mine && real && some(0.7)) mine.rests = pc.game, pc.away = true; else if (mine && pc.apps.length) { const other = pc.apps.find(a => a.id !== pc.game && a.name !== 'Desktop'); if (other) mine.rests = other.id; } }
   const s = {}, oddSettings = {}, put = (name, list) => { if (often(0.35)) s[name] = one(list); };
   put('size', [480, 720, 1080, 1440, 1800, 2160]); put('fps', [30, 60, 90, 120]); put('mbits', [5, 40, 150, 200]); put('codec', ['auto', 'av1', 'hevc', 'h264']); put('hdr', [true, false]); put('tenBit', [true, false]); put('full', [true, false]);
-  put('tone', ['stereo', 'rear', '5.1', '7.1']); put('rumble', [true, false]); put('family', [0, 1, 2]); put('numbers', [true, false]); put('even', [true, false]); put('reserve', [15, 25, 100]); put('light', [0, 1000, 4000]); put('sort', ['last', 'name', 'pc']);
+  put('tone', ['stereo', 'rear', '5.1', '7.1']); put('rumble', [true, false]); put('family', [0, 1, 2]); put('rest', [true, true, true, false]); put('even', [true, false]); put('reserve', [15, 25, 100]); put('light', [0, 1000, 4000]); put('sort', ['last', 'name', 'pc']);
   if (often(0.12)) for (const [name, list] of [['size', ['1080', null, 0, 999]], ['fps', ['60', null, 144, 0]], ['mbits', [null, '150', 0, 75]], ['codec', [2, null, 'vvc']], ['tone', [null, 5]], ['pads', [null, [], 'x', { a: null }]], ['sort', ['when', 3]], ['unknown', [1]]]) if (often(0.4)) s[name] = one(list), oddSettings[name] = true;
   const id = one(['Xbox Wireless Controller', 'Wireless Controller', 'Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)']);
   if (often(0.2) && !oddSettings.pads) s.pads = { [id]: often(0.5) ? { map: [1, 0, ...Array.from({ length: 14 }, (_, i) => i + 2)] } : { sticks: Array(4).fill([500, -30000, 31000]) } };
@@ -46,16 +48,31 @@ exports.plan = (seed, count = 60, style = '') => {
     stream: { arrangedMs: one([30, 100, 700, 3000]), connectMs: one([10, 60, 400]), slowEnd: often(0.1) ? 900 : 0, lateWorkers: often(0.03) ? 2000 : 0, weak: often(0.02), odd: often(0.2) ? Array.from({ length: int(1, 8) }, () => ({ dies: { after: one([20, 400, 2500, 9000, 31000, 45000]), ...one([{ reason: 'gone' }, { reason: 'gone' }, { reason: 'gone' }, { reason: 'pc', code: 0x80030024 }, { player: 'error' }, { player: 'closed' }, { player: 'detached' }, { player: 'black' }, { crash: 'audio.js' }, { crash: 'video.js' }]) } })) : often(0.25) ? [one([{ fails: 'silent' }, { fails: 'key' }, { fails: 'refused' }, { hang: true }, { neverConnects: true }, { fails: 'codec' }])] : [] },
   };
   if (style === 'game') for (const pc of pcs) Object.assign(pc, { up: !often(0.1), refuses: false, knows: true, launchMs: one([60, 60, 400, 1500]), infoMs: one([3, 8, 8, 30]) });
-  if (style === 'flow') {
+  if (style === 'flow' || style === 'rest' || style === 'hammer') {
     const name = one(['play', 'leave', 'quit', 'off', 'homeOff', 'homeQuit', 'change', 'pair', 'away', 'leave', 'off', 'homeOff', 'check', 'speakers']), first = name === 'homeOff' || name === 'homeQuit' ? 3000 : 6000;
     const pc = pcs[0] || (pcs.push({ id: 'PC0', name: 'PC', ip: '192.168.1.20', mac: '00:11:22:33:44:50', apps: [{ id: 100, name: 'Desktop', hdr: true }, { id: 101, name: 'Hades', hdr: true }, { id: 102, name: 'Stray', hdr: true }], game: 0, up: true, knows: true, typesPin: 1500 }), pcs[0]);
     if (pc.apps.length < 2) pc.apps = [{ id: 100, name: 'Desktop', hdr: true }, { id: 101, name: 'Hades', hdr: true }];
     pcs.forEach(p => Object.assign(p, { up: name === 'play' || name === 'leave' ? p.up || often(0.5) : true, refuses: false, knows: name !== 'pair', noApps: false, launchMs: one([60, 60, 60, 400, 1500, 4000]), infoMs: one([3, 8, 8, 30, 200]), quitMs: one([20, 50, 500, 3000, 9000]), typesPin: one([400, 1500, 6000]), launchOdd: [] }));
-    if (name === 'homeQuit') pc.game = one(pc.apps).id;
-    conf.storage = Object.assign({}, storage, { pcs: JSON.stringify(name === 'pair' ? [] : [{ id: pc.id, name: pc.name, ip: pc.ip, mac: pc.mac, http: 47989, https: 47984, certificate: 'c' + pc.id, identity: { certificate: 'c', key: 'k' }, apps: pc.apps }]) });
+    if (name === 'homeQuit') pc.game = one(pc.apps).id, pc.away = false;
+    if (style === 'rest' || style === 'hammer') pcs.forEach(p => { if (p.apps.filter(a => a.name !== 'Desktop').length < 2) p.apps = [{ id: 100, name: 'Desktop', hdr: true }, { id: 101, name: 'Hades', hdr: true }, { id: 102, name: 'Stray', hdr: true }]; p.apps = p.apps.filter((a, i, all) => all.findIndex(b => b.name === a.name) === i); Object.assign(p, { up: true, game: 0, away: false }); });
+    conf.storage = Object.assign({}, storage, { pcs: JSON.stringify(name === 'pair' ? [] : [{ id: pc.id, name: pc.name, ip: pc.ip, mac: pc.mac, http: 47989, https: 47984, certificate: 'c' + pc.id, identity: { certificate: 'c', key: 'k' }, apps: pc.apps, rests: pc.away ? pc.game : undefined }]) });
     conf.copies = {}; Object.assign(conf.tv, { firstKeyAfter: one([150, 700, 1500]), deaf: {}, idbMs: 20, noIdb: false, moduleMs: one([20, 60, 300]) }); Object.assign(conf.stream, { odd: [], weak: false, lateWorkers: 0 });
     const what = () => one(['back', 'back', 'ok', 'oks', 'arrow', 'play', 'chord', 'padB', 'hide', 'hide', 'hide', 'net', 'net', 'gone', 'gone', 'ends', 'ends', 'off', 'sunshine', 'player', 'player', 'crash', 'hangs', 'slow', 'display', 'other', 'list', 'unplug', 'mute']);
     const ms = kind => (kind === 'hide' ? one([60, 300, 1500, 5000, 9000, 11000, 30000, 700000]) : kind === 'net' ? one([300, 1500, 4000, 9000, 14000, 40000]) : kind === 'off' ? one([0, 0, 8000, 40000]) : kind === 'mute' ? 33000 : kind === 'player' || kind === 'crash' ? int(0, 19) : int(300, 15000));
+    if (style === 'rest') {
+      // Evenings with a game that rests: leaving in every way, coming back in every way, and trouble at any moment
+      const pick = list => list[Math.floor(extra() * list.length)], ways = ['menu', 'menu', 'chord', 'twice', 'home', 'home', 'short', 'quit', 'ends'], then = ['back', 'back', 'back', 'other', 'off', 'oks', 'calm', 'sleeps', 'wait'];
+      const rounds = Array.from({ length: pick([1, 2, 3, 4]) }, () => ({ long: pick([300, 2000, 2000, 9000, 66000]), leave: pick(ways), then: pick(then), wait: pick([0, 200, 900, 4000, 30000]), away: pick([10300, 11000, 12000, 60000, 650000]) }));
+      const kinds = ['net', 'net', 'net', 'gone', 'ends', 'hide', 'hide', 'other', 'list', 'slow', 'back', 'ok', 'oks', 'crash', 'player', 'sunshine', 'off'], msOf = kind => (kind === 'net' ? pick([150, 400, 700, 1200, 3000, 9000, 20000]) : kind === 'hide' ? pick([300, 3000, 11000, 40000]) : kind === 'off' ? pick([0, 20000]) : kind === 'player' || kind === 'crash' ? Math.floor(extra() * 20) : 300 + Math.floor(extra() * 9000));
+      conf.flow = { name: 'rests', game: 0, long: 0, away: 0, rounds, events: [], near: some(0.6) ? Array.from({ length: pick([1, 1, 2]) }, () => { const kind = pick(kinds); return { round: Math.floor(extra() * rounds.length), at: pick(['leave', 'leave', 'leave', 'back', 'play']), late: Math.round(extra() * pick([60, 400, 1500]) - 30), kind, ms: msOf(kind) }; }) : [] };
+      return { conf, steps: [] };
+    }
+    if (style === 'hammer') {
+      // A long game is over, and somebody goes on hammering on OK
+      const pick = list => list[Math.floor(extra() * list.length)];
+      conf.flow = { name: 'hammers', game: 0, long: 61000 + Math.floor(extra() * 20000), away: 0, events: [], how: pick(['ends', 'ends', 'quit']), gap: pick([70, 100, 130, 180, 240, 300, 350, 400, 450]), lasts: pick([2000, 6000, 12000, 20000]), ahead: pick([0, 300, 1000, 2500]), stick: pick(['', 'held', 'beside', 'around']) };
+      return { conf, steps: [] };
+    }
     let t = 0; conf.flow = { name, game: int(0, 11), long: one([200, 1500, 5000, 9000, 33000]), away: one([500, 4000, 9500, 12000, 60000, 650000]), events: Array.from({ length: one([1, 1, 2, 2, 3]) }, () => { const kind = what(); t += Math.round(between(20, often(0.5) ? 700 : first)); return [t, kind, ms(kind)]; }) };
   }
   const steps = style === 'flow' ? [] : Array.from({ length: count }, () => ({ w: Math.round(next() < 0.45 ? next() * 60 : next() < 0.75 ? next() * 700 : next() * 3000), r: Array.from({ length: 6 }, () => Math.round(next() * 1e4) / 1e4) }));

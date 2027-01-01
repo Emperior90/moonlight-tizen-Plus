@@ -127,11 +127,11 @@ const DEFAULTS = {
   tone: 'stereo',     // the kind of sound, a name of TONES
   rumble: true,
   family: 0,          // what the PC takes the controller for: 0 = what it is, 1 Xbox, 2 PlayStation
-  numbers: false,     // figures over the picture
   even: true,         // the pictures wait as long as an even motion needs it. false = shorter: quicker, but with more jerks. Until 1.1.4 they didn't wait at all then
   reserve: 25,        // ms of sound in the player
   light: 0,           // what the TV hears about the brightness: 0 = nothing, else the brightest value (cd/m2)
   adapt: true,        // the PC may change the resolution of its screen
+  rest: true,         // who only leaves the stream gets the game minimized at the PC, and back again with the return
   sort: 'last',       // the order of the games: last = the one played last comes first, name, or pc = as the PC tells them
   pads: {},           // what somebody changed at a controller, by its id. See adjusted() in input.js. Never changed in place
 };
@@ -157,12 +157,12 @@ const Settings = {
 // ---- PCs ----
 
 // { id, name, ip, http, https, mac, certificate, identity, apps: [{ id, name, hdr }], played: { name of the game: { when, seconds } },
-//   marks: { name of the game: 'first' or 'hidden' }, host: the name by which the router knows it }
+//   marks: { name of the game: 'first' or 'hidden' }, host: the name by which the router knows it, rests: the number of the game that the app has minimized there }
 const Pcs = {
   all: [],
-  // One that was there before stays the same object: a game may already run on it
+  // One that was there before stays the same object: a game may already run on it. What is gone in the newer copy is the mark of a game that rested
   reload() {
-    this.all = [].concat(Store.read('pcs', [])).filter(pc => pc && pc.id && pc.ip).map(pc => Object.assign(this.all.find(one => one.id === pc.id) || {}, pc));
+    this.all = [].concat(Store.read('pcs', [])).filter(pc => pc && pc.id && pc.ip).map(pc => Object.assign(this.all.find(one => one.id === pc.id) || {}, { rests: undefined }, pc));
   },
   get active() {
     return this.all[0] || null;  // the one used last stands first

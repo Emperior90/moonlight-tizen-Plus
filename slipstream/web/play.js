@@ -76,8 +76,7 @@ const troubleOf = {
   nobody: desktop => new Trouble('Das Spiel ließ sich am PC nicht starten', ['Vielleicht ist am PC noch niemand angemeldet.' + (desktop ? ' Das kannst du auch von hier: „Zum Desktop“, dort im Menü „Tasten senden“ → Enter, danach „Text eingeben“ → PIN.' : ''),
     'Sonst scheitert am PC ein Befehl, der in Sunshine bei diesem Spiel steht.'], { desktop }),
   // Sunshine means to let this entry through, but until v2026.1214.917 a command that belongs to it stops it all the same
-  closed: () => new Trouble('Der Desktop ließ sich am PC nicht starten', ['Sunshine führt davor einen Befehl aus, und der ist gescheitert. Meistens ist dann am PC noch niemand angemeldet: Melde dich dort einmal an.',
-    'Wie es künftig auch vom Sofa aus geht, steht am Ende der Anleitung.']),
+  closed: () => new Trouble('Der Desktop ließ sich am PC nicht starten', 'Sunshine führt davor einen Befehl aus, und der ist gescheitert. Meistens ist dann am PC noch niemand angemeldet: Melde dich dort einmal an.'),
   short: () => new Trouble('Das Spiel wurde gleich wieder beendet', 'Der PC hat es geöffnet und sofort wieder geschlossen. Starte es einmal direkt am PC.'),
   torn: () => new Trouble('Die Verbindung reißt immer wieder ab', ['Am PC läuft das Spiel wahrscheinlich weiter.', 'Prüfe das WLAN, oder stelle in den Einstellungen unter „Bild“ eine kleinere Datenmenge ein.']),
   picture: () => new Trouble('Es kommt kein Bild an', ['Der PC hat das Spiel gestartet, aber seine Bilder erreichen den Fernseher nicht.', 'Oft hilft ein zweiter Versuch. Sonst lässt vielleicht die Firewall am PC Sunshine nicht durch.']),
@@ -123,14 +122,16 @@ const Play = {
 
 class Session {
   constructor(pc, app, power) {
-    Object.assign(this, { pc, app, power, errand: !!power, stream: null, total: null, booked: 0, breaks: 0, numbers: Settings.all.numbers });
+    Object.assign(this, { pc, app, power, errand: !!power, stream: null, total: null, booked: 0, breaks: 0, numbers: false });
     this.left = new Promise((_, broken) => (this.leave = () => {
+      if (this.gone) return;  // it is on its way already, and that takes a second at most
       this.gone = true;
       if (this.power && this.power !== 'sent') {
         this.message = this.unsent(this.codecs ? 'Abgebrochen. Der PC bleibt an.' : 'Abgebrochen.');  // before its answer it may be off
         this.quits = this.errand && !!this.stream && !this.wasThere;  // what only runs for the command needn't go on
       }
-      broken(new Left());
+      const go = () => broken(new Left());
+      this.rest().then(go, go);
     }));
     this.left.catch(() => {});
   }
@@ -162,7 +163,7 @@ class Session {
         Log.say('Aufräumen: ' + e.message);
       }
     }
-    return { trouble, total: this.errand ? null : this.total, message: this.message, played: this.app, order: this.power !== 'sent' && this.power };
+    return { trouble, total: this.errand ? null : this.total, message: this.message, played: this.app, order: this.power !== 'sent' && this.power, before: this.wasThere };
   }
 
   remember() {
@@ -189,6 +190,7 @@ class Session {
     if (off) throw troubleOf[pc.unsure ? 'unsure' : pc.offKind === '/r' ? 'goingRound' : 'goingOff'](Math.ceil(off / 5000) * 5, pc.offKind);
     delete pc.offUntil;
     delete pc.offKind;
+    this.wifi = App.wifi();
     let info = await this.wait(this.reach());
     this.learn(info);
     if (info.game && info.game !== app.id && !this.power) {
@@ -495,7 +497,7 @@ class Session {
 
   // Several streams after interruptions count as one
   add(now) {
-    this.total = this.with(now);
+    this.total = Object.assign(this.with(now), this.wifi);
     this.book(this.total);
   }
 
@@ -508,8 +510,8 @@ class Session {
       const again = this.total;
       if (more === 'connect') App.state.game = this.app.id;  // it runs now. The start screen knows that without asking
       if (more === 'held') this.step('Der PC gibt den vorigen Start noch frei …', 0.4);
-      else if (more === 'launch') this.step(this.running ? 'Zurück ins Spiel …' : 'Wird gestartet …', 0.55);
-      else if (!again) this.step('Verbindung steht, das Bild kommt gleich …', 0.8);
+      else if (more === 'launch') this.step(this.power ? 'Ich verbinde mich mit dem PC …' : this.running ? 'Zurück ins Spiel …' : 'Wird gestartet …', 0.55);
+      else if (!again && !this.power) this.step('Verbindung steht, das Bild kommt gleich …', 0.8);
     } else if (what === 'playing') {
       this.running = true;
       this.show();
@@ -528,6 +530,8 @@ class Session {
     } else if (what === 'hidden') {
       const now = this.stream.summary();
       if (now) this.book(this.with(now));
+    } else if (what === 'away') {
+      return this.rest();
     } else if (what === 'gap') {
       this.notice({ lost: 'Verbindung unterbrochen …', empty: 'Der PC schickt gerade kein Bild …' }[more] || '');
     } else if (what === 'menu') {
@@ -545,7 +549,7 @@ class Session {
 
   begin(text, part, hint = 'Zurück bricht ab' + (this.power ? '' : '. Im Spiel: SELECT + START eine Sekunde halten öffnet das Menü.')) {
     this.hideMenu();
-    hushToast();
+    if (!this.power) hushToast();  // how the game went can still be read while the PC gets its order
     this.notice('');
     this.numberBox && this.numberBox.remove();
     this.numberBox = null;
@@ -594,6 +598,7 @@ class Session {
       delete this.pc.typing;
       Pcs.save();
     }
+    this.wakeGame();
     if (this.power) this.switchOff(2).catch(e => e instanceof Left || toast('Das hat nicht geklappt: ' + e.message, 'bad'));
   }
 
@@ -603,11 +608,12 @@ class Session {
     if (text) document.body.appendChild(this.noticeBox);
   }
 
+  // Ten seconds are enough to read them. Then they go by themselves: nothing shall stand on an OLED all evening, and they cost the TV work
   setNumbers(on) {
     this.numbers = on;
-    if (on !== Settings.all.numbers) Settings.set('numbers', on);  // the next game begins the same way
+    this.readings = 0;
     if (this.numberBox) this.numberBox.remove();
-    this.numberBox = on ? make('div', { class: 'numbers' }, '…') : null;
+    this.numberBox = on ? make('div', { class: 'numbers' }, this.latest ? this.describe() : '…') : null;
     if (on) document.body.insertBefore(this.numberBox, this.noticeBox || null);  // a notice then stands below them
   }
 
@@ -624,7 +630,11 @@ class Session {
       pcMs: hosted ? both('hostTenths') / hosted / 10 : 0, arriveMs: watched ? both('kilobytes') * 8.192 / frames * both('arriveUs') / watched : 0, waitMs: b.picture.waitUs / 1000,
       soundMs: b.sound.leadUs / 1000, repaired: both('repaired'), trip: Atomics.load(this.stream.link, LINK.TRIP), hdr: b.hdr,
     };
-    if (this.numberBox) this.numberBox.textContent = this.describe(), this.stream.drew = true;
+    if (this.numberBox) {
+      this.stream.drew = true;
+      if (!this.menu && ++this.readings > 5) this.setNumbers(false);
+      else this.numberBox.textContent = this.describe();
+    }
     if (this.menuLine) this.menuLine.textContent = this.shortly();
   }
 
@@ -646,7 +656,7 @@ class Session {
       ago < 30 ? `Ruckler vor ${Math.max(1, ago)} s: ${jerk.why}` : order.hdr && !hdr && 'HDR ist am PC aus'].filter(Boolean).join('\n');
   }
 
-  // For the log: a line for each of the first ten minutes, then every ten minutes
+  // For the log: after 1, 2, 5 and 10 minutes, then every ten minutes
   minute(second) {
     const { picture, sound, dropped, shown } = second, all = this.sums = this.sums || { n: 0, minutes: 0 };
     const now = { frames: picture.frames, again: picture.again, lost: picture.lost, skipped: picture.skipped, packets: picture.packets, missing: picture.missing, kilobytes: picture.kilobytes, gap11: picture.gap11, gap21: picture.gap21, gap37: picture.gap37, gapMore: picture.gapMore,
@@ -658,7 +668,7 @@ class Session {
     if (++all.n % 60) return;
     const minutes = ++all.minutes, n = all.frames || 1, { picture: { words, rate }, report } = this.stream, tvRate = Atomics.load(words, rate) / 1e6;
     this.stream.report = '';  // the next minute may have none, with the menu open at the wrong moment
-    if (minutes > 10 && minutes % 10) return;
+    if (minutes % 10 && ![1, 2, 5].includes(minutes)) return void (minutes < 10 && Log.keep());
     Log.say(`Minute ${minutes}: ${all.frames} Bilder, ${all.again} wiederholt, ${all.lost} verloren, PC ließ ${all.skipped} aus, TV ${all.dropped} (ungleiche Übergabe kostet ${comma(all.crowdedUs * this.stream.order.fps / n / 1000)} von 1000), zeigte ${all.shown}; Pakete fehlten ${gone(all)}${all.gap11 + all.gap21 + all.gap37 + all.gapMore ? ` (Lücken bis 11: ${all.gap11}, bis 21: ${all.gap21}, bis 37: ${all.gap37}, länger: ${all.gapMore})` : ''}, Vollbilder bestellt ${all.asked}${all.asked ? `, das letzte kam nach ${comma(picture.answerUs / 1000, 0)} ms` : ''}${all.overtaken ? `, doppelt oder überholt ${all.overtaken}` : ''}${all.moves ? `, Ausgabe ${all.moves}-mal verschoben` : ''}${picture.where & 3 ? `, sie folgt dem Fernseher (${picture.where & 3})` : ''}${picture.where > 3 ? ', seinen Takt zählt die App selbst' : ''}`);
     Log.say(`… ${comma(all.kilobytes * 8.192 / 1000 / all.n, 0)} Mbit/s, ${all.arriveUs ? `kamen mit ${comma(all.arriveBytes * 8 / all.arriveUs, 0)} an` : 'Tempo nicht gemessen'}, Weg höchstens ${Atomics.load(this.stream.link, LINK.TRIP)} ms, Takt ${comma(all.beats * 90000 / (all.beatTicks || 1), 2)} mit ${all.hops} Lücken, gehalten ${comma(all.holdUs / n / 1000)} ms, Reserve ${comma(picture.waitUs / 1000)} ms, ${picture.drift ? `Uhren ${comma(picture.drift / 10)} ppm auseinander, ` : ''}übergeben ${comma(all.appendUs / n / 1000, 2)} bis ${comma(all.appendMaxUs / 1000)} ms, zu spät ${all.late}, ` +
       `PC bis ${comma(all.hostMax / 10)} ms, Ton ${comma(sound.leadUs / 1000, 0)} ms, ersetzt ${all.replaced}, leer ${all.dry}, Arbeit Bild ${comma(all.pictureUs / 1000 / all.n)} und Ton ${comma(all.soundUs / 1000 / all.n)} ms/s, verschlafen Bild ${comma(all.pictureLate / 1000)} und Ton ${comma(all.soundLate / 1000)} ms, Controller höchstens ${Math.round(this.stream.input.longest)} ms nicht gelesen`);
@@ -682,13 +692,13 @@ class Session {
     const input = this.stream.input, title = make('h2', null, panel ? { text: 'Text eingeben', keys: 'Tasten senden', power: 'PC ausschalten', format: 'Bild und Ton' }[panel] : this.app.name);
     const body = panel ? this[panel + 'Panel'](entry) : [
       entry('play', 'Weiter', () => this.closeMenu()),
-      pick('Zahlen im Bild', '', YES_NO, this.numbers, on => this.setNumbers(on), 'chart'),
+      pick('Zahlen im Bild', 'Für zehn Sekunden', YES_NO, this.numbers, on => this.setNumbers(on), 'chart'),
       pick('Controller als Maus', '', YES_NO, input.mouse, on => input.setMouse(on), 'mouse'),
       entry('gear', 'Bild und Ton', () => this.openMenu('format')),
       entry('keyboard', 'Text eingeben', () => this.openMenu('text')),
       entry('keys', 'Tasten senden', () => this.openMenu('keys')),
       make('div', { class: 'gap' }),
-      entry('leave', 'Stream verlassen', () => this.leave(), Pcs.isDesktop(this.pc, this.app) ? 'Was am PC offen ist, läuft dort weiter' : 'Das Spiel läuft am PC mit voller Last weiter'),
+      entry('leave', 'Stream verlassen', () => this.leave(), Pcs.isDesktop(this.pc, this.app) ? 'Was am PC offen ist, läuft dort weiter' : Settings.all.rest ? 'Das Spiel bleibt am PC offen und wird minimiert' : 'Das Spiel läuft am PC mit voller Last weiter'),
       entry('stop', Pcs.isDesktop(this.pc, this.app) ? 'Desktop beenden' : 'Spiel beenden', () => this.askToQuit()),
       entry('power', 'PC ausschalten', () => this.openMenu('power')),
     ];
@@ -712,7 +722,7 @@ class Session {
   closeMenu() {
     this.hideMenu();
     MenuPads.stop();
-    if (this.stream) this.stream.menu(false);
+    if (this.stream && !this.gone) this.stream.menu(false);
   }
 
   // Other settings without leaving the game. They count from the moment the last line is pressed
@@ -737,6 +747,7 @@ class Session {
       tones.length > 1 && pick('Ton', '', tones, wish.tone, set('tone')),
       make('div', { class: 'gap' }),
       apply,
+      pick(CHOICES.even[0], 'Wirkt sofort. Vergleiche in einem langsamen Schwenk', CHOICES.even[1], wish.even, how => (Settings.set('even', wish.even = how), this.stream.prefer(how))),
       this.stream.hdr && pick(CHOICES.light[0], 'Wirkt sofort. Vergleiche an einer hellen Lampe', CHOICES.light[1], wish.light, how => (Settings.set('light', wish.light = how), this.stream.lightUp(how)), '', true),
       entry('back', 'Zurück', () => this.openMain()),
     ];
@@ -783,6 +794,34 @@ class Session {
     let held = 0;
     for (const code of codes) held |= flags[code] || 0, input.send(KEYBOARD, keyboardKey(code, held, true));
     for (const code of codes.slice().reverse()) held &= ~(flags[code] || 0), input.send(KEYBOARD, keyboardKey(code, held, false));
+  }
+
+  // ---- a game that rests ----
+
+  // Minimized, most games draw nothing or much less. So whoever only leaves the stream gives the PC a rest as well: with Win + D, like a person
+  // there. Only if the PC has confirmed these keys the app believes it, and presses them once more at the return
+  async rest() {
+    const { pc, app, stream } = this;
+    if (!Settings.all.rest || pc.rests === app.id || this.power || this.quits || !stream || !stream.playing || stream.over || Pcs.isDesktop(pc, app)) return;
+    stream.menu(true);  // nothing else may type meanwhile, also if somebody closes the menu now
+    this.chord([0x5b, 0x44]);
+    pc.rests = app.id;
+    Pcs.save();
+    for (const since = performance.now(); !stream.input.arrived(); await pause(10)) {
+      if (!stream.over && performance.now() - since < 1000) continue;
+      delete pc.rests;  // no answer, or the stream has ended before it
+      return Pcs.save();
+    }
+    Log.say('Das Spiel ist minimiert: Win + D');
+    await pause(50);  // newer versions of Sunshine forget at the end of a stream what they haven't pressed yet
+  }
+
+  wakeGame() {
+    const { pc } = this;
+    if (!pc.rests || this.power) return;
+    if (pc.rests === this.app.id) this.chord([0x5b, 0x44]), Log.say('Das Spiel kommt wieder nach vorn: Win + D');
+    delete pc.rests;
+    Pcs.save();
   }
 
   powerPanel(entry) {

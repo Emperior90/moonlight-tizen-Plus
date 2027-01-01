@@ -76,7 +76,7 @@ window.Worker = class {
   core(names, step, rate = 0) {
     const w = new Int32Array(new SharedArrayBuffer(4096)), at = 100; const add = (n, v = 1) => { w[at + names.indexOf(n)] += v; }, set = (n, v) => { w[at + names.indexOf(n)] = v; };
     w[3] = Math.round(rate * 1e6);
-    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, tvRate: 12, light: 800 });
+    this.say({ kind: 'running', buffer: w.buffer, figures: 400, command: 0, leftOutByTv: 4, tvTick: 8, tvRate: 12, even: 16, light: 800 });
     this.every(() => { if (w[0] & 1 && !this.bye && sim.hangs !== this.file) this.bye = true, this.say({ kind: 'end' }); if (w[0] & 2) this.closed = 0, Atomics.and(w, 0, ~2); if (!this.bye) step(add, set); }, 16);
   }
   video({ session, settings }) {

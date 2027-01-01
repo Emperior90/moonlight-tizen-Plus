@@ -574,12 +574,12 @@ const tests = {
       seen.push([c.at('READ'), c.at('THERE')].join());
       if (c.rounds === 3) c.open = 1, c.type('three', 5, false);  // from now on something is on its way
       if (c.rounds === 6) c.open = 0;
-      if (c.rounds === 8) c.set('STOP', 1);
+      if (c.rounds === 8) c.type('four'), c.set('STOP', 1);
       return 0;
     });
     c.type('one'), c.type('two');
     await c.run();
-    assert.deepEqual(c.sent, [['one', 2, 1], ['two', 2, 1], ['three', 5, 0]]);
+    assert.deepEqual(c.sent, [['one', 2, 1], ['two', 2, 1], ['three', 5, 0], ['four', 2, 1]], 'what was pressed in the last moment still goes out');
     assert.equal(seen.join(' '), '2,0 2,2 2,2 3,2 3,2 3,2 3,3 3,3');  // what is seen in one round was written in the one before
     assert.deepEqual(c.calls, ['open 47999 5 5000', 'close 300']);
     assert.deepEqual(c.told.map(one => one.kind + (one.reason ? ' ' + one.reason : '')), ['arranged', 'connected', 'end app']);

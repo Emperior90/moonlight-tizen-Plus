@@ -90,7 +90,7 @@ const FULL = 32767, SIDES = 16;
 function padSticks(id, number) {
   const text = make('p'), rings = ['Linker Stick', 'Rechter Stick'].map(name => make('div', { class: 'ring' },
     Array.from({ length: SIDES }, (_, i) => make('i', { style: `transform: rotate(${i * 360 / SIDES}deg) translateY(-214px)` })), make('b'), make('span', null, name)));
-  const pads = new Pads(), REST = 'Lass beide Sticks los. Drücke dann OK, ohne sie zu berühren.', ROUND = 'Drück jetzt beide Sticks fest an den Rand und dreh sie ein paarmal langsam herum, bis alle Striche leuchten.';
+  const pads = new Pads(), REST = 'Lass beide Sticks los. Drücke dann OK, ohne sie zu berühren.', ROUND = 'Drück jetzt beide Sticks fest an den Rand und dreh sie ein paarmal langsam herum, bis alle Striche leuchten.', DONE = 'Alle Striche leuchten. Drücke OK.';
   let last = [], rest = null, ends = null, place = null;
   text.textContent = REST;
   const whole = k => [...rings[k].querySelectorAll('i')].every(one => one.matches('.lit'));
@@ -110,6 +110,7 @@ function padSticks(id, number) {
       const across = x - rest[2 * k], up = y - rest[2 * k + 1], side = Math.round(Math.atan2(across, up) / (2 * Math.PI) * SIDES + SIDES) % SIDES;
       if (Math.hypot(across, up) > 0.6 * FULL) ring.children[side].className = 'lit';
     });
+    if (ends && whole(0) && whole(1) && text.textContent !== DONE) text.textContent = DONE;
   };
   const next = () => {
     if (!place) return void (text.textContent = 'Der Controller ist gerade nicht verbunden. Drücke eine Taste an ihm.');
